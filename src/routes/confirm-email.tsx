@@ -2,6 +2,7 @@ import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { Button, ButtonLink, Field, FormAlert, PasswordField, TextButton } from "@/ui";
@@ -43,6 +44,9 @@ function ConfirmEmail() {
   const [token, setToken] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The form leaves with the answer: focus goes to what replaces it.
+  const land = useFocusLanding();
+  const news = React.useRef<HTMLParagraphElement>(null);
 
   React.useEffect(() => {
     const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
@@ -57,7 +61,7 @@ function ConfirmEmail() {
       void navigate({ to: "/verified" });
     }
     else if (answer.status === "already") void navigate({ to: "/auth" });
-    else if (answer.status === "reset") setStatus("reset");
+    else if (answer.status === "reset") { land(() => news.current); setStatus("reset"); }
     else if (answer.code === "TOKEN_EXPIRED" || answer.code === "INVALID_TOKEN") void navigate({ to: "/verified", search: { error: answer.code } });
     else setError(answer.error || "Something went wrong. Please try again.");
   }
@@ -89,7 +93,7 @@ function ConfirmEmail() {
           </>
         )}
         {status === "reset" && (
-          <p role="status" className="twc-lede">
+          <p ref={news} tabIndex={-1} role="status" className="twc-lede outline-none">
             We’ve sent you a link to choose a new password. Once it’s saved, your email is confirmed and you’re signed in.
           </p>
         )}

@@ -2,6 +2,7 @@ import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { Button, ButtonLink, Field, FormAlert, PasswordField } from "@/ui";
@@ -30,6 +31,9 @@ function ResetPassword() {
   const [status, setStatus] = React.useState<Status>("checking");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The form leaves when its link turns out to be used: focus goes to the words that say so.
+  const land = useFocusLanding();
+  const news = React.useRef<HTMLDivElement>(null);
 
   // Better Auth's emailed link checks the token, then lands here with ?token=… or ?error=INVALID_TOKEN.
   const [token, setToken] = React.useState<string | null>(null);
@@ -53,7 +57,7 @@ function ResetPassword() {
     if (signedIn) emitAuthEvent("SIGNED_IN");
     if (!error) void navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
     else if (unreachable(error)) setError(UNREACHABLE_TEXT);
-    else if (error.code === "INVALID_TOKEN") setStatus("expired");
+    else if (error.code === "INVALID_TOKEN") { land(() => news.current); setStatus("expired"); }
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line
   }
 
@@ -66,7 +70,7 @@ function ResetPassword() {
         {status === "checking" && <p role="status" className="text-sb-muted">Checking your reset link…</p>}
         {bad && (
           <>
-            <FormAlert>
+            <FormAlert ref={news} tabIndex={-1}>
               {status === "expired"
                 ? "This reset link has expired or was already used."
                 : "This link isn’t valid for resetting a password. Open the newest link from your email, or ask for a fresh one."}

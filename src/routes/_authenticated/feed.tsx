@@ -163,7 +163,7 @@ function FeedPage() {
           <section className="air-sec">
           <div className="air-two">
           <div className="min-w-0">
-            {viewer.isError ? (
+            {viewer.isError && !viewer.data ? (
               <LoadError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
               <Loading className="air-feed-status">Loading the feed…</Loading>

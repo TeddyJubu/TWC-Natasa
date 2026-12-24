@@ -94,7 +94,11 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
       outdated.push(held.checkout_session_id);
       held = undefined;
     }
-    if (held?.checkout_url) return { id: held.id, url: held.checkout_url };
+    if (held?.checkout_url) {
+      // The name she sent now is the one her seat is written under, whatever she typed the first time.
+      db.prepare("update event_tickets set name = ? where id = ?").run(name, held.id);
+      return { id: held.id, url: held.checkout_url };
+    }
     if (held) throw refused("Your payment page is opening in another tab. Please try again in a minute.", 409, "IN_CHECKOUT");
     // A paid ticket isn't in Cal's count until its seat is written, which can wait out a Cal outage: it holds a seat too.
     const open = (db.prepare("select count(*) as n from event_tickets where event_uid = ? and status in ('open', 'paid')").get(event.uid) as { n: number }).n;

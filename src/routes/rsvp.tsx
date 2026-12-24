@@ -2,6 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Refusal } from "@/app/refusal";
+import { previewOn } from "@/app/site-preview";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
 import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
@@ -88,7 +89,7 @@ function GuestRsvpPage() {
   const view = state.at === "open" || state.at === "changed" ? state.view : null;
   return (
     <AppPage trail={false}>
-      <AppNav />
+      <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Your RSVP</span>
         <h1 className="twc-h2">{view ? view.event.title : "Your RSVP"}</h1>
@@ -118,12 +119,12 @@ function GuestRsvpPage() {
           </div>
         )}
         {view && !view.membersOnly && (
-          <TextLink look="quiet" to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
+          <TextLink look="quiet" to="/events/$slug" reloadDocument={previewOn()} params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
             See the event
           </TextLink>
         )}
       </main>
-      <AppFooter />
+      <AppFooter bare />
     </AppPage>
   );
 }

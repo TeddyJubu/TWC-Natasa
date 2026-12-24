@@ -71,6 +71,7 @@ describe("/confirm-email", () => {
     fireEvent.click(await screen.findByRole("button", { name: /i don’t know it/i }));
     await screen.findByRole("heading", { name: /check your email/i });
     expect(sentBody()).toEqual({ token: "tok-123", forgot: true });
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/We’ve/));
     expect(screen.queryByLabelText(/^password$/i)).toBeNull();
   });
 

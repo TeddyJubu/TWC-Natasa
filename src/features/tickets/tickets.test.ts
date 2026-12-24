@@ -226,6 +226,32 @@ describe("Get tickets", () => {
   });
 });
 
+describe("a page that opens nothing", () => {
+  it("gives a client's hold back when Stripe can't open the page, so failures never use up her tries", async () => {
+    const post = (email: string) => {
+      const body = JSON.stringify({ name: "Vera Visitor", email });
+      return checkoutRequest(db, null, new Request("https://club.test/api/tickets/panel/checkout", {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(body.length), "cf-connecting-ip": "203.0.113.77" },
+      }), "panel");
+    };
+    for (let i = 0; i < HOLDS_PER_EVENT + 1; i++) {
+      fake.failNext(500);
+      expect((await post(`v${i}@x.test`)).status).toBe(503);
+    }
+    expect((await post("vera@x.test")).status).toBe(200);
+  });
+
+  it("sells under the name she gives the second time, on the page she already has", async () => {
+    await buy(null, { name: "Wnada", email: "wanda@x.test" }).catch(() => undefined);
+    const held = one<{ name: string }>("select name from event_tickets where email = 'wanda@x.test'");
+    expect(held.name).toBe("Wnada");
+    await buy(rosa);
+    db.prepare("update event_tickets set name = 'Old Name' where user_id = ?").run(ROSA);
+    await buy(rosa);
+    expect(one<{ name: string }>("select name from event_tickets where user_id = ?", ROSA).name).toBe("Rosa Diaz");
+  });
+});
+
 describe("paying", () => {
   it("marks it paid only from Stripe's signed event, once, and an expired page frees its seat", async () => {
     const { ticket } = await buy();

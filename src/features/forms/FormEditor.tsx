@@ -9,7 +9,7 @@ import { cn } from "@/index";
 import { Button, GrowText, Icon, IconButton, SaveBar, Select, Toggle } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import type { QuestionType } from "./schema";
-import { blankQuestion, NEEDS_CHOICES, sameQuestions, type DraftQuestion, type QuestionsDraft } from "./form-draft";
+import { blankQuestion, newChoice, NEEDS_CHOICES, sameQuestions, type DraftQuestion, type QuestionsDraft } from "./form-draft";
 import { SHEET_CHANGED } from "./patch";
 
 /** Question types in the words a visitor would use, grouped as in the picker. */
@@ -75,11 +75,11 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
     setQuestions((list) => list.filter((x) => x.uid !== q.uid));
   };
   const setType = (q: DraftQuestion, type: QuestionType) =>
-    patch(q.uid, { type, choices: NEEDS_CHOICES.has(type) && q.choices.length === 0 ? [{ value: "", label: "" }, { value: "", label: "" }] : q.choices });
+    patch(q.uid, { type, choices: NEEDS_CHOICES.has(type) && q.choices.length === 0 ? [newChoice(), newChoice()] : q.choices });
   const setChoice = (q: DraftQuestion, i: number, label: string) => patch(q.uid, { choices: q.choices.map((c, j) => (j === i ? { ...c, label } : c)) });
   const addChoice = (q: DraftQuestion) => {
     if (q.choices.length >= 40) return;
-    patch(q.uid, { choices: [...q.choices, { value: "", label: "" }] });
+    patch(q.uid, { choices: [...q.choices, newChoice()] });
     setFocusField(id(`${q.uid}-choice-${q.choices.length}`));
   };
 

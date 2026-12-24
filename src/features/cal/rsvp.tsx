@@ -4,6 +4,8 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
+import { useFocusLanding } from "@/app/layout/focus-landing";
+import { errorMessage } from "@/features/account/helpers";
 import { setRsvpFn } from "@/features/events/fns";
 import { isEnded, isFull } from "./event-state";
 import { CapacityBar, EventAccessFacts, EventLocation } from "./events-ui";
@@ -164,6 +166,16 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       onSaved(rsvp, CONFIRMED[saved.status], saved.emailed ? { joining: !!saved.joining } : null);
     } catch (error) {
       const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
+      const party = checked.value.plusOnes ?? 0;
+      if (failure.code === "EVENT_FULL" && party > 0) {
+        // Full for all of them may not be full for her: Going stays, at her guests, and only an answer of her own is told to wait.
+        setStatus("GOING");
+        setErrors({ plusOnes: "Bring fewer guests, or come on your own." });
+        setProblem({ code: "PARTY_FULL", message: `There isn’t room left for you and ${party} ${party === 1 ? "guest" : "guests"}.` });
+        setChecks((n) => n + 1);
+        void invalidateCal(queryClient);
+        return;
+      }
       // A seat taken in the meantime closes Going, so the answer moves to Maybe, with the waitlist offered beside it.
       setStatus(failure.code === "EVENT_FULL" ? "MAYBE" : answer);
       setProblem({ code: failure.code, message: failure.message });
@@ -322,7 +334,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
         // Tickets sold here (SYE-79): buying is the RSVP.
         : ticketsOnSale(event.access) && !business ? (checking ? <Loading /> : insider ? <MemberTicket event={event} /> : <TicketSale event={event} signedIn={signedIn === true} />)
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
-        : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
+        : ticketsSoon(event.access) ? (checking ? null : insider ? <EarlierAnswer event={event} /> : signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <Loading />
         // A members' event has no way in for a visitor but joining: no guest form, and no outside RSVP link either.
@@ -351,7 +363,7 @@ function MemberTicket({ event }: { event: CalEvent }) {
     <QueryGate query={mine} what="your ticket">
       {(data) => {
         if (!data) return <Loading>Loading your ticket…</Loading>;
-        if (!data.ticket) return <TicketSale event={event} signedIn />;
+        if (!data.ticket) return <EarlierAnswer event={event}><TicketSale event={event} signedIn /></EarlierAnswer>;
         const out = data.status === "NOT_GOING";
         return (
           <div className="flex flex-col gap-4">
@@ -364,6 +376,38 @@ function MemberTicket({ event }: { event: CalEvent }) {
         );
       }}
     </QueryGate>
+  );
+}
+
+/**
+ * A member's answer from before the event was ticketed: it stands, with its way out, and someone Going is offered no
+ * ticket on top (`children`, the sale). Nothing but the sale for a member who gave none, or can't go.
+ */
+function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const mine = useQuery(memberEventRsvpQuery(event.uid));
+  const box = React.useRef<HTMLDivElement>(null);
+  const land = useFocusLanding();
+  const out = useMutation({
+    mutationFn: () => setRsvpFn({ data: { eventId: event.uid, status: "NOT_GOING" } }),
+    onSuccess: () => land(() => box.current),
+    onSettled: () => invalidateCal(queryClient),
+  });
+  const status = mine.data?.status;
+  const coming = status === "GOING" || status === "MAYBE";
+  return (
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none empty:hidden">
+      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : "You said you can’t go."}</RsvpOutcome>}
+      {coming && (
+        <>
+          <p className="text-sm">You answered before this event had tickets, and your answer stands.</p>
+          <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>
+          <AddToCalendar entry={calendarEntry(event)} />
+        </>
+      )}
+      {out.isError && <Notice tone="danger">{errorMessage(out.error)}</Notice>}
+      {status !== "GOING" && children}
+    </div>
   );
 }
 

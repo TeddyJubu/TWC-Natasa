@@ -97,10 +97,13 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   const customer = customerRow(db, app.id, app.user_id, now);
   let stripeCustomer = customer.stripe_customer_id;
   if (!stripeCustomer) {
-    const made = await createCustomer({ email: app.email, metadata: { ...CLUB_METADATA, customer: String(customer.id) } }, `customer:${customer.id}`, { env });
+    // The minute is in the key (as account.server's changes): a double press is one customer, and a later try is a new
+    // request, since Stripe answers a key's first 500 again for a day.
+    const made = await createCustomer({ email: app.email, metadata: { ...CLUB_METADATA, customer: String(customer.id) } }, `customer:${customer.id}:${Math.floor(Date.now() / 60_000)}`, { env });
     if (!made.ok) throw UNAVAILABLE();
-    stripeCustomer = made.data.id;
-    db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(stripeCustomer, customer.id);
+    db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(made.data.id, customer.id);
+    // The one kept, which another press may have written meanwhile: a card is saved only on it (recordSetup).
+    stripeCustomer = (db.prepare("select stripe_customer_id as id from billing_customers where id = ?").get(customer.id) as { id: string | null } | undefined)?.id ?? made.data.id;
   }
   const setupId = Number(db.prepare("insert into billing_setups (application_id, billing_customer_id, plan, terms, created_at) values (?, ?, ?, ?, ?)")
     .run(app.id, customer.id, plan, terms, now).lastInsertRowid);

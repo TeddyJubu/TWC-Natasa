@@ -145,6 +145,23 @@ describe("step 5: Stripe's Checkout in setup mode", () => {
   });
 });
 
+describe("two presses at once", () => {
+  it("open both pages on the one customer kept for her, even when they fall in different minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW + 59_000 });
+    try {
+      const t = payToken(apply(), "member", NOW);
+      const first = startSetup(db, { t, period: "year" }, env, NOW);
+      vi.setSystemTime(NOW + 61_000);
+      await Promise.all([first, startSetup(db, { t, period: "year" }, env, NOW + 1)]);
+      const { id } = one<{ id: string }>("select stripe_customer_id as id from billing_customers");
+      const pages = [...fake.objects.values()].filter((o) => o.object === "checkout.session");
+      expect(pages.map((s) => s.customer)).toEqual([id, id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("the card, recorded only from Stripe's signed event", () => {
   it("is saved once the event arrives, and the return page says so then, not before", async () => {
     const application = apply();

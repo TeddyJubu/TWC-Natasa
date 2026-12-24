@@ -33,13 +33,13 @@ function GuestInvitePage() {
   }, []);
   return (
     <AppPage trail={false}>
-      <AppNav />
+      <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         {token === null ? <><Title /><Loading>Opening your invitation…</Loading></>
           : token ? <Invitation key={token} token={token} />
           : <><Title /><FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert></>}
       </main>
-      <AppFooter />
+      <AppFooter bare />
     </AppPage>
   );
 }

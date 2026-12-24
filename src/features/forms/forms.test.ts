@@ -12,6 +12,7 @@ import { runOutbox } from "@/server/outbox";
 import { adminFormAnswers, adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, scheduleTime, setFormOpen } from "./forms.server";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { checkAnswers, checkQuestions, type Question } from "./schema";
+import { choiceValue, newChoice } from "./form-draft";
 import { saveForm } from "./store";
 
 let db: DB;
@@ -70,7 +71,24 @@ describe("checkQuestions", () => {
   ])("refuses %j", (input, problem) => expect(() => checkQuestions(input)).toThrow(problem));
 });
 
+describe("a new choice's value", () => {
+  it("is its own, never the one a removed choice of the same name had, and is a value the form can keep", () => {
+    const [a, b] = [newChoice(), newChoice()];
+    const [first, again] = [choiceValue("Friday night", [], a.seed), choiceValue("Friday night", [], b.seed)];
+    expect(first).toMatch(/^friday-night-[a-z0-9]+$/);
+    expect(again).not.toBe(first);
+    const long = choiceValue("A very long answer that goes on and on well past what a value can hold", [], a.seed);
+    expect(checkQuestions([{ key: "when", type: "dropdown", label: "When", required: true, choices: [{ value: first, label: "Friday night" }, { value: long, label: "Long" }] }])).toHaveLength(1);
+  });
+});
+
 describe("checkAnswers", () => {
+  it("refuses a date with no such month or day as a wrong answer, not a failure", () => {
+    const when: Question[] = [{ key: "when", type: "date", label: "When", required: true }];
+    for (const v of ["2026-13-01", "2026-02-30", "2026-00-10"]) expect(checkAnswers(when, { when: v }), v).toMatchObject({ errors: { when: expect.stringContaining("Please check “When”") } });
+    expect(checkAnswers(when, { when: "2026-02-28" })).toMatchObject({ value: { when: "2026-02-28" } });
+  });
+
   it("trims, keeps only the form's questions, de-duplicates picks and lower-cases the email", () => {
     expect(checkAnswers(questions, { ...good, name: " Rosa Diaz ", diet: ["vegan", "vegan"], note: "", "form-id": "x", honeypot: "", status: "approved" }))
       .toEqual({ value: { name: "Rosa Diaz", email: "Rosa@X.test", coming: "yes", diet: ["vegan"] }, email: "rosa@x.test" });

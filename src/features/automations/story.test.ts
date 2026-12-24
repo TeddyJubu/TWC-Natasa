@@ -105,6 +105,16 @@ describe("changing the steps", () => {
     expect(arrows(endSide(stopped, sideOf("ask2", "no"), false))).toEqual(arrows(nested));
   });
 
+  it("reads a side that ends in a question and stops there: a step added after that question is for both its answers", () => {
+    // b follows ask, but on ask1's Yes side is a question of its own, neither side of which goes on to it.
+    const g = graph("trigger > ask", "ask:no > b", "ask:yes > ask1", "ask1:no > b", "ask1:yes > ask2", "ask2:yes > a", "ask2:no > c");
+    const lane = toStory(g)!.lane.blocks[0]!.sides!.yes.blocks[0]!.sides!.yes;
+    expect(lane.stops).toBe(true);
+    expect([lane.blocks[0]!.sides!.yes.stops, lane.blocks[0]!.sides!.no.stops]).not.toContain(true);
+    const added = insertStep(g, { lane: sideOf("ask1", "yes"), index: 1 }, "email")!;
+    expect(arrows(added.graph)).toEqual([...arrows(g), `a > ${added.id}`, `c > ${added.id}`].sort());
+  });
+
   it("copies an email or a wait just under itself, never a question", () => {
     const copied = copyStep(graph("trigger > a", "a > b"), "a")!;
     expect(read(copied.graph)).toEqual(["a", copied.id, "b"]);

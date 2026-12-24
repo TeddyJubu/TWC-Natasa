@@ -17,7 +17,7 @@ const INPUT: Partial<Record<Question["type"], { type: string; autoComplete?: str
   url: { type: "url" }, number: { type: "text", inputMode: "decimal" }, date: { type: "date" },
 };
 
-function QuestionField({ q }: { q: Question }) {
+function QuestionField({ q, kept }: { q: Question; kept?: string }) {
   const id = `q-${q.key}`;
   const optional = !q.required;
   if (q.type === "radio" || q.type === "yesno" || q.type === "checkboxes") {
@@ -26,7 +26,7 @@ function QuestionField({ q }: { q: Question }) {
   if (q.type === "dropdown") {
     return (
       <Field id={id} label={q.label} optional={optional} hint={q.help}>
-        <Select name={q.key} required={q.required} defaultValue="">
+        <Select name={q.key} required={q.required} defaultValue={choicesOf(q).some((c) => c.value === kept) ? kept : ""}>
           <option value="">Choose…</option>
           {choicesOf(q).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </Select>
@@ -39,12 +39,16 @@ function QuestionField({ q }: { q: Question }) {
   return <Field id={id} label={q.label} optional={optional} hint={q.help}><Input name={q.key} required={q.required} maxLength={MAX_VALUE} {...INPUT[q.type]} /></Field>;
 }
 
+/** A dropdown is drawn afresh when its choices change, so it never goes on showing one that has been taken away. */
+const fieldKey = (q: Question) => (q.type === "dropdown" ? JSON.stringify([q.key, choicesOf(q).map((c) => c.value)]) : q.key);
+
 const CHANGED = "This form has changed since you opened it. What you wrote is still here: check the questions below and send it again.";
 
 export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read = readPublicForm }: {
   form: PublicForm; onSent: () => void; send?: (slug: string, input: FormSubmission) => Promise<void>; read?: (slug: string) => Promise<PublicForm | null>;
 }) {
   const [form, setForm] = React.useState(opened);
+  const [kept, setKept] = React.useState<Answers>({});
   const [failure, setFailure] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const alert = React.useRef<HTMLDivElement>(null);
@@ -75,6 +79,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
       // drawn as they are now, each kept with what she typed (a field is its question's key).
       const now = error instanceof Refusal && error.status === 400 ? await read(form.slug).catch(() => null) : null;
       if (now && !now.closed && JSON.stringify(now.questions) !== JSON.stringify(form.questions)) {
+        setKept(answers);
         setForm(now);
         setFailure(CHANGED);
         return setBusy(false);
@@ -88,7 +93,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
     <form method="post" className="twc-form flex max-w-[760px] flex-col gap-[22px]" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
-      {form.questions.map((q) => <QuestionField key={q.key} q={q} />)}
+      {form.questions.map((q) => <QuestionField key={fieldKey(q)} q={q} kept={typeof kept[q.key] === "string" ? kept[q.key] as string : undefined} />)}
       <Honeypot />
       <ErrorSummary ref={shown.summary} errors={shown.errors} />
       {failure && (

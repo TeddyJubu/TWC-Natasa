@@ -80,6 +80,21 @@ describe("RsvpPanel", () => {
     expect(await screen.findByText("You’re down as a maybe.", { selector: "p.font-display" })).toBeTruthy();
   });
 
+  it("full for her and her guests isn't full for her: Going stays, the guests field says what to do, no waitlist", async () => {
+    replies = [refused(409, "EVENT_FULL", "This event is full."), saved("GOING")];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    fireEvent.change(screen.getByLabelText(/guests/i), { target: { value: "2" } });
+    send();
+    expect(await screen.findByText("There isn’t room left for you and 2 guests.")).toBeTruthy();
+    expect(screen.getByLabelText(/guests/i).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("button", { name: /waitlist/i })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/guests/i), { target: { value: "0" } });
+    send();
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]!.body).toMatchObject({ status: "GOING" });
+  });
+
   it("EVENT_FULL offers Maybe, which sends", async () => {
     replies = [refused(409, "EVENT_FULL", "This event is full."), saved("MAYBE")];
     renderWithQueries(<RsvpPanel event={event} />);
@@ -768,6 +783,23 @@ describe("tickets sold here (SYE-79)", () => {
     out.unmount();
     renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({})]);
     expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
+  });
+
+  it("a member who was going before the tickets keeps her answer and its way out, and is sold nothing on top", async () => {
+    renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "GOING" })]);
+    expect(screen.getByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Get tickets" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "I can’t go" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setRsvpFn", { eventId: "evt1", status: "NOT_GOING" }]));
+    cleanup();
+    // A Maybe holds no seat: it stands, and a ticket is offered beside it.
+    renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "MAYBE" })]);
+    expect(screen.getByRole("button", { name: "I can’t go" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
+    cleanup();
+    const soon = { ...event, access: { kind: "ticketed" as const, memberPrice: "$30", guestPrice: null } };
+    renderWithQueries(<RsvpPanel event={soon} member signedIn />, [holding({ status: "GOING" })]);
+    expect(screen.getByRole("button", { name: "I can’t go" })).toBeTruthy();
   });
 
   it("says a full event is sold out instead of offering a payment page that would refuse", () => {

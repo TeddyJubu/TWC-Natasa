@@ -166,6 +166,8 @@ export const removeImportedMemberMutation = (qc: QueryClient) => ({
 export const setBookingStatusMutation = (qc: QueryClient) => ({
   mutationFn: setBookingStatus,
   onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
+  // Answered elsewhere since the list was read: the list is read again, so the next press is about what is there now.
+  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, [["admin", "bookings"]]); },
 });
 
 /** Refund session (SYE-86): her headshot payment refunded in full, with the reason her email gives, and her request declined. */

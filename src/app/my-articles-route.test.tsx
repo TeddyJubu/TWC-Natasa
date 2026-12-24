@@ -2,7 +2,7 @@
 // /my-articles (SYE-61), keyboard path (SYE-76): opening the editor replaces the button that opened it, so focus
 // starts in the editor's first field instead of falling to the page.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/articles/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -10,6 +10,7 @@ vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
 
+import { fake } from "@/test/fake-fns";
 import { Route } from "@/routes/_authenticated/my-articles";
 
 vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "u1", name: "Rosa", email: "u1@x.test" } } as never);
@@ -51,6 +52,17 @@ describe("/my-articles", () => {
 
   // UX audit NEW-2: the footer moved 0.10 on a phone as "Loading…" gave way to the locked slot. Now it isn't drawn while
   // the page waits, and comes once the slot is there (member-pages-layout.test.tsx); main takes no height of its own (NEW-3).
+  it("keeps the page she is on when reading it again fails", async () => {
+    search.mockReturnValue({} as never);
+    fake.results = [new Error("offline"), new Error("offline"), new Error("offline"), new Error("offline")];
+    const { queryClient } = renderWithQueries(<Page />, seed);
+    await act(async () => { await queryClient.refetchQueries({ queryKey: ["viewer"] }); await queryClient.refetchQueries({ queryKey: ["articles", "mine"] }); });
+    expect(queryClient.getQueryState(["viewer"])!.status).toBe("error");
+    expect(screen.getByRole("button", { name: "Write an article" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fake.reset();
+  });
+
   it("draws no footer while it waits, and the footer once locked; no screen-tall main", () => {
     search.mockReturnValue({} as never);
     renderWithQueries(<Page />, []);

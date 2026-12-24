@@ -56,7 +56,10 @@ function fits(q: Question, v: string): boolean {
     case "url": return /^https?:\/\/[^\s]+\.[^\s]+$/i.test(v);
     case "phone": return /^[0-9+().\s-]{7,30}$/.test(v);
     case "number": return /^-?\d{1,15}(\.\d{1,6})?$/.test(v);
-    case "date": return /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+    case "date": {
+      const at = Date.parse(`${v}T00:00:00Z`); // NaN for a month 13, whose toISOString would throw
+      return /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(at) && new Date(at).toISOString().startsWith(v);
+    }
     case "short": return !/[\r\n]/.test(v);
     default: return PICK_ONE.has(q.type) ? choicesOf(q).some((c) => c.value === v) : true;
   }

@@ -455,7 +455,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
           </div>
         ))}
 
-        {panel("runs", <RunsTab automation={a} neighborhoods={hoods} />)}
+        {panel("runs", <RunsTab automation={a} />)}
 
         {panel("settings", (
           <>

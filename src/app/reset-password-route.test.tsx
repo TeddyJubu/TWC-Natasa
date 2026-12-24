@@ -98,6 +98,7 @@ describe("/reset-password", () => {
     renderWithQueries(<Page />);
     await save();
     expect(await screen.findByText(/link has expired or was already used/i)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("alert")));
     expect(navigate).not.toHaveBeenCalled();
   });
 

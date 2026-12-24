@@ -420,7 +420,9 @@ export function SettingsCards({ form: f }: { form: AdminForm }) {
             </Field>
           </div>
           <Toggle label="One answer per email" checked={onePer} disabled={save.isPending} onCheckedChange={(on) => setOnePer(on)}
-            description="A second answer from the same email address is turned away, with a note saying why." />
+            description={hasEmail
+              ? "A second answer from the same email address is turned away, with a note saying why."
+              : "Add an email question on the Questions tab first: without one, nobody is turned away."} />
           <Toggle label="Email a confirmation" checked={confirm} disabled={save.isPending} onCheckedChange={(on) => setConfirm(on)}
             description={hasEmail
               ? "Whoever answers gets a short “we got your answers” email naming this form. Their answers are never in it."

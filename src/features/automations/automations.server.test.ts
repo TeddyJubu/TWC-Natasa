@@ -476,6 +476,21 @@ describe("runs, stopping and deleting", () => {
     expect(() => automationRuns(admin(), { id: aid, page: 0 })).toThrow(expect.objectContaining({ status: 400 }));
   });
 
+  it("tells each run in the words of the version it started on, though a new step now has the old one's id", () => {
+    const aid = make(welcome());
+    approve(ANA);
+    advanceRuns(db, T0);
+    const before = automationRuns(admin(), { id: aid }).runs[0]!;
+    const { graph } = get<{ graph: string }>("select graph from automations where id = ?", aid);
+    const g = JSON.parse(graph) as Graph;
+    const next = { ...g, nodes: g.nodes.map((n) => (n.id === "e1" && n.kind === "email" ? { ...n, config: { ...n.config, subject: "A new first email" } } : n)) };
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "Welcome", graph: next });
+    const after = automationRuns(admin(), { id: aid }).runs[0]!;
+    expect(after.steps.map((s) => s.says)).toEqual(before.steps.map((s) => s.says));
+    expect(after.steps.find((s) => s.node === "e1")!.says).not.toContain("A new first email");
+    expect(after.says).toBe(before.says);
+  });
+
   it("stops a waiting run where it stands, and refuses one that has ended", () => {
     const aid = make(welcome());
     approve(ANA);

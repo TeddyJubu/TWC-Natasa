@@ -65,6 +65,25 @@ describe("/admin/question", () => {
     await waitFor(() => expect(fake.calls.filter(([fn]) => fn === "setWeeklyQuestionFn").at(-1)![1]).toMatchObject({ question: "Best cake?", was: "s2" }));
   });
 
+  it("words typed while a save is on its way stay, are not called saved, and go over what that save wrote", async () => {
+    let answer = (_: unknown) => {};
+    fake.results = [new Promise((done) => { answer = done; })];
+    renderWithQueries(<WeeklyQuestionPanel />, [[["weekly", "admin"], WEEKS]]);
+    await screen.findByLabelText("Question");
+    fireEvent.change(question(), { target: { value: "Best pie?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+    await waitFor(() => expect(fake.calls.filter(([fn]) => fn === "setWeeklyQuestionFn")).toHaveLength(1));
+    fireEvent.change(question(), { target: { value: "Best pie in Queens?" } });
+    const after = { ...WEEKS, weeks: [week({ question: "Best pie?", saved: "s2" }), WEEKS.weeks[1]] };
+    fake.results = [after, after];
+    answer(after);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save question" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(question().value).toBe("Best pie in Queens?");
+    expect(screen.queryByText("Saved")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+    await waitFor(() => expect(fake.calls.filter(([fn]) => fn === "setWeeklyQuestionFn").at(-1)![1]).toMatchObject({ question: "Best pie in Queens?", was: "s2" }));
+  });
+
   it("asks before switching to another week or Edit drops unsaved changes, and keeps the draft on Cancel", async () => {
     renderWithQueries(<WeeklyQuestionPanel />, [[["weekly", "admin"], WEEKS]]);
     await screen.findByLabelText("Question");

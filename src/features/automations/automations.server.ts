@@ -12,6 +12,7 @@ import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
+import { says } from "./story";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
 import type { Automation, AutomationOptions, AutomationRun, AutomationStatus, AutomationSummary, MemberChoice, RunsPage, RunStatus } from "./types";
@@ -233,7 +234,7 @@ export function deleteAutomation({ db, actor }: Ctx, input: unknown): { id: stri
   });
 }
 
-type RunRow = { id: string; user_id: string | null; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
+type RunRow = { id: string; version: number; user_id: string | null; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
 
 /**
  * Its runs, newest first, RUNS_PAGE a page (`page` from 1), each with its steps. A member is her name, never her
@@ -248,21 +249,30 @@ export function automationRuns({ db, actor }: Ctx, input: unknown): RunsPage {
   if (!rowOf(db, id)) throw noSuch();
   const total = (db.prepare("select count(*) as n from automation_runs where automation_id = ?").get(id) as { n: number }).n;
   const rows = db.prepare(
-    `select r.id, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, r.email, '') as member, r.status, r.node_id, r.due_at, r.started_at
+    `select r.id, r.version, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, r.email, '') as member, r.status, r.node_id, r.due_at, r.started_at
      from automation_runs r left join "user" u on u.id = r.user_id left join profiles p on p.id = r.user_id
      where r.automation_id = ? order by r.started_at desc, r.id limit ? offset ?`,
   ).all(id, RUNS_PAGE, (page - 1) * RUNS_PAGE) as RunRow[];
-  const steps = new Map<string, AutomationRun["steps"]>();
+  const steps = new Map<string, Omit<AutomationRun["steps"][number], "says">[]>();
   if (rows.length) {
     const list = db.prepare(`select run_id, node_id, outcome, at from automation_steps where run_id in (select value from json_each(?)) order by id`)
       .all(JSON.stringify(rows.map((r) => r.id))) as { run_id: string; node_id: string; outcome: string; at: number }[];
     for (const s of list) steps.set(s.run_id, [...(steps.get(s.run_id) ?? []), { node: s.node_id, outcome: s.outcome, at: Number(s.at) }]);
   }
+  // Each run is told in the words of the version it started on: a later save can give a removed step's id to a new one.
+  const hoods = neighborhoods(db);
+  const graphs = new Map((db.prepare("select version, graph from automation_versions where automation_id = ? and version in (select value from json_each(?))")
+    .all(id, JSON.stringify([...new Set(rows.map((r) => r.version))])) as { version: number; graph: string }[]).map((v) => [v.version, readGraph(v.graph)]));
+  const words = (version: number, nodeId: string | null) => {
+    const node = graphs.get(version)?.nodes.find((n) => n.id === nodeId);
+    return node ? says(node, hoods) : null;
+  };
   return {
     total: Number(total),
     runs: rows.map((r) => ({
-      id: r.id, member: r.member, memberId: r.user_id ?? "", status: r.status, node: r.node_id,
-      dueAt: r.due_at === null ? null : Number(r.due_at), startedAt: Number(r.started_at), steps: steps.get(r.id) ?? [],
+      id: r.id, member: r.member, memberId: r.user_id ?? "", status: r.status, node: r.node_id, says: words(r.version, r.node_id),
+      dueAt: r.due_at === null ? null : Number(r.due_at), startedAt: Number(r.started_at),
+      steps: (steps.get(r.id) ?? []).map((s) => ({ ...s, says: words(r.version, s.node) })),
     })),
   };
 }

@@ -1063,6 +1063,12 @@ function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string, li
   });
 }
 
+/** Not Going any more, by whichever way she said so: a member's event emails stop, as they do from her own account. */
+function stopGoing(db: DB, uid: string, email: string) {
+  const her = db.prepare(`select id from "user" where lower(email) = ?`).get(email.trim().toLowerCase()) as { id: string } | undefined;
+  if (her) stopEventRuns(db, uid, her.id);
+}
+
 /** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
 function withdrawn(db: DB, uid: string, email: string) {
   retireEmails(db, moveTopic(uid), email);
@@ -1398,6 +1404,7 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   tx(db, () => {
     logAudit(db, { actor: me.id, kind: "event.rsvp_set", subject: { type: "event", id: uid }, detail: { calendar: acc.name, status: body.status } });
     if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+    else stopGoing(db, uid, body.email);
     if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   });
   await alertOpenSpot(db, acc, uid);
@@ -1822,7 +1829,10 @@ function openToVisitors(db: DB, uid: string, answering = false) {
 
 /** A ticketed event takes no answer from anyone until tickets exist (SYE-54), unless it is paid at the door (SYE-69): an admin can still add someone. */
 function notTicketed(db: DB, uid: string) {
-  if (ticketsSoon(eventAccess(db).get(uid))) throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
+  const access = eventAccess(db).get(uid);
+  if (!ticketsSoon(access)) return;
+  if (access?.online && paymentsEnabled()) throw new CalError("This event has tickets now. Get yours on the event’s page.", 409, "TICKETS_SOON");
+  throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
@@ -1835,6 +1845,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    if (result.status !== "GOING") stopGoing(db, uidOf(uid), who.email);
     // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
@@ -1913,6 +1924,10 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
     if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
     if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
+    // Ticketed since she answered: the seat she has (or her paid ticket's) stays hers, but no link takes a new free one.
+    const hers = mine?.status === "GOING"
+      || !!db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and status in ('paid', 'seated')").get(uid, link.email);
+    if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
     const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
     const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
     if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
@@ -1934,6 +1949,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     }
     invalidate(acc);
     if (status === "GOING") leaveWaitlist(db, uid, link.email);
+    else stopGoing(db, uid, link.email);
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);
     const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });

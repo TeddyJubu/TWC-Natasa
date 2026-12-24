@@ -12,6 +12,8 @@ import {
   releaseTicketSeat, seatTicket, ticketEvent,
 } from "./cal.server";
 import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
+import { createAutomation, saveAutomation, setAutomationStatus } from "@/features/automations/automations.server";
+import { startRuns } from "@/features/automations/engine.server";
 import { passportLine } from "@/features/events/passport";
 import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
 
@@ -976,6 +978,45 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     calls = [];
     await manage({ token, status: "MAYBE" });
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "MAYBE", plusOnes: 0 }]);
+  });
+
+  it("ticketed since: her Going stays hers to correct, no link takes a new free seat, and Can't go is never shut", async () => {
+    const token = await answered();
+    setAccess(db, "call", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    vi.stubEnv("PAYMENTS_ENABLED", "true");
+    expect(await manage({ token, status: "MAYBE" })).toMatchObject({ status: 409, body: { error: expect.stringContaining("Get yours on the event’s page") } });
+    expect((await manage({ token, status: "GOING" })).status).toBe(200);
+    const next = tokenIn(mails().at(-1)!.body);
+    expect((await manage({ token: next, status: "NOT_GOING" })).status).toBe(200);
+    owner = [{ email: "vi@x.test", name: "Vi", status: "NOT_GOING", plusOnes: 0, note: null }];
+    expect(await manage({ token: tokenIn(mails().at(-1)!.body), status: "GOING" })).toMatchObject({ status: 409, body: { code: "TICKETS_SOON" } });
+  });
+
+  it("a member's event emails stop when she says she can't go through a guest's link, or an admin sets it", async () => {
+    const [VI, ADMIN] = ["00000000-0000-4000-8000-0000000000b1", "00000000-0000-4000-8000-0000000000a1"];
+    const now = new Date().toISOString();
+    for (const [who, email] of [[VI, "vi@x.test"], [ADMIN, "a@x.test"]]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'V', ?, 1, ?, ?)`).run(who, email, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(VI);
+    const admin = { db, actor: { id: ADMIN, email: "a@x.test" } };
+    const { id } = createAutomation(admin, { name: "See you there" });
+    const { version } = db.prepare("select version from automations where id = ?").get(id) as { version: number };
+    saveAutomation(admin, { id, version, name: "See you there", graph: {
+      nodes: [{ id: "t", kind: "trigger", x: 0, y: 0, config: { trigger: "event.going" } }, { id: "w", kind: "wait", x: 0, y: 0, config: { amount: 1, unit: "days" } }, { id: "e", kind: "email", x: 0, y: 0, config: { subject: "Soon", body: "See you." } }],
+      edges: [{ from: "t", port: "next", to: "w" }, { from: "w", port: "next", to: "e" }] } as never });
+    setAutomationStatus(admin, { id, on: true });
+    const going = () => startRuns(db, "event.going", { userId: VI, subject: "call" });
+    const waiting = () => (db.prepare("select count(*) as n from automation_runs where user_id = ? and status = 'waiting'").get(VI) as { n: number }).n;
+    const token = await answered();
+    going();
+    expect(waiting()).toBe(1);
+    await manage({ token, status: "NOT_GOING" });
+    expect(waiting()).toBe(0);
+    db.prepare("delete from automation_runs").run();
+    going();
+    expect(waiting()).toBe(1);
+    await addAdminRsvp(admin, { uid: "call", rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING" } });
+    expect(waiting()).toBe(0);
   });
 
   it("gives the link back when Cal refuses the change, so she can try again", async () => {

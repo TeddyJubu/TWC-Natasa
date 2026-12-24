@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expectTied } from "@/test/field-errors";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
 import { Refusal } from "@/app/refusal";
@@ -91,6 +91,23 @@ describe("/f/$slug", () => {
     const coming = screen.getByRole("group", { name: "Are you coming?" });
     expect((coming.querySelector("input") as HTMLInputElement).validationMessage).toBe("Choose one option.");
     expect((screen.getByLabelText("Vegetarian") as HTMLInputElement).validationMessage).toBe("");
+  });
+
+  it("keeps a dropdown's answer when its choices change, and asks again when that answer was taken away", async () => {
+    const day = (values: string[]): Question => ({ key: "day", type: "dropdown", label: "Which day?", required: true, choices: values.map((v) => ({ value: v.toLowerCase(), label: v })) });
+    const form = { ...rsvp, questions: [day(["Friday", "Sunday"])] };
+    show(form);
+    const submit = () => fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    const select = () => screen.getByRole("combobox", { name: /Which day/ });
+    chooseValue(select(), "sunday");
+    fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...form, questions: [day(["Friday", "Sunday", "Monday"])] }];
+    submit();
+    await waitFor(() => expect(selectOptions(select()).map((o) => o.textContent)).toContain("Monday"));
+    expect(select().textContent).toContain("Sunday");
+    fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...form, questions: [day(["Friday", "Monday"])] }];
+    submit();
+    await waitFor(() => expect(select().textContent).toContain("Choose…"));
+    expect(selectOptions(select()).map((o) => o.textContent)).not.toContain("Sunday");
   });
 
   it("draws a question an admin added meanwhile, keeping what she typed, when the answers are refused", async () => {

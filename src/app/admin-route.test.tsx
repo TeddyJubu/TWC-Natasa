@@ -1814,7 +1814,7 @@ describe("/admin", () => {
       expect(sent).toMatchObject({ id: "demo0001", expected_version: 2, name: "Salon RSVP", intro: "Hi", thanks: "Bye" });
       expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
       expect(sent.questions.map((q) => q.key).slice(0, 2)).toEqual(["coming", "name"]);
-      expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: "maybe", label: "Maybe" }]);
+      expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: expect.stringMatching(/^maybe-[a-z0-9]+$/), label: "Maybe" }]);
       expect(sent.questions[2]).toMatchObject({ label: "Anything else?", type: "short" });
       expect(sent.questions[2].key).toMatch(/^q_[a-z0-9]{6}$/);
     });
@@ -1874,7 +1874,8 @@ describe("/admin", () => {
       expect(screen.getAllByText(/all the answers its limit allows/)).toHaveLength(2);
       expect(screen.queryByText(/Visitors can fill it in now/)).toBeNull();
       const details = within(screen.getByRole("form", { name: "Link" }));
-      expect(details.getByText(/Add an email question on the Questions tab first/)).toBeTruthy();
+      expect(details.getByText("Add an email question on the Questions tab first: without one, nobody is turned away.")).toBeTruthy();
+      expect(details.getAllByText(/Add an email question on the Questions tab first/)).toHaveLength(2);
       fireEvent.click(details.getByRole("switch", { name: /Email a confirmation/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));

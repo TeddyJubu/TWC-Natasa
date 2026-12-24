@@ -24,6 +24,9 @@ export class Refusal extends Error {
  */
 export const canRetry = (error: unknown): boolean => !(error instanceof Refusal) || error.status === 0 || error.status >= 500;
 
+/** The refusal's own sentence, or `otherwise` for anything else, whose message (the router's or the browser's own) says nothing to her. */
+export const refusedWords = (error: unknown, otherwise: string): string => (error instanceof Refusal && error.message) || otherwise;
+
 /** The mark publicError() puts on what it returns: only an error it has made safe to show crosses as a refusal. */
 export const PUBLIC = Symbol.for("twc.public-refusal");
 

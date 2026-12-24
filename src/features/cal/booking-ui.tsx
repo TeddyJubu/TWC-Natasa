@@ -433,6 +433,14 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       setBusy(false);
     }
   };
+  // Cancelled: the button that opened the question goes with it, so focus moves to what came of it, once the question has closed.
+  const news = React.useRef<HTMLDivElement>(null);
+  const gone = booking.status === "cancelled" && done !== "" && !confirmCancel;
+  React.useEffect(() => {
+    if (!gone) return;
+    const at = requestAnimationFrame(() => news.current?.focus());
+    return () => cancelAnimationFrame(at);
+  }, [gone]);
   // The chosen time's next step is the button under the list, below a phone's screen on a day with many times.
   const move = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { if (slot) move.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
@@ -452,7 +460,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
         {booking.location && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">Where</dt><dd className="min-w-0 break-words">{booking.location}</dd></div>}
       </dl>
       {/* Always on the page, so what changed is read out as it lands. */}
-      <Notice tone="ok" aria-live="polite" className={done ? undefined : "sr-only"}>{done}</Notice>
+      <Notice ref={news} tabIndex={-1} tone="ok" aria-live="polite" className={done ? "outline-none" : "sr-only"}>{done}</Notice>
       {problem && !confirmCancel && <Notice tone="danger">{problem}</Notice>}
       {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>

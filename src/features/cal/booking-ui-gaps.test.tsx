@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The /book/<type> flow and /booking/<uid> management: the time-zone select, the custom field kinds, guests
 // Add/Remove, the slot list's Try again, and the reschedule and add-guests submits.
+import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
@@ -172,6 +173,20 @@ describe("ManageBooking on /booking/<uid>", () => {
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({
       to: "/booking/$uid", params: { uid: "b2" }, search: { moved: 1 }, replace: true,
     }));
+  });
+
+  it("after a cancel, puts focus on the line that says so, not on whatever is left of the page", async () => {
+    stubPosts();
+    function Held() {
+      const [b, setB] = React.useState(booking());
+      return <ManageBooking booking={b} onChanged={() => setB({ ...b, status: "cancelled" })} />;
+    }
+    renderWithQueries(<Held />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /^(Yes, )?cancel/i }));
+    const said = await screen.findByText("Your booking is cancelled.");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(said.textContent));
   });
 
   it("adds guests by email, refusing an invalid address, and says they were added", async () => {

@@ -47,7 +47,7 @@ export function WeeklyQuestionPanel() {
   };
   return (
     <Card id="question" title="Weekly question" subtitle="One question a week, from Monday. Members answer from the feed and their account.">
-      {weeks.isError ? <LoadError message={errorMessage(weeks.error)} onRetry={() => weeks.refetch()} />
+      {weeks.isError && !weeks.data ? <LoadError message={errorMessage(weeks.error)} onRetry={() => weeks.refetch()} />
         : !weeks.data || !draft ? <Loading className="px-3.5 py-3.5">Loading the questions…</Loading>
         : (
           <>
@@ -66,7 +66,7 @@ export function WeeklyQuestionPanel() {
 }
 
 function QuestionForm({ draft, setDraft, open, current, taken }: {
-  draft: Draft; setDraft: (d: Draft) => void; open: (d: Draft) => Promise<void>; current: string; taken: AdminWeek[];
+  draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft | null>>; open: (d: Draft) => Promise<void>; current: string; taken: AdminWeek[];
 }) {
   const save = useSetWeeklyQuestion();
   const id = React.useId();
@@ -75,18 +75,20 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
   const locked = taken.find((w) => w.week === draft.week && !w.editable);
   const choices = draft.choices.map((c) => c.trim()).filter(Boolean);
   const oneChoice = choices.length === 1;
-  const set = (patch: Partial<Draft>) => { save.reset(); setDraft({ ...draft, ...patch }); };
+  // Words typed while a save is on its way keep it: its answer is what the next save is made on (`was`).
+  const settled = () => { if (!save.isPending) save.reset(); };
+  const set = (patch: Partial<Draft>) => { settled(); setDraft((d) => d && { ...d, ...patch }); };
   // A week that has a question opens it, so saving rewords it rather than overwriting it unseen; an empty week keeps what's typed.
   const pickWeek = (week: string) => {
-    save.reset();
+    settled();
     if (taken.some((w) => w.week === week)) void open(draftFor(week, taken));
-    else setDraft({ ...draft, week, was: null });
+    else setDraft((d) => d && { ...d, week, was: null });
   };
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (save.isPending) return;
     save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices, was: draft.was }, {
-      onSuccess: (now) => setDraft({ ...draft, was: now.weeks.find((w) => w.week === draft.week)?.saved ?? null }),
+      onSuccess: (now) => setDraft((d) => (d?.week === draft.week ? { ...d, was: now.weeks.find((w) => w.week === draft.week)?.saved ?? null } : d)),
     });
   }
   return (
@@ -120,7 +122,7 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={!!locked || oneChoice || !draft.question.trim()}>Save question</Button>
         <Button variant="outline" disabled={save.isPending} onClick={() => { save.reset(); setDraft({ ...blank(current), was: draftFor(current, taken).was }); }}>Clear</Button>
-        <DoneNote show={save.isSuccess}>Saved</DoneNote>
+        <DoneNote show={save.isSuccess && save.variables.week === draft.week && sameDraft(draft, { ...draft, ...save.variables })}>Saved</DoneNote>
         {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
       </div>
     </form>

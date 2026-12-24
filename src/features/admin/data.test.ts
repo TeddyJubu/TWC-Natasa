@@ -154,6 +154,18 @@ describe("admin mutations", () => {
     expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"], ["admin", "home"]]); // and the sidebar's badges (A-44)
   });
 
+  it("a booking answered by someone else first reads the list again, any other failure doesn't", async () => {
+    const press = { id: "b1", status: "confirmed", was: "requested", date: "2027-01-05", time: "Morning" } as const;
+    const { qc, spy } = setup();
+    fake.results = [new Refusal("That request has already been answered.", 409, "CONFLICT")];
+    await expect(new MutationObserver(qc, setBookingStatusMutation(qc)).mutate(press)).rejects.toThrow("already");
+    expect(keys(spy)).toContainEqual(["admin", "bookings"]);
+    spy.mockClear();
+    fake.results = [denied];
+    await expect(new MutationObserver(qc, setBookingStatusMutation(qc)).mutate(press)).rejects.toBe(denied);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("rejects with the server's error and invalidates nothing", async () => {
     const { qc, spy } = setup();
     fake.results = [denied];

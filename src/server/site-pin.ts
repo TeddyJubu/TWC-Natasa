@@ -66,14 +66,18 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN, ceil
   const path = gatePath(url.pathname);
   if (OPEN.has(path) || isPinOpen(path)) return null;
   const cookie = cookieOf(request, PIN_COOKIE);
-  if (cookie && same(cookie, token(pin))) return null;
+  const known = !!cookie && same(cookie, token(pin));
+  const entering = path === PIN_PATH && request.method === "POST";
+  if (known && !entering) return null;
 
-  if (path === PIN_PATH && request.method === "POST") {
+  if (entering) {
     // A PIN form is tiny: refuse anything bigger, or of unknown size, before reading it.
     const length = Number(request.headers.get("content-length") ?? NaN);
     if (!(length <= 4096)) return page("/", "Please try again.", 413);
     const form = await request.formData().catch(() => null);
     const next = safeNext(form?.get("next"));
+    // Entered in another tab, or sent twice: she is in already, so whatever this one says she goes on.
+    if (known) return new Response(null, { status: 303, headers: { Location: next, "Cache-Control": "no-store" } });
     const wrong = ceiling ?? (await sqliteCeiling());
     // At the ceiling the right PIN is refused too: letting it through would tell a guesser which guess was right.
     if (!tries(clientIp(request.headers)) || wrong.atCeiling(token(pin))) return page(next, "Too many tries. Please wait a few minutes.", 429);
