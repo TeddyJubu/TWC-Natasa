@@ -14,7 +14,7 @@ import { EVE_OPERATIONS } from "./catalog.server";
 import { BATCH_OPERATION } from "./batch.server";
 import type { EveOperation, Outcome, Undo } from "./define.server";
 import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
-import { pageContext, recordPage } from "./page-context";
+import { dateContext, pageContext, recordPage } from "./page-context";
 import { doneLine } from "./proposal-change";
 import { uploadContext } from "./uploads.server";
 
@@ -616,12 +616,12 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
         let sent: unknown = null;
         try { sent = JSON.parse(body); } catch { sent = null; }
         if (isObject(sent)) {
-          // The page she is on goes as Eve's context for this one turn, in the server's words (pageContext): the chat's
-          // own `page` never reaches Eve, nor does a context the browser wrote itself.
+          // The day and the page she is on go as Eve's context for this one turn, in the server's words (dateContext,
+          // pageContext): the chat's own `page` never reaches Eve, nor does a context the browser wrote itself.
           const { note: named, page, uploads: attached, clientContext: _hers, ...rest } = sent;
           note = named === undefined ? null : takeNote(me.id, named, Date.now());
           const context = note === null && typeof rest.message === "string" && rest.message
-            ? [pageContext(page), uploadContext(me.id, attached)].filter(Boolean).join("\n") || null
+            ? [dateContext(), pageContext(page), uploadContext(me.id, attached)].filter(Boolean).join("\n")
             : null;
           body = JSON.stringify({ ...rest, ...(note === null ? {} : { message: note }), ...(context ? { clientContext: context } : {}) });
         }
