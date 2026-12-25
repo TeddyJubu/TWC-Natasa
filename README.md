@@ -310,7 +310,7 @@ Layout on the VPS:
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, ADMIN_EMAILS, CAL_*, GOOGLE_*, BEEHIIV_*,
                                  GMAIL_* (when admin Mail is on), EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
-/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
+/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, FIREWORKS_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
 /etc/twc-natasa/backup.key       the age key the off-site copies are encrypted with (root:root, 600; never backed up)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
@@ -914,7 +914,7 @@ To turn it on, as root:
 3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
    *Undo:* `userdel twc-eve`.
 4. **The secret.** Generate one (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`,
-   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
+   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `FIREWORKS_API_KEY`.
    *Undo:* remove both.
 5. **Files and unit.** `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
    then `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now twc-eve.service && systemctl restart twc-natasa.service`.
@@ -926,7 +926,7 @@ To turn it on, as root:
 `eve/evals/club/` checks that Eve answers from the app's reads and says so when the app doesn't record something:
 one eval per kind of answer, with every tool stubbed with records shaped like the app's reads, so no app and no
 member data are involved. They call the real model, so they are not part of CI. To run them on a developer machine:
-export the Anthropic key in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
+export `FIREWORKS_API_KEY` in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
 `eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
 the server runs, every request still needs the app's token.
 
@@ -1016,7 +1016,7 @@ Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path 
 (besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
 it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
 group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers.
+Messages and the records Eve reads go to Fireworks (DeepSeek V4.1 Flash 1214) to generate answers.
 
 **Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`) and enabled (an Eve
 turned off with `systemctl disable --now twc-eve.service` stays off), a deploy whose commit changes `eve/` rebuilds it

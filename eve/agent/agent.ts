@@ -1,5 +1,14 @@
+import { createFireworks } from "@ai-sdk/fireworks";
 import { defineAgent } from "eve";
-import { anthropic } from "eve/models/anthropic";
+
+// DeepSeek V4.1 Flash 1214 on Fireworks (owner, 2026-12-25). The address is written out, so no setting can send the
+// club's records anywhere else. Every call goes to the same cache (x-session-affinity): Eve's long instructions are the
+// same for each admin, and cached input costs a fiftieth.
+const fireworks = createFireworks({
+  apiKey: process.env.FIREWORKS_API_KEY,
+  baseURL: "https://api.fireworks.ai/inference/v1",
+  headers: { "x-session-affinity": "eve" },
+});
 
 // No shell, files, web or subagents: Eve can only reach the club through the three tools in ./tools.
 // Limits and retention (audit A-37, owner's answer 2026-12-05: a daily cap per admin, conversations gone after 30
@@ -12,7 +21,8 @@ const SESSION_OUTPUT = 40_000;
 
 export default defineAgent({
   defaultTools: false,
-  model: anthropic("claude-haiku-5-5"),
+  model: fireworks("accounts/fireworks/models/deepseek-v4p1-flash-1214"),
+  reasoning: "low",
   modelContextWindowTokens: 1_000_000,
   build: { externalDependencies: ["@openuidev/lang-core"] },
   limits: {
