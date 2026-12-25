@@ -6,17 +6,18 @@ import { BuiltinActionType, Renderer, type ActionEvent } from "@openuidev/react-
 import { ArrowUp, Square, X } from "lucide-react";
 import { shadcnChatLibrary } from "./genui";
 import { SafeMarkdown } from "./genui/components/markdown-renderer";
-import { isSitePath } from "./genui/safe";
+import { openSitePath } from "./site-nav";
 import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
-import { createEveLLM, NOTE_PREFIX, UPLOAD_PREFIX } from "./eve-llm";
+import { createEveLLM, NOTE_PREFIX, UPLOAD_PREFIX, type EveLLM, type Live } from "./eve-llm";
+import { restoreConversation } from "./eve-restore";
 import { useKeepPlace } from "./keep-place";
 import { answerParts } from "./answer-parts";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageNow } from "./page-now";
 import { notAPicture, PICTURE_ACCEPT, prepareUpload, sendUpload, UPLOAD_KINDS, type EveUploadKind, type EveUploadMeta } from "./uploads-client";
 import { useUnsavedWork } from "../../app/layout/unsaved-work";
-import { CopyButton, Disclosure, FileButton, FileRow, FilterPills, Input, Loading } from "../../ui";
+import { Button as UiButton, CopyButton, Disclosure, FileButton, FileRow, FilterPills, Input, Loading } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import { DownloadCard } from "./DownloadCard";
 import type { DownloadOffer } from "./download-file";
@@ -53,12 +54,12 @@ const textOf = (message: Message): string => {
 function Answer({ text, streaming, onSend }: { text: string; streaming: boolean; onSend: (message: string) => void }) {
   const onAction = (event: ActionEvent) => {
     if (event.type === BuiltinActionType.OpenUrl) {
-      if (isSitePath(event.params.url)) window.location.assign(event.params.url);
+      openSitePath(event.params.url);
       return;
     }
     if (event.type === BuiltinActionType.ContinueConversation && event.humanFriendlyMessage) onSend(event.humanFriendlyMessage);
   };
-  const { before, card, after } = answerParts(text);
+  const { before, card, after } = answerParts(text, streaming);
   return (
     <>
       {before && <div className="eve-prose"><SafeMarkdown text={before} /></div>}
@@ -96,8 +97,10 @@ function useProposals() {
   return { ...waiting, refresh };
 }
 
-function Conversation({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onClose: () => void }) {
   const messages = useThread((s) => s.messages);
+  const setMessages = useThread((s) => s.setMessages);
+  const live = React.useSyncExternalStore(llm.live.subscribe, llm.live.get, llm.live.get);
   const isRunning = useThread((s) => s.isRunning);
   const threadError = useThread((s) => s.threadError);
   const processMessage = useThread((s) => s.processMessage);
@@ -163,6 +166,23 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     pendingNow.current = [];
   }, []);
 
+  // A reload, or coming back to the admin pages, brings back the conversation the server kept for this admin (eve-restore.ts):
+  // read from Eve's own stream through the proxy, never from this browser. It starts empty, quietly, when there is none.
+  const [restoring, setRestoring] = React.useState(true);
+  const said = React.useRef(false);
+  React.useEffect(() => {
+    let stale = false;
+    void restoreConversation().then((back) => {
+      if (stale) return;
+      setRestoring(false);
+      // A message sent while it was being read is a conversation already: nothing is put over it.
+      if (!back || said.current) return;
+      llm.resume(back.sessionId, back.line);
+      setMessages(back.messages);
+    });
+    return () => { stale = true; };
+  }, [llm, setMessages]);
+
   // Every open lands in the message field (ADM-13). The panel may be shown a frame after it is opened: tried again then,
   // unless focus is in the panel by now.
   React.useEffect(() => {
@@ -183,7 +203,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   React.useEffect(() => {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, proposals, downloads.length, isRunning]);
+  }, [messages, proposals, downloads.length, isRunning, live]);
   useKeepPlace(log);
 
   const send = (text: string) => {
@@ -196,6 +216,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
       setNotice({ text: MESSAGE_TOO_LONG, error: true });
       return;
     }
+    said.current = true;
     setNotice(null);
     setDraft("");
     for (const p of pendingNow.current) if (p.preview) URL.revokeObjectURL?.(p.preview);
@@ -294,6 +315,17 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     input.current?.focus();
   };
 
+  // A new conversation: the old one is ended at Eve and forgotten, and the chat starts empty. Not while an answer is running.
+  const startOver = async () => {
+    if (isRunning) return;
+    said.current = true;
+    await llm.end();
+    setMessages([]);
+    setNotice(null);
+    setLinks([]);
+    input.current?.focus();
+  };
+
   const dismissLink = (link: ChatLink) => {
     setLinks((list) => list.filter((l) => l.id !== link.id));
     input.current?.focus();
@@ -301,7 +333,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
 
   return (
     <ChatView
-      messages={messages} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} links={links} undos={undos}
+      messages={messages} live={live} restoring={restoring} onNew={() => void startOver()} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} links={links} undos={undos}
       downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
       unsavedPage={unsaved ? window.location.pathname.replace(/\/$/, "") : null} onDismissLink={dismissLink}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
@@ -312,7 +344,13 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
 }
 
 export type ChatViewProps = {
-  messages: Message[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
+  messages: Message[]; isRunning: boolean;
+  /** The step Eve is on and the text arriving, while she writes (eve-llm.ts): the draft is not yet the answer. */
+  live?: Live;
+  /** The conversation the server kept is being read: nothing is offered until it is in, or known to be none. */
+  restoring?: boolean;
+  /** Ends this conversation and starts empty; unavailable while an answer is running. */
+  onNew?: () => void; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
   notice: ChatNotice | null; links?: ChatLink[]; undos: ChatUndo[];
   /** The download cards Eve made her, as the server lists them: Download fetches from the page's own download. */
   downloads?: DownloadOffer[]; onDismissDownload?: (offer: DownloadOffer) => void;
@@ -327,16 +365,16 @@ export type ChatViewProps = {
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
+  messages, isRunning, live = { label: null, draft: "" }, restoring = false, onNew, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
   pending = [], onAddFiles, onChooseKind, onRemovePending, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
 }: ChatViewProps) {
   const dragDepth = React.useRef(0);
+  const shown = React.useDeferredValue(live.draft);
   const [dragging, setDragging] = React.useState(false);
   const leaveDrop = () => { dragDepth.current = 0; setDragging(false); };
   const attachmentsBlock = pending.some((p) => !p.upload);
   const kindOf = (p?: PendingUpload) => UPLOAD_KINDS.find((option) => option.value === p?.kind);
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  const last = visible[visible.length - 1];
   const earlier = undos.slice(0, -UNDOS_SHOWN);
   const undoLine = (u: ChatUndo) => (
     <div key={u.id} className="eve-done">
@@ -363,11 +401,14 @@ export function ChatView({
           <h2 className="eve-title">Eve</h2>
           <p className="text-xs text-muted-foreground">Nothing changes until you confirm it.</p>
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Close Eve" onClick={onClose}><X /></Button>
+        <div className="eve-head-actions">
+          {onNew && <UiButton variant="outline" size="compact" disabled={isRunning} onClick={onNew}>New conversation</UiButton>}
+          <Button variant="ghost" size="icon-sm" aria-label="Close Eve" onClick={onClose}><X /></Button>
+        </div>
       </header>
 
       <div ref={logRef} role="log" aria-label="Conversation with Eve" aria-live="polite" tabIndex={0} className="eve-log">
-        {visible.length === 0 && (
+        {visible.length === 0 && !restoring && (
           <div className="flex flex-col gap-3">
             <p className="text-sm">Hi, I’m Eve. Ask me anything about the club, or tell me what to change.</p>
             <div className="flex flex-col items-start gap-2">
@@ -387,9 +428,14 @@ export function ChatView({
                 : <p key={message.id} className="eve-user">{text}</p>;
           }
           if (!text.trim()) return null;
-          return <div key={message.id} className="eve-answer"><Answer text={text} streaming={isRunning && message === last} onSend={onSend} /></div>;
+          return <div key={message.id} className="eve-answer"><Answer text={text} streaming={false} onSend={onSend} /></div>;
         })}
-        {isRunning && <Loading>Eve is working…</Loading>}
+        {isRunning && shown && (
+          // The text as it arrives is a draft, not the answer (narration is told from a reply only when the part completes):
+          // read nowhere until the finished answer lands above, which the log announces once.
+          <div className="eve-answer" aria-live="off" aria-busy="true" data-testid="eve-draft"><Answer text={shown} streaming onSend={onSend} /></div>
+        )}
+        {isRunning && <Loading>{live.label ?? "Eve is working…"}</Loading>}
         {proposals.map((proposal) => (
           <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} unsaved={!!proposal.page && proposal.page === unsavedPage} onDecide={(decision) => onDecide(proposal, decision)}
             onOpenInComposer={onOpenInComposer && (() => onOpenInComposer(proposal))} />
@@ -485,7 +531,7 @@ export default function EveChat({ open = true, onClose }: { open?: boolean; onCl
   return (
     <div className="eve-root h-full">
       <ChatProvider llm={llm}>
-        <Conversation open={open} onClose={onClose} />
+        <Conversation llm={llm} open={open} onClose={onClose} />
       </ChatProvider>
     </div>
   );

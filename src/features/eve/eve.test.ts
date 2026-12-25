@@ -12,7 +12,7 @@ import { clubMonth } from "@/features/badges/rules";
 import { mondayOf } from "@/features/weekly/weekly";
 import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { CARD_CHANGED, countMessage, grantEve, resetEveGrants, resetWriteLimits, decideProposal, eveCatalog, listProposals, MAX_RESULT, propose, PROPOSAL_MS, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
+import { CARD_CHANGED, countMessage, grantEve, resetEveGrants, resetWriteLimits, decideProposal, eveCatalog, listProposals, MAX_RESULT, propose, PROPOSAL_MS, proxyEve, redact, resetSessionSweep, SESSION_MAX_AGE_MS, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { MAX_MESSAGE_BYTES } from "./limits";
 import { dateContext } from "./page-context";
 import { resetUploads, stageUpload } from "./uploads.server";
@@ -445,6 +445,64 @@ describe("the browser's proxy to Eve", () => {
     expect((await proxyEve(as(ADMIN), post("v1/session"), "v1/session")).status).toBe(200);
     expect((await proxyEve(as(OTHER_ADMIN), post("v1/session/session-1"), "v1/session/session-1")).status).toBe(404);
     expect((await proxyEve(as(ADMIN), post("v1/session/session-1"), "v1/session/session-1")).status).toBe(200);
+  });
+
+  describe("the conversation the server kept for her (v1/latest)", () => {
+    const get = (who: string | null, path = "v1/latest", method = "GET") => proxyEve(as(who), new Request(`http://app.test/api/eve/${path}`, { method, ...(method === "POST" ? { body: "{}", headers: { "content-length": "2" } } : {}) }), path);
+    const latest = async (who: string | null) => ((await (await get(who)).json()) as { sessionId: string | null }).sessionId;
+    const start = async (who: string, id: string) => {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: id })));
+      expect((await proxyEve(as(who), post("v1/session"), "v1/session")).status).toBe(200);
+    };
+
+    it("names her own newest conversation, and no one else's, and reaches Eve for nothing", async () => {
+      expect(await latest(ADMIN)).toBeNull();
+      await start(ADMIN, "older");
+      await start(ADMIN, "newer");
+      db.prepare("update eve_sessions set created_at = ? where session_id = 'older'").run(new Date(Date.now() - 3_600_000).toISOString());
+      await start(OTHER_ADMIN, "theirs");
+      const network = vi.fn();
+      vi.stubGlobal("fetch", network);
+      expect(await latest(ADMIN)).toBe("newer");
+      expect(await latest(OTHER_ADMIN)).toBe("theirs");
+      expect(network).not.toHaveBeenCalled();
+    });
+
+    it("is for a signed-in admin's GET alone, and says nothing but an id", async () => {
+      await start(ADMIN, "mine");
+      expect((await get(null)).status).toBe(401);
+      expect((await get(MEMBER)).status).toBe(403);
+      expect((await get(ADMIN, "v1/latest", "POST")).status).toBe(404);
+      expect(await (await get(ADMIN)).json()).toEqual({ sessionId: "mine" });
+      expect((await get(ADMIN)).headers.get("cache-control")).toMatch(/no-store/);
+    });
+
+    it("is none once the conversation is 30 days old, or she hasn't written to Eve for a day, or it has been ended", async () => {
+      await start(ADMIN, "mine");
+      expect(await latest(ADMIN)).toBe("mine");
+      db.prepare("delete from eve_usage where actor_id = ?").run(ADMIN);
+      expect(await latest(ADMIN)).toBeNull();
+      db.prepare("insert into eve_usage (actor_id, day, messages) values (?, ?, 1)").run(ADMIN, new Date().toISOString().slice(0, 10));
+      expect(await latest(ADMIN)).toBe("mine");
+      db.prepare("update eve_sessions set created_at = ? where session_id = 'mine'").run(new Date(Date.now() - SESSION_MAX_AGE_MS - 60_000).toISOString());
+      expect(await latest(ADMIN)).toBeNull();
+      db.prepare("update eve_sessions set created_at = ? where session_id = 'mine'").run(new Date().toISOString());
+      expect(await latest(ADMIN)).toBe("mine");
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true })));
+      expect((await proxyEve(as(ADMIN), post("v1/session/mine/end"), "v1/session/mine/end")).status).toBe(200);
+      expect(await latest(ADMIN)).toBeNull();
+    });
+
+    it("reading its stream is closed to every other admin, and a read that bounds itself at the tail is forwarded as asked", async () => {
+      await start(ADMIN, "mine");
+      const network = vi.fn(async () => new Response("{}\n"));
+      vi.stubGlobal("fetch", network);
+      const read = (who: string) => proxyEve(as(who), new Request("http://app.test/api/eve/v1/session/mine/stream?startIndex=0&follow=false"), "v1/session/mine/stream");
+      expect((await read(OTHER_ADMIN)).status).toBe(404);
+      expect(network).not.toHaveBeenCalled();
+      expect((await read(ADMIN)).status).toBe(200);
+      expect(String((network.mock.calls[0] as unknown[])[0])).toMatch(/\/stream\?startIndex=0&follow=false$/);
+    });
   });
 
   it("caps each admin's messages a day at EVE_DAILY_MESSAGES, counting only what Eve took (audit A-37)", async () => {
