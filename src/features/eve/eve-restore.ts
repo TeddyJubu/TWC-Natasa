@@ -20,7 +20,8 @@ const MAX_BYTES = 8 * 1024 * 1024;
 type Fact = { type?: string; data?: Record<string, unknown> };
 type Line = { at?: unknown; facts?: Fact[]; progress?: unknown; $eve?: string };
 
-export type Restored = { sessionId: string; line: number; messages: Message[] };
+/** `answering`: her last message's turn wasn't over when the stream was read, so its answer is still to come. */
+export type Restored = { sessionId: string; line: number; messages: Message[]; answering: boolean };
 
 /** The conversation as the stream holds it, or null when there is none to bring back. */
 export async function restoreConversation(now = Date.now()): Promise<Restored | null> {
@@ -60,6 +61,7 @@ export function rebuild(sessionId: string, stream: string, now = Date.now()): Re
   const messages: Message[] = [];
   let line = 0;
   let lastAt = NaN;
+  let answering = false;
   for (const raw of stream.split("\n")) {
     if (!raw.trim()) continue;
     let record: Line;
@@ -74,7 +76,9 @@ export function rebuild(sessionId: string, stream: string, now = Date.now()): Re
     }
     for (const fact of record.facts ?? []) {
       if (fact.type === "session.ended") return null;
+      if (fact.type === "turn.settled") answering = false;
       if (fact.type === "delivery.consumed") {
+        answering = true;
         const parts = Array.isArray(fact.data?.parts) ? fact.data.parts as { kind?: unknown; text?: unknown }[] : [];
         const said = parts.flatMap((p) => (p?.kind === "text" && typeof p.text === "string" ? [p.text] : [])).join("\n");
         const words = said.split(CONTEXT)[0].trim();
@@ -90,5 +94,5 @@ export function rebuild(sessionId: string, stream: string, now = Date.now()): Re
   }
   // Past Eve's own idle day the conversation has ended there; with no line dated, nothing says it hasn't, so it stays.
   if (Number.isFinite(lastAt) && now - lastAt > IDLE_MS) return null;
-  return messages.length ? { sessionId, line, messages } : null;
+  return messages.length ? { sessionId, line, messages, answering } : null;
 }

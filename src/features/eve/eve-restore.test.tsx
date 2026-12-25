@@ -175,6 +175,19 @@ describe("the chat after a reload", () => {
     expect(screen.queryByText("Who is new this week?")).toBeNull();
   });
 
+  it("left while Eve was answering, it says so and brings the answer once it is in", async () => {
+    let settledYet = false;
+    const asking = [...CONVERSATION.slice(0, -1), consumed(2, "And last week?")];
+    replay = () => new Response(ndjson(settledYet ? [...asking, done("t2", "r.3", "Two joined last week."), settled(2)] : asking));
+    open();
+    expect(await screen.findByText("And last week?")).toBeTruthy();
+    expect(await screen.findByText("Eve is working…")).toBeTruthy();
+    settledYet = true;
+    expect(await screen.findByText("Two joined last week.", undefined, { timeout: 5_000 })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Eve is working…")).toBeNull());
+    expect(screen.getAllByText("And last week?")).toHaveLength(1);
+  });
+
   it("New conversation ends it at Eve and starts empty; the next message opens a new one", async () => {
     open();
     await screen.findByText("Who is new this week?");
