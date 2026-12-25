@@ -3,7 +3,7 @@
 // memory"). These hold the heap above that with room to grow, and the unit's budget above the heap.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BUDGET_MB, GROUPS, HEAP_MB, readTrace } from "../../scripts/lint";
+import { BUDGET_MB, GROUPS, HEAP_MB, readTrace, shard } from "../../scripts/lint";
 
 const MiB = 1024 ** 2;
 const scripts: Record<string, string> = JSON.parse(readFileSync("package.json", "utf8")).scripts;
@@ -48,6 +48,13 @@ describe("the gate's typecheck fits its unit's memory", () => {
       if (ignoredBy(args).length) expect(ignoredBy(args).sort(), args.join(" ")).toEqual(covered.map((own) => (/\.tsx?$/.test(own) ? own : `${own}/**`)).sort());
     }
     expect(GROUPS.at(-1)!.args[0]).toBe(".");
+  });
+
+  it("takes every group once across the shards, all of them without one, and refuses a shard it can't read", () => {
+    expect(shard()).toEqual(GROUPS);
+    const names = [...shard("--shard=1/2"), ...shard("--shard=2/2")].map(({ name }) => name);
+    expect(names.sort()).toEqual(GROUPS.map(({ name }) => name).sort());
+    for (const bad of ["--shard=0/2", "--shard=3/2", "--shard=1", "--shard=1/99", "src"]) expect(() => shard(bad), bad).toThrow("--shard=");
   });
 
   it("reads the heap a full collection left live from V8's trace, and drops the trace from the output", () => {
