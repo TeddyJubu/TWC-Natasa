@@ -85,7 +85,7 @@ describe("/ (home): members come only from the roster", () => {
     const [nb, wq, sb] = bandsOf(container);
     const nbChart = nb.querySelector("svg.twc-starchart")!;
     expect([...nbChart.querySelectorAll("g.sc-pick")].map((p) => p.querySelector("title")!.textContent).sort()).toEqual(
-      ["Ada Example · Potter · Clay Co, Greenpoint", "Bea Sample, Greenpoint", "Cy Placeholder · Florist, Williamsburg"]);
+      ["Ada Example · Potter · Clay Co, North Brooklyn", "Bea Sample, North Brooklyn", "Cy Placeholder · Florist, North Brooklyn"]);
     expect(nbChart.querySelectorAll("path.sc-mem.sc-named")).toHaveLength(3);
     // Greenpoint 2, Williamsburg 1; Bushwick (nobody there, and North Brooklyn is live) keeps just its hub: no seat, no line.
     expect(subLabels(nbChart)).toEqual(["2 members", "1 member"]);
@@ -145,7 +145,7 @@ describe("/ (home): members come only from the roster", () => {
 
   it("each star is a keyboard button: Enter shows her card", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
-    const star = screen.getByRole("button", { name: "Cy Placeholder · Florist, Williamsburg: show her card" });
+    const star = screen.getByRole("button", { name: "Cy Placeholder · Florist, North Brooklyn: show her card" });
     expect(star.getAttribute("tabindex")).toBe("0");
     fireEvent.keyDown(star, { key: "Enter" });
     const card = screen.getByRole("region", { name: "North Brooklyn member profiles" }).querySelector(`[data-m="${star.dataset.m}"]`)!;

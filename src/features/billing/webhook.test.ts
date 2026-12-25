@@ -199,6 +199,19 @@ describe("the webhook route", () => {
     expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A refund didn't go through after all" })]);
     expect(mail[0].body).toContain("A $250 refund that Stripe had reported done has failed");
     expect(one("select subject_id, detail from audit_log where kind = 'billing.refund_failed_later'")).toEqual({ subject_id: "re_1", detail: JSON.stringify({ cents: 25000 }) });
+    // One Stripe was still sending: nothing was ended, so the mail never says to pay her another way and leave it there.
+    run("insert into subscriptions (user_id, stripe_customer_id, stripe_subscription_id, plan, status, created_at, updated_at) values ('adm', 'cus_w', 'sub_w', 'business_yearly', 'active', 1, 1)");
+    run("insert into billing_jobs (kind, payload, idempotency_key, status, next_at, created_at, updated_at) values ('refund', ?, 'k-1', 'queued', 1, 1, 1)", JSON.stringify({ refund: "re_3", subscription: "sub_w" }));
+    await deliver([failed("evt_wait", "re_3", { twc: "club" })]);
+    const { body } = one("select body from outbox order by rowid desc limit 1") as { body: string };
+    expect(body).toContain("that Stripe was still sending has failed");
+    expect(body).toContain("Her membership wasn't ended");
+    // Declined meanwhile: it did end, and only the money is owed.
+    run("update subscriptions set status = 'canceled'");
+    await deliver([failed("evt_wait2", "re_3", { twc: "club" })]);
+    const { body: ended } = one("select body from outbox order by rowid desc limit 1") as { body: string };
+    expect(ended).toContain("Her membership has ended, and she hasn't had this money back");
+    expect(ended).not.toContain("goes on");
   });
 
   it("stores another business's subscription and invoice events in a shared account, and does nothing with them (TWCN-18)", async () => {

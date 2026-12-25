@@ -2,7 +2,7 @@
 import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { AccessError, requireAdmin } from "@/server/guard";
+import { AccessError, hasAdminRole, requireAdmin } from "@/server/guard";
 import { logAudit } from "@/server/audit-log";
 import { conName } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
@@ -25,6 +25,7 @@ import { prefillProfileFromApplication } from "@/features/members/prefill-from-a
 import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
+import { approvalOffer } from "@/features/billing/price.server";
 import { waitingForTerms } from "@/features/billing/reconfirm.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { gmailOn } from "@/server/gmail";
@@ -51,6 +52,10 @@ export type AdminApplication = {
    * plan. `reconfirm`: saved, and her start waits for her to confirm the price she now qualifies for (reconfirm.server).
    */
   card: "saved" | "reconfirm" | "none" | null;
+  /** What approving her starts, where a saved card isn't charged its list price then ("Free until January 1, 2028, then $85 a year"). */
+  card_offer?: string;
+  /** Not linked, but her address already has an account (she applied signed out). */
+  has_account?: true;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -72,7 +77,7 @@ export type AdminMember = Profile & {
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null; avatar_path: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
 /** A request with its payment's state (SYE-86): null when it has none. */
-export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null };
+export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null; /** Already given back, in Stripe’s dashboard. */ payment_refunded_cents: number | null };
 /** Someone who saved a seat: admin-only (the email especially). */
 const STATUSES = ["pending", "approved", "declined"] as const;
 
@@ -92,7 +97,7 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "card_offer" | "has_account" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
   const saved = paymentsEnabled() ? savedCards(db) : null;
   const waiting = saved ? waitingForTerms(db) : null;
@@ -108,7 +113,8 @@ export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
     const answers = JSON.parse(row.answers) as { [key: string]: Json };
     const card = saved && isAppliedPlan(answers.plan) ? (waiting?.has(row.id) ? "reconfirm" : saved.has(row.id) ? "saved" : "none") : null;
-    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, awaits_account: awaiting.get(address(row)) === row.id };
+    const offer = card === "saved" && row.status !== "approved" ? approvalOffer(db, row.id) : null;
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, ...(offer ? { card_offer: offer } : {}), ...(!row.user_id && accounts.has(address(row)) ? { has_account: true as const } : {}), awaits_account: awaiting.get(address(row)) === row.id };
   }));
 }
 
@@ -180,7 +186,7 @@ export function adminCounts({ db, actor }: Ctx): AdminCounts {
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
   requireAdmin(db, actor);
-  return db.prepare(`select b.*, t.status as payment_status, t.cents as payment_cents from headshot_bookings b
+  return db.prepare(`select b.*, t.status as payment_status, t.cents as payment_cents, t.refunded_cents as payment_refunded_cents from headshot_bookings b
     left join event_tickets t on t.id = b.payment_id order by b.preferred_date`).all() as AdminBooking[];
 }
 
@@ -225,6 +231,7 @@ function refuseIfDecided(db: DB, me: string, what: "application" | "membership",
  * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
  * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
  * A decision made on a status that has moved on since the admin's page read it (`was`) is refused before any of that.
+ * Approving is allowed for an admin whose profile her role approved: that is the decision her plan waits for.
  * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
@@ -254,7 +261,9 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
       !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
     const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
     if (status === "declined" && linkedMember) throw new AccessError(DECLINE_THE_MEMBER, 409);
-    if (status === "approved" && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
+    // An admin approved by her role alone (admin-emails.ts) has had no decision and no welcome: her application still takes one.
+    const byRole = linkedMember && hasAdminRole(db, app.user_id!) && !db.prepare("select 1 from applications where user_id = ? and status = 'approved' and closed_as is null").get(app.user_id);
+    if (status === "approved" && !byRole && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
 
     const changed = db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, id, status).changes > 0;
     if (!changed) return;

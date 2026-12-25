@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
 import { forgetEndedRsvps } from "./queries";
-import { RsvpPanel } from "./rsvp";
+import { RsvpForm, RsvpPanel } from "./rsvp";
 import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { TICKET_POLL_MS } from "@/features/tickets/client";
 import type { CalEvent } from "./types";
@@ -72,6 +74,23 @@ describe("RsvpPanel", () => {
     send();
     expect(await screen.findByText("You’re down as a maybe.", { selector: "p.font-display" })).toBeTruthy();
     expect(posts[1].body).toMatchObject({ rsvpUid: "r1", status: "MAYBE", email: "rosa@x.test" });
+  });
+
+  it("keeps what she typed and chose before the page's script arrived", async () => {
+    const client = new QueryClient();
+    const page = <QueryClientProvider client={client}><RsvpForm event={event} onSaved={() => undefined} /></QueryClientProvider>;
+    const box = document.body.appendChild(document.createElement("div"));
+    box.innerHTML = renderToString(page);
+    const at = <T extends Element>(selector: string) => box.querySelector<T>(selector)!;
+    at<HTMLInputElement>("input[value=NOT_GOING]").checked = true;
+    at<HTMLInputElement>("[autocomplete=name]").value = "Early Typist";
+    at<HTMLInputElement>("[type=email]").value = "early@x.test";
+    const root = await act(async () => hydrateRoot(box, page));
+    expect([at<HTMLInputElement>("input:checked").value, at<HTMLInputElement>("[autocomplete=name]").value, at<HTMLInputElement>("[type=email]").value])
+      .toEqual(["NOT_GOING", "Early Typist", "early@x.test"]);
+    expect(at("[type=number]")).toBeNull();
+    act(() => root.unmount());
+    box.remove();
   });
 
   it("shows this device's RSVP again on return", async () => {
@@ -453,6 +472,30 @@ describe("a full event's waitlist (guests)", () => {
     expect(posts[0]).toEqual({ url: "/api/gatherings/evt1/waitlist", body: { name: "Rosa", email: "rosa@x.test" } });
   });
 
+  it("Can't go takes her off the waitlist on this device too, but never someone else's place kept here", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    replies = [saved("NOT_GOING")];
+    renderWithQueries(<RsvpPanel event={full} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    fill();
+    send();
+    await waitFor(() => expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull());
+    cleanup();
+    window.localStorage.clear();
+    window.localStorage.setItem("twc-waitlist:evt1", "ana@x.test");
+    replies = [saved("NOT_GOING")];
+    renderWithQueries(<RsvpPanel event={full} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    fill();
+    send();
+    await waitFor(() => expect(posts).toHaveLength(2));
+    await waitFor(() => expect(window.localStorage.getItem("twc-rsvp-last:evt1")).not.toBeNull());
+    expect(window.localStorage.getItem("twc-waitlist:evt1")).toBe("ana@x.test");
+    window.localStorage.removeItem("twc-waitlist:evt1");
+  });
+
   it("offers the waitlist next to Send, posts only name and email, and says so on return", async () => {
     replies = [joined()];
     const { unmount } = renderWithQueries(<RsvpPanel event={full} />);
@@ -522,7 +565,7 @@ describe("a signed-in member", () => {
   it("sees her answer from the server, not a form, and changes it in one tap as herself", async () => {
     renderWithQueries(<RsvpPanel event={event} member />, [mine("GOING", false, 2)]);
     expect(screen.getByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();
-    expect(screen.getByText("Bringing 2")).toBeTruthy();
+    expect(screen.getByText("Bringing 2. If you change your answer, the places for your 2 guests go with it.")).toBeTruthy();
     expect(screen.queryByLabelText(/Email/)).toBeNull();
     expect(screen.getByRole("button", { name: "Going" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Maybe" }));
@@ -809,6 +852,13 @@ describe("tickets sold here (SYE-79)", () => {
     expect(screen.getByRole("button", { name: "I can’t go" })).toBeTruthy();
   });
 
+  it("never says she can't go for a Can't go a refund left; only for the one she just gave", async () => {
+    renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "NOT_GOING" })]);
+    expect(screen.getByText("You’re not on the list for this event.")).toBeTruthy();
+    expect(screen.queryByText("You said you can’t go.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
+  });
+
   it("says a full event is sold out instead of offering a payment page that would refuse", () => {
     renderWithQueries(<RsvpPanel event={{ ...onSale, spotsLeft: 0 }} signedIn={false} />);
     expect(screen.getByText("This event is sold out.")).toBeTruthy();
@@ -899,7 +949,7 @@ describe("tickets sold here (SYE-79)", () => {
     }
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "refunding" })));
     renderWithQueries(<TicketReturn ticket="t-0000000000000002" />);
-    expect(await screen.findByText(/your ticket is being refunded in full\. We’ll email you when it’s done/)).toBeTruthy();
+    expect(await screen.findByText(/Your ticket is being refunded in full, so you don’t have a seat\. We’ll email you when it’s done/)).toBeTruthy();
     expect(screen.queryByText(/was refunded in full/)).toBeNull();
   });
 });

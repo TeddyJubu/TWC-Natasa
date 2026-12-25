@@ -25,7 +25,7 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
   const length = [...message].length;
   React.useEffect(() => { void recordView(slug); }, [slug]);
 
-  if (state.isError) return <LoadError message="We couldn’t load the message form." onRetry={() => state.refetch()} />;
+  if (state.isError) return <LoadError message="We couldn’t load the message form." error={state.error} onRetry={() => state.refetch()} />;
   if (!form) return null;
 
   const submit = (e: React.FormEvent) => {

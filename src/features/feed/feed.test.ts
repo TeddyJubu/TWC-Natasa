@@ -170,6 +170,12 @@ describe("reading", () => {
 });
 
 describe("loves and replies", () => {
+  it("takes a reply sent again because its answer was lost as the one already there", () => {
+    const p = post(BEA, "Coffee?");
+    const again = (body: string) => reply(as(CARA), { postId: p, body, attempt: "e".repeat(32) }).map((r) => r.body);
+    expect([again("Yes"), again("Yes"), again("No")]).toEqual([["Yes"], ["Yes"], ["Yes", "No"]]);
+  });
+
   it("loves once per member, names the others, and un-loves", () => {
     const p = post(BEA, "Bread");
     expect(love(as(CARA), { postId: p, on: true })).toEqual({ loves: 1, loved: true, lovedBy: [] });
@@ -325,6 +331,18 @@ describe("POST /api/feed", () => {
     const [p] = feed(as(CARA), {}).posts;
     expect(p).toMatchObject({ id: (await res.json()).id, kind: "ask", body: "Vases?", photos: [{ alt: "A small vase" }] });
     expect(p.photos[0].url).toMatch(/-1\.jpg$/);
+  });
+
+  it("puts a post up once when it is sent again because its answer was lost, and other words as another", async () => {
+    const send = async (body: string) => {
+      const request = await multipart([["kind", "ask"], ["body", body], ["photo", new Blob([TINY.jpg])], ["alt", ""]]);
+      request.headers.set("idempotency-key", "d".repeat(32));
+      return (await (await feedRequest(as(BEA), request)).json()).id as string;
+    };
+    const first = await send("Lost once?");
+    expect(await send("Lost once?")).toBe(first);
+    expect(await send("Something else")).not.toBe(first);
+    expect(feed(as(CARA), {}).posts.filter((p) => p.body === "Lost once?")).toHaveLength(1);
   });
 
   it("stops a runaway member after ten posts in ten minutes", async () => {

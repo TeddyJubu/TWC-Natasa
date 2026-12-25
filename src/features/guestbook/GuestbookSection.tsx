@@ -27,7 +27,7 @@ export function GuestbookSection({ userId }: { userId: string }) {
       <ul className="grid gap-3">
         {notes.map((n) => (
           <li key={n.id} data-note={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
-            <p className="whitespace-pre-line">{n.body}</p>
+            <p className="whitespace-pre-line wrap-anywhere">{n.body}</p>
             <p className="text-sm text-app-muted">{n.writer.name} · {when(n.at)}</p>
             <div className="flex flex-wrap gap-2">
               {actions.map((a) => {
@@ -96,7 +96,7 @@ function Written({ notes }: { notes: WrittenNote[] }) {
       <ul className="grid gap-3">
         {notes.map((n) => (
           <li key={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
-            <p className="whitespace-pre-line">{n.body}</p>
+            <p className="whitespace-pre-line wrap-anywhere">{n.body}</p>
             <p className="text-sm text-app-muted">To {n.to} · {when(n.at)}{n.shown ? " · On her page" : ""}</p>
             <div>
               <Button size="compact" variant="outline" busy={remove.isPending && remove.variables === n.id} disabled={remove.isPending && remove.variables !== n.id}

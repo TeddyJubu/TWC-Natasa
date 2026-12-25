@@ -935,7 +935,7 @@ describe("forms and the feed", () => {
     expect((await cardFor("set_form_open", { id, open: false, message: "" })).nothing).toBeUndefined();
     expect((await cardFor("set_form_open", { id, open: false })).nothing).toBe(true);
     expect(await cardFor("delete_form", { id })).toMatchObject({ rows: [{ label: "Form", before: "Supper RSVP", after: "Deleted" }, { label: "Answers", before: "2", after: "Deleted" }], destructive: true });
-    await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("Invalid form.");
+    await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("We couldn’t find that form.");
   });
 
   it("Join and Review, and a built-in form's wording, show what is there now", async () => {

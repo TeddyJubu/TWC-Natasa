@@ -142,4 +142,16 @@ describe("approving every waiting application at once", () => {
     expect((db.prepare("select kind from audit_log").all() as { kind: string }[]).map((r) => r.kind)).toContain("application.bulk_approved");
     expect(() => approveAllPending(as(ROSA))).toThrow();
   });
+
+  it("leaves out someone declined since she applied, and approves one who applied again after a decline", async () => {
+    const { approveAllPending } = await import("./approve-welcome.server");
+    const add = (email: string, state: string, at: string, reviewed: string | null) =>
+      (db.prepare("insert into applications (email, full_name, status, created_at, reviewed_at) values (?, 'Tess', ?, ?, ?) returning id").get(email, state, at, reviewed) as { id: string }).id;
+    const older = add("tess@x.test", "pending", "2026-12-01T10:00:00.000Z", null);
+    add("Tess@x.test", "declined", "2026-12-02T10:00:00.000Z", "2026-12-03T10:00:00.000Z");
+    add("una@x.test", "declined", "2026-12-01T10:00:00.000Z", "2026-12-02T10:00:00.000Z");
+    const again = add("una@x.test", "pending", "2026-12-05T10:00:00.000Z", null);
+    expect(approveAllPending(as(ADA))).toEqual({ approved: 1, skipped: 1 });
+    expect([status(older), status(again)]).toEqual(["pending", "approved"]);
+  });
 });

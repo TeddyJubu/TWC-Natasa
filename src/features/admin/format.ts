@@ -7,6 +7,11 @@ type Status = "pending" | "approved" | "declined";
 /** Waiting on an admin's decision: pending, and not closed as a duplicate (0028). */
 export const isWaiting = (app: { status: Status; closed_as?: string | null }) => app.status === "pending" && !app.closed_as;
 
+type Applicant = { user_id: string | null; email: string; status: Status; created_at: string; reviewed_at: string | null };
+/** Declined since she sent this one, on another application of hers: "Approve all waiting" leaves it (approveAllPending's own rule). */
+export const declinedSince = (app: Applicant, all: readonly Applicant[]) => all.some((d) => d.status === "declined" && !!d.reviewed_at && d.reviewed_at >= app.created_at
+  && ((!!d.user_id && d.user_id === app.user_id) || d.email.toLowerCase() === app.email.toLowerCase()));
+
 /** What waits first (a closed duplicate sorts with the decided ones), then newest first. */
 export function sortApplications<T extends { status: Status; created_at: string; closed_as?: string | null }>(apps: T[]): T[] {
   return [...apps].sort(

@@ -9,6 +9,7 @@
 // 26, audit A-49), and it is also the way when a browser can't draw the map.
 import * as React from "react";
 import { cn } from "@/index";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Icon } from "@/ui";
 import type { ConId } from "./constellations";
 import { boundsFor, degrees, geo, type XY } from "./geo";
@@ -48,6 +49,9 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   onPin: (key: string) => void;
 }) {
   const zoomed = con !== "all";
+  // "All five constellations" goes once the map shows them: focus stays with the map (MEM-1).
+  const land = useFocusLanding();
+  const figure = React.useRef<HTMLElement>(null);
   const placed = React.useMemo(() => place(pins), [pins]);
   const [centre, setCentre] = React.useState<XY>(MIDDLE);
   // Drawn in the browser only.
@@ -71,7 +75,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   };
 
   return (
-    <figure className="dmap-wrap" id="directory-map">
+    <figure ref={figure} tabIndex={-1} className="dmap-wrap outline-none" id="directory-map">
       <IfDrawn>
         <div className="dmap-box">
           <div
@@ -81,7 +85,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
             {here && <React.Suspense fallback={null}><ConstellationMap placed={placed} con={con} onCon={onCon} onPin={onPin} onCentre={setCentre} find={find} /></React.Suspense>}
             <p className={cn("dmap-at", zoomed && "is-low")}>{degrees(centre[1], ["N", "S"])}<br />{degrees(centre[0], ["E", "W"])}</p>
           </div>
-          {zoomed && <Button variant="outline" size="compact" className="dmap-all" onClick={() => onCon("all")}><Icon name="arrow-left" />All five constellations</Button>}
+          {zoomed && <Button variant="outline" size="compact" className="dmap-all" onClick={() => { onCon("all"); land(() => figure.current); }}><Icon name="arrow-left" />All five constellations</Button>}
         </div>
       </IfDrawn>
       <figcaption>

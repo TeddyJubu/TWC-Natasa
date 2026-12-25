@@ -120,6 +120,7 @@ function appointments(now: number) {
     const session = seat.length ? held(booking.eventTypeId, start)[0] : undefined;
     if (session) session.attendees.push(...seat);
     const moved = session ?? make(booking.eventTypeId, start, { attendees: seat.length ? seat : booking.attendees, guests: booking.guests });
+    if (!leaves) Object.assign(booking, { rescheduledToUid: moved.uid });
     return { data: seat.length ? { ...moved, seatUid: body.seatUid } : moved };
   };
 }
@@ -136,7 +137,7 @@ export async function startFakeCal(now = Date.now(), more: { uid: string; title:
       startTime: from.toISOString(), endTime: new Date(from.getTime() + 2 * 3_600_000).toISOString(),
       timeZone: "America/New_York", location: "The Library", capacity, status: "SCHEDULED",
       host, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [],
-      rsvps: Array.from({ length: going }, (_, i) => ({ id: i + 1, uid: randomUUID(), name: `Guest ${i + 1}`, email: `guest-${i + 1}@cal.test`, status: "GOING", guests: 0, note: null, createdAt: new Date(now).toISOString() })),
+      rsvps: Array.from({ length: going }, (_, i) => ({ id: i + 1, uid: randomUUID(), name: `Guest ${i + 1}`, email: `guest-${i + 1}@cal.test`, status: "GOING", plusOnes: 0, note: null, createdAt: new Date(now).toISOString() })),
     };
   };
   const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours, e.capacity ?? null, e.going))].map((e) => [e.uid, e]));
@@ -193,13 +194,13 @@ export async function startFakeCal(now = Date.now(), more: { uid: string; title:
       const body = await read(request);
       const email = String(body.email ?? "").toLowerCase();
       const others = e.rsvps.filter((r) => r.email !== email);
-      const going = others.filter((r) => r.status === "GOING").reduce((n, r) => n + 1 + Number(r.guests ?? 0), 0);
+      const going = others.filter((r) => r.status === "GOING").reduce((n, r) => n + 1 + Number(r.plusOnes ?? 0), 0);
       if (body.status === "GOING" && typeof e.capacity === "number" && going + 1 + Number(body.plusOnes ?? 0) > e.capacity) {
         response.statusCode = 409;
         return response.end(JSON.stringify({ error: "EVENT_FULL" }));
       }
       const uid = e.rsvps.find((r) => r.email === email)?.uid ?? randomUUID();
-      const rsvp = { id: e.rsvps.length + 1, uid, name: body.name, email, status: body.status, guests: Number(body.plusOnes ?? 0), note: body.note ?? null, createdAt: new Date().toISOString() };
+      const rsvp = { id: e.rsvps.length + 1, uid, name: body.name, email, status: body.status, plusOnes: Number(body.plusOnes ?? 0), note: body.note ?? null, createdAt: new Date().toISOString() };
       e.rsvps = [...others, rsvp];
       return response.end(JSON.stringify({ data: { uid, status: body.status, plusOnes: Number(body.plusOnes ?? 0) } }));
     }
@@ -220,7 +221,7 @@ export async function startFakeCal(now = Date.now(), more: { uid: string; title:
     if (rest === "/rsvps" && method === "GET") return response.end(ok(found.rsvps));
     if (rest === "/rsvps" && method === "POST") {
       const body = await read(request);
-      const rsvp = { id: found.rsvps.length + 1, status: "GOING", guests: 0, createdAt: new Date().toISOString(), ...body };
+      const rsvp = { id: found.rsvps.length + 1, status: "GOING", plusOnes: 0, createdAt: new Date().toISOString(), ...body };
       found.rsvps = [...found.rsvps.filter((r) => r.email !== body.email), rsvp];
       return response.end(ok(rsvp));
     }

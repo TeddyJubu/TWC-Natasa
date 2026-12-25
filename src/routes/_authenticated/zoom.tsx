@@ -3,8 +3,10 @@
 // may host and admins only (the server decides); anyone else signed in reads why instead, with her own standing requests
 // when her plan no longer has it.
 import { createFileRoute } from "@tanstack/react-router";
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { InlineError } from "@/app/layout/app-ui";
 import { AirShell } from "@/features/account/AirShell";
 import { Locked } from "@/features/account/shared";
@@ -32,6 +34,15 @@ function ZoomPage() {
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const months = useQuery({ ...zoomCalendarQuery(user.id), enabled: member });
+  // Her plan changed while the page was open: a request it refuses takes the calendar and its dialog away, so focus goes
+  // to the line that says why (MEM-1).
+  const land = useFocusLanding();
+  const why = React.useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = React.useState(false);
+  const calendar = Array.isArray(months.data);
+  if (calendar && !open) setOpen(true);
+  const closed = open && !!months.data && !calendar;
+  React.useEffect(() => { if (closed) land(() => why.current); }, [closed, land]);
   return (
     <AppPage trail={false}>
       <AirShell
@@ -52,11 +63,11 @@ function ZoomPage() {
               // The one locked slot, with /join only when she has no application (UX audit LCK-01).
               <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={welcomedInWording("The Zoom calendar")} />
             ) : viewer.isError || (months.isError && !months.data) ? (
-                <InlineError message="We couldn’t load the Zoom calendar right now." onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
+                <InlineError message="We couldn’t load the Zoom calendar right now." error={viewer.error ?? months.error} onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
               ) : !months.data ? <p role="status" className="text-sm text-app-muted">Loading the Zoom calendar…</p>
               : Array.isArray(months.data) ? <ZoomCalendar months={months.data} /> : (
                 <>
-                  <p className="twc-notice text-sm"><LockedWording text={months.data.locked} /></p>
+                  <p ref={why} role="status" tabIndex={-1} className="twc-notice text-sm outline-none"><LockedWording text={months.data.locked} /></p>
                   <MyZooms zooms={months.data.mine} />
                 </>
               )}

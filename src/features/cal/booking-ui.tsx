@@ -3,18 +3,19 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { Refusal } from "@/app/refusal";
-import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
-import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
+import { errorMessage as messageOf } from "@/features/account/helpers";
+import { calBookingQuery, calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
+import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones, zoneLabel } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
 import {
-  ArrowButton, Button, Checkbox, Chip, Choices, ConfirmDialog, Field, FieldError, FilterPill, FormAlert, Input, Loading, MultiSelect, Notice, Select, Textarea,
+  ArrowButton, Button, Checkbox, Chip, Choices, ConfirmDialog, Field, FieldError, FilterPill, FormAlert, Input, Loading, MultiSelect, Notice, Select, Textarea, TextLink,
 } from "@/ui";
 import { AddToCalendar, ErrorBanner, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
-const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 export function EventTypeCard({ type, business }: { type: PublicEventType; business?: string }) {
   return (
@@ -94,13 +95,16 @@ export function SlotPicker({ slots, timeZone, selected, onSelect, locale: locale
   const visitor = useVisitorLocale();
   const locale = localeProp ?? visitor;
   if (!slots.length) return <p className="text-sb-muted">Pick a day to see its times.</p>;
+  // The hour a clock change repeats: two slots would both read "1:00 AM", so each says its zone's name for it (EDT, EST).
+  const times = slots.map((s) => formatTime({ iso: s.start, timeZone, locale }));
+  const label = (iso: string, i: number) => (times.indexOf(times[i]!) === times.lastIndexOf(times[i]!) ? times[i] : `${times[i]} ${zoneLabel({ iso, timeZone, locale })}`);
   return (
     <ul aria-label="Available times" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {slots.map((s) => (
+      {slots.map((s, i) => (
         <li key={s.start}>
           <FilterPill pressed={selected === s.start} onClick={() => onSelect(s.start)} className={cn("w-full", s.seatsRemaining !== null && "flex-col gap-0 py-0 leading-tight")}>
             {/* The seats left go under the time, never beside it: three to a row, the two would wrap into each other. */}
-            <span className="whitespace-nowrap">{formatTime({ iso: s.start, timeZone, locale })}</span>
+            <span className="whitespace-nowrap">{label(s.start, i)}</span>
             {s.seatsRemaining !== null && <span className="text-xs whitespace-nowrap"><span className="sr-only">, </span>{s.seatsRemaining} left</span>}
           </FilterPill>
         </li>
@@ -261,7 +265,8 @@ function useBookingState() {
   const latch = React.useRef<Phase>("idle");
   // Kept with the flow, so a send that fails after another time was picked still says so on the form now open.
   const [problem, setProblem] = React.useState("");
-  return { details, setDetails, phase, setPhase, latch, problem, setProblem };
+  const [attempt] = React.useState(newAttempt);
+  return { details, setDetails, phase, setPhase, latch, problem, setProblem, attempt };
 }
 export type BookingState = ReturnType<typeof useBookingState>;
 
@@ -271,7 +276,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
 }) {
   const queryClient = useQueryClient();
   const own = useBookingState();
-  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem } = state ?? own;
+  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem, attempt } = state ?? own;
   const { name, email, notes, guests, answers, drafts } = details;
   const setName = (value: string) => set((d) => ({ ...d, name: value }));
   const setEmail = (value: string) => set((d) => ({ ...d, email: value }));
@@ -311,7 +316,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
     setPhase("sending");
     let result: Awaited<ReturnType<typeof sendBooking>>;
     try {
-      result = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
+      result = await sendBooking({ ...checked.value, attempt, ...(business ? { business } : {}) });
     } catch (error) {
       latch.current = "idle";
       setPhase("idle");
@@ -371,7 +376,7 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
       {taken && <Notice ref={notice} tone="danger" className="scroll-mt-5">That time was just taken. Please pick another.</Notice>}
       {timeZone ? (
         <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
-      ) : <Loading>Loading times…</Loading>}
+      ) : <><Loading className="air-wait">Loading times…</Loading><NeedsScript /></>}
       {slot && timeZone && (
         <div ref={form} className="max-w-140 scroll-mt-5">
           <h2 className="twc-h3 mb-4">Your details</h2>
@@ -429,6 +434,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
   const [problem, setProblem] = React.useState("");
   const [done, setDone] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [attempt] = React.useState(newAttempt);
   // A move opens a new uid, so this component starts afresh: the address carries the news, and this announces it.
   React.useEffect(() => { if (moved && booking.status !== "cancelled") setDone("Your booking has moved."); }, [moved, booking.status]);
   const base = { ...(booking.seatUid ? { seatUid: booking.seatUid } : {}), ...(business ? { business } : {}) };
@@ -438,6 +444,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
     setDone("");
     try {
       const result = await manageBooking(booking.uid, { ...base, ...body });
+      if ("action" in body && body.action === "cancel") queryClient.setQueryData<PublicBooking>(calBookingQuery(booking.uid, booking.seatUid, business).queryKey, { ...booking, status: "cancelled" });
       await invalidateCal(queryClient);
       after(result);
     } catch (error) {
@@ -467,7 +474,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
-        {kind && <StatusBadge kind={kind} />}
+        {kind && !booking.movedTo && <StatusBadge kind={kind} />}
         {ended && !cancelled && <StatusBadge kind="ended" />}
       </div>
       <BookingSummary title={booking.title} lengthInMinutes={booking.duration} start={booking.start} end={booking.end} timeZone={booking.timeZone} />
@@ -479,7 +486,9 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       {/* Always on the page, so what changed is read out as it lands. */}
       <Notice ref={news} tabIndex={-1} tone="ok" aria-live="polite" className={done ? "outline-none" : "sr-only"}>{done}</Notice>
       {problem && !confirmCancel && <Notice tone="danger">{problem}</Notice>}
-      {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
+      {booking.movedTo ? (
+        <p>This booking was moved to another time. <TextLink to="/booking/$uid" params={{ uid: booking.movedTo }} search={business ? { business } : {}}>Open the new booking</TextLink></p>
+      ) : cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>
           <div className={PILLS}>
             <Button variant={panel === "reschedule" ? "primary" : "outline"} size="caps" aria-expanded={panel === "reschedule"} onClick={() => setPanel(panel === "reschedule" ? "none" : "reschedule")}>Reschedule</Button>
@@ -491,7 +500,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
               <SlotChooser eventTypeId={booking.eventTypeId} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={setSlot} bookingUid={booking.uid} business={business} />
               <Button
                 ref={move} className="w-fit scroll-mb-5" busy={busy} busyLabel="Moving…" disabled={!slot && !busy}
-                onClick={() => void run({ action: "reschedule", start: slot }, ({ uid, seatUid }) => void navigate({
+                onClick={() => void run({ action: "reschedule", start: slot, attempt }, ({ uid, seatUid }) => void navigate({
                   to: "/booking/$uid", params: { uid }, search: { ...(seatUid ? { seat: seatUid } : {}), moved: 1, ...(business ? { business } : {}) }, replace: true,
                 }).then(() => { setPanel("none"); setSlot(null); setDone("Your booking has moved."); }))}
               >Move my booking</Button>

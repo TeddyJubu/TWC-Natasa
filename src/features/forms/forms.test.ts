@@ -119,6 +119,44 @@ describe("checkAnswers", () => {
   });
 });
 
+describe("long answers and answers sent again", () => {
+  it("takes every answer at full length in any script, and one response for a send whose answer was lost", async () => {
+    const long: Question[] = Array.from({ length: 6 }, (_, i) => ({ key: `q${i}`, type: "paragraph", label: `Q${i}` }));
+    saveForm(db, { ...DEMO_FORMS[0]!, id: "demo0077", slug: "long-one", questions: long, old_slugs: [] });
+    const body = JSON.stringify({ answers: Object.fromEntries(long.map((q) => [q.key, "字".repeat(4000)])) });
+    const count = () => (db.prepare("select count(*) as n from custom_form_responses where form_id = 'demo0077'").get() as { n: number }).n;
+    for (let i = 0; i < 2; i++) {
+      const { request } = post(body, { "cf-connecting-ip": "192.0.2.88", "idempotency-key": "c".repeat(32) });
+      expect((await formRequest(ctx(), request, "long-one")).status).toBe(204);
+    }
+    expect(count()).toBe(1);
+  });
+});
+
+describe("answers sent again past the limit", () => {
+  it("are answered as the first were, never refused as one too many", async () => {
+    const one = async (key: string) => (await formRequest(ctx(), post(JSON.stringify({ answers: { ...good, email: `r${key}@x.test` } }), { "cf-connecting-ip": "192.0.2.89", "idempotency-key": key.repeat(32) }).request, "salon-rsvp")).status;
+    for (const key of "0123456789") expect(await one(key)).toBe(204);
+    expect([await one("9"), await one("a")]).toEqual([204, 429]);
+  });
+});
+
+describe("a form changed, or answered at too great a length", () => {
+  it("refuses an answer to a question taken off since her page opened, and only then", async () => {
+    const say = (body: object) => send("salon-rsvp", { answers: { ...good, gone_now: "A long story" }, ...body });
+    const now = openForm(ctx(), { slug: "salon-rsvp" })!.version;
+    expect(await say({ version: now + 1 })).toMatchObject({ status: 400, body: { error: expect.stringMatching(/^This form has changed/) } });
+    expect((await send("salon-rsvp", { answers: { ...good, gone_now: " " }, version: now + 1 })).status).toBe(204);
+  });
+
+  it("names a long answer when all of them together are too long to keep", () => {
+    const many: Question[] = Array.from({ length: 18 }, (_, i) => ({ key: `q${i}`, type: "paragraph", label: `Question ${i}` }));
+    const answers = (n: number) => Object.fromEntries(many.map((q, i) => [q.key, "x".repeat(i === 4 ? n + 1 : n)]));
+    expect(checkAnswers(many, answers(3900))).toEqual({ errors: { q4: expect.stringMatching(/^Please shorten “Question 4” or another long answer: together your answers are [\d,]+ characters over/) } });
+    expect(checkAnswers(many, answers(3600))).toHaveProperty("value");
+  });
+});
+
 describe("custom_forms table", () => {
   it.each(["media", "beacon", "admin", "Bad", "-a", "a-", "a--b", "a_b", "x".repeat(41)])("refuses the slug %s", (slug) => {
     expect(() => saveForm(db, { ...DEMO_FORMS[1]!, id: "demo0009", slug })).toThrow(/CHECK/);
@@ -194,10 +232,10 @@ describe("POST /api/forms/<slug>", () => {
     expect(rows()).toEqual([]);
   });
 
-  it("refuses a bad slug, a body over 64 KB and one without a length before reading it", async () => {
+  it("refuses a bad slug, a body over 512 KB and one without a length before reading it", async () => {
     const bad = post("{}");
     expect((await formRequest(ctx(), bad.request, "../x")).status).toBe(404);
-    const big = post(JSON.stringify({ answers: { note: "x".repeat(64 * 1024) } }));
+    const big = post(JSON.stringify({ answers: { note: "x".repeat(512 * 1024) } }));
     expect((await formRequest(ctx(), big.request, "salon-rsvp")).status).toBe(413);
     const unsized = post("{}", { "Content-Length": "" });
     expect((await formRequest(ctx(), unsized.request, "salon-rsvp")).status).toBe(411);
@@ -297,7 +335,7 @@ describe("saveAdminForm", () => {
     expect(() => saveAdminForm(admin(), { ...base, slug: "events" })).toThrow(/keeps “events” for its own pages/);
     expect(() => saveAdminForm(admin(), { ...base, slug: "salon-rsvp" })).toThrow(/already taken/i);
     expect(() => saveAdminForm(admin(), { ...base, slug: "ok-form", questions: [{ key: "a", type: "file", label: "x" }] as never })).toThrow(/unknown type/);
-    expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/Invalid form/);
+    expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/couldn’t find that form/);
   });
 });
 
@@ -333,7 +371,7 @@ describe("setFormOpen", () => {
   });
 
   it("refuses an unknown form, a bad open flag and a message over 1,000 characters", () => {
-    expect(() => setFormOpen(admin(), { id: "nope0001", open: false })).toThrow(/Invalid form/);
+    expect(() => setFormOpen(admin(), { id: "nope0001", open: false })).toThrow(/couldn’t find that form/);
     expect(() => setFormOpen(admin(), { id: "demo0001", open: "yes" })).toThrow(/Invalid open/);
     expect(() => setFormOpen(admin(), { id: "demo0001", open: false, message: "x".repeat(CLOSED_MESSAGE_MAX + 1) })).toThrow(/Invalid message/);
   });
@@ -394,7 +432,7 @@ describe("deleteAdminForm", () => {
   });
 
   it("refuses an unknown or malformed id and deletes nothing", () => {
-    expect(() => deleteAdminForm(admin(), { id: "nope0001" })).toThrow(/Invalid form/);
+    expect(() => deleteAdminForm(admin(), { id: "nope0001" })).toThrow(/couldn’t find that form/);
     expect(() => deleteAdminForm(admin(), { id: 7 })).toThrow(/Invalid form/);
     expect(adminFormResponses(admin())).toHaveLength(2);
   });
@@ -454,6 +492,29 @@ describe("formResponsesCsv", () => {
     expect(lines[0]).toBe('"Received (UTC)","Your name","Removed question (diet)","Removed question (note)"');
     expect(lines[1]).toMatch(/"Ana","vegan, halal","'=1\+1"$/);
     expect(lines[2]).toMatch(/"Bea","",""$/);
+  });
+
+  it("keeps a removed question's choices readable, in the sheet and under Answers, until its key is asked again", () => {
+    const name = { key: "name", type: "short" as const, label: "Your name" };
+    const diet = { key: "diet", type: "checkboxes" as const, label: "Diet", choices: [{ value: "vegan-1a2b", label: "Vegan" }, { value: "halal-3c4d", label: "Halal" }] };
+    let version = 0;
+    const save = (questions: (typeof name | typeof diet)[]) => saveForm(db, { id: "demo0007", slug: "gone", name: "Gone", version: ++version, questions });
+    const removed = () => JSON.parse((db.prepare("select removed_questions from custom_forms where id = 'demo0007'").get() as { removed_questions: string }).removed_questions) as { key: string }[];
+    save([name, diet]);
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0007', 1, ?, null)").run(JSON.stringify({ name: "Ana", diet: ["vegan-1a2b", "halal-3c4d"] }));
+    save([name]);
+    save([name]); // a later save keeps them too
+    const { csv } = formResponsesCsv(admin(), { id: "demo0007" });
+    expect(csv).toContain('"Removed question (diet)"');
+    expect(csv).toContain('"Vegan, Halal"');
+    const words = { key: "diet", label: "diet", value: ["Vegan", "Halal"] };
+    expect(adminFormAnswers(admin(), { id: "demo0007", query: "halal" }).items[0]!.entries).toContainEqual(words);
+    expect(adminFormResponses(admin()).find((f) => f.id === "demo0007")!.responses[0]!.entries).toContainEqual(words);
+    expect(JSON.stringify(openForm(ctx(), { slug: "gone" }))).not.toContain("Vegan");
+    // Asked again with one choice fewer: a question once more, the missing choice still named for the old answer.
+    save([name, { ...diet, choices: diet.choices.slice(0, 1) }]);
+    expect(removed()).toEqual([]);
+    expect(formResponsesCsv(admin(), { id: "demo0007" }).csv).toContain('"Vegan, Halal"');
   });
 
   it("disambiguates duplicate question labels with (key)", () => {

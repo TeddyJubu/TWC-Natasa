@@ -14,6 +14,8 @@ const CHOICE = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 export const MAX_QUESTIONS = 80;
 export const MAX_CHOICES = 40;
 export const MAX_VALUE = 4000;
+/** All the answers together, as stored (migration 0005's check). */
+export const MAX_TOTAL = 65_536;
 /** Same rule as the contact form and the applications.email check. */
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -96,6 +98,10 @@ export function checkAnswers(questions: Question[], input: Record<string, unknow
     } else if (v.length > MAX_VALUE) errors[q.key] = `Please shorten “${q.label}” (up to ${MAX_VALUE} characters).`;
     else if (!fits(q, v)) errors[q.key] = PICK_ONE.has(q.type) ? `Please choose one of the options for “${q.label}”.` : `Please check “${q.label}”: ${HOW[q.type]}.`;
     else value[q.key] = v;
+  }
+  if (!Object.keys(errors).length && JSON.stringify(value).length > MAX_TOTAL) {
+    const longest = questions.reduce((a, b) => ((value[b.key] ?? "").length > (value[a.key] ?? "").length ? b : a));
+    errors[longest.key] = `Please shorten “${longest.label}” or another long answer: together your answers are ${(JSON.stringify(value).length - MAX_TOTAL).toLocaleString("en-US")} characters over what this form can take.`;
   }
   if (Object.keys(errors).length) return { errors };
   const emailKey = questions.find((q) => q.type === "email")?.key;

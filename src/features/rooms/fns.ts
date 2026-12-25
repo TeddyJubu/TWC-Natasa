@@ -30,7 +30,7 @@ export const earlierMessagesFn = createServerFn({ method: "POST" })
   });
 
 export const sendMessageFn = createServerFn({ method: "POST" })
-  .validator(pass<RoomRef & { body: string }>)
+  .validator(pass<RoomRef & { body: string; attempt?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, r] = await Promise.all([import("@/server/context.server"), import("./rooms.server")]);
     return serve((c) => r.sendMessage(c, data));

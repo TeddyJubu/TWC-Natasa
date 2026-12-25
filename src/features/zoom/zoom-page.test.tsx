@@ -145,6 +145,16 @@ describe("/zoom", () => {
     expect(screen.queryByRole("heading", { name: "Your Zooms" })).toBeNull();
   });
 
+  it("says why, and puts her there, when her plan changed while she was asking", async () => {
+    open();
+    fireEvent.click(cell(/January/).getByRole("button", { name: /Ask to host/ }));
+    fireEvent.change(await screen.findByLabelText("What’s it about?"), { target: { value: "Saying no" } });
+    fake.results = [locked(), locked(), []];
+    fireEvent.click(screen.getByRole("button", { name: "Send my request" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Speak, host or pitch an idea comes with Member/));
+  });
+
   it("lets a confirmed host whose plan no longer has the calendar step down, without showing her the calendar", async () => {
     fake.results = [locked(), [{ month: "2027-03", ...mine, date: "2027-03-11", status: "confirmed" }]];
     open({ months: null });
@@ -180,10 +190,20 @@ describe("/admin/zoom", () => {
     expect(ana.getByText(/Another request stands for March 2027/)).toBeTruthy();
     fireEvent.change(ana.getByLabelText("Day (optional)"), { target: { value: "2027-03-18" } });
     fake.results = [undefined, [request({ status: "confirmed", date: "2027-03-18", time: "18:30" })]];
-    fireEvent.click(ana.getByRole("button", { name: "Confirm Ana Lima’s March 2027 Zoom" }));
+    const press = ana.getByRole("button", { name: "Confirm Ana Lima’s March 2027 Zoom" });
+    press.focus();
+    fireEvent.click(press);
     await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "requested", status: "confirmed", date: "2027-03-18", time: "18:30" }]));
     expect(confirm.mock.calls[0]![0]).toMatch(/Confirm Ana Lima to host in March 2027\? The day is Thursday, March 18, 6:30 PM/);
     expect(await screen.findByRole("region", { name: "Confirmed" })).toBeTruthy();
+    // She is taken along to the request, now in the other list.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Ana Lima, March 2027" })));
+  });
+
+  it("fills in no day that has gone by since she asked", () => {
+    panel([request({ preferredDate: "2020-03-11" })]);
+    expect((screen.getByLabelText("Day (optional)") as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(/^She’d like Wednesday, March 11/)).toBeTruthy();
   });
 
   it("declines, and does nothing when she thinks again", async () => {

@@ -47,7 +47,7 @@ export function WeeklyQuestionPanel() {
   };
   return (
     <Card id="question" title="Weekly question" subtitle="One question a week, from Monday. Members answer from the feed and their account.">
-      {weeks.isError && !weeks.data ? <LoadError message={errorMessage(weeks.error)} onRetry={() => weeks.refetch()} />
+      {weeks.isError && !weeks.data ? <LoadError message={errorMessage(weeks.error)} error={weeks.error} onRetry={() => weeks.refetch()} />
         : !weeks.data || !draft ? <Loading className="px-3.5 py-3.5">Loading the questions…</Loading>
         : (
           <>

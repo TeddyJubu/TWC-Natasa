@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { sendOnce } from "@/app/api";
 import type { ConId } from "@/features/directory/constellations";
 import { HEARTBEAT_MS } from "./channels";
 import { deleteMessageFn, earlierMessagesFn, heartbeatFn, joinRoomFn, leaveRoomFn, sendMessageFn, setOnlineFn, type RoomRef } from "./fns";
@@ -15,7 +16,7 @@ async function patchRoom(qc: QueryClient, ref: RoomRef, patch: (room: Room | und
 export function useSendMessage(ref: RoomRef) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: string) => sendMessageFn({ data: { ...ref, body } }),
+    mutationFn: (body: string) => sendOnce(`room:${ref.con}:${ref.channel}`, (attempt) => sendMessageFn({ data: { ...ref, body, attempt } })),
     onSuccess: (room) => patchRoom(qc, ref, (had) => mergeRoom(had, room)),
   });
 }

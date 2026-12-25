@@ -17,6 +17,7 @@ import { logAudit } from "@/server/audit-log";
 import { firstName, notify, oneLine } from "@/server/notify";
 import { AccessError, isMember, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { requireFeature, standingOf } from "@/server/entitlements";
+import { replays } from "@/server/replays";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { activeLink, hashToken } from "@/features/member-links/member-links.server";
@@ -216,9 +217,16 @@ export async function openGuestInvite({ db }: Ctx, input: unknown, client: strin
  * She accepts the waiver she read (`{ token, waiver }`: the words she was shown, refused when an admin has changed
  * them since) and is RSVP'd Going. The link is taken first, so two tabs accept once; a Cal refusal gives it back.
  */
-export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: string): Promise<{ emailed: boolean }> {
+export async function acceptGuestInvite(c: Ctx, input: unknown, client: string): Promise<{ emailed: boolean }> {
   limited(client);
   if (!isObject(input)) throw bad("invitation");
+  return accepted(input.attempt, [String(input.token)], null, () => accept(c, input));
+}
+
+/** An acceptance whose answer was lost, pressed again from the same page, is answered as the first press was. */
+const accepted = replays<Promise<{ emailed: boolean }>>();
+
+async function accept({ db }: Ctx, input: Record<string, unknown>): Promise<{ emailed: boolean }> {
   const invited = waiting(db, input.token);
   const waiver = guestWaiver(db);
   if (!invited || !waiver) throw invalid();
@@ -227,7 +235,8 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   }
   const event = await eventOf(db, invited.event_uid);
   if (!event || !welcomes(event, "business")) throw invalid();
-  if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
+  // A seat she already holds (an RSVP of her own) is hers to keep, however full it is.
+  if (full(event) && !(await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false))) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();
   // Everything checked before Cal was read is checked again here, where nothing can land between check and write:
   // the waiver she read, her member still approved (activeLink), and no first visit taken meanwhile by another link.

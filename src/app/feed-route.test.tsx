@@ -194,7 +194,7 @@ describe("/feed", () => {
     fireEvent.change(box, { target: { value: "Yes please" } });
     fake.results = [[]];
     fireEvent.click(within(ask).getByRole("button", { name: "Send reply" }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["replyFn", { postId: "p2", body: "Yes please" }]));
+    await waitFor(() => expect(fake.calls).toContainEqual(["replyFn", { postId: "p2", body: "Yes please", attempt: expect.any(String) }]));
   });
 
   it("says Write something first when Post has nothing to send, and stops once there is", () => {
@@ -454,6 +454,19 @@ describe("/feed", () => {
       expect(within(item()).queryByRole("button", { name: /Remove/ })).toBeNull();
       expect(headingSkips(document.body)).toEqual([]);
     });
+    it("a new post keeps the reply being written on the one it pushes past the question", async () => {
+      const posts = ["p1", "p2", "p3"].map((id) => ({ ...POSTS[0]!, id, body: `Words of ${id}` }));
+      const { queryClient } = renderWithQueries(<Page />, withQuestion().map(([k, v]) => (k[0] === "feed" ? [k, { pages: [{ ...page, posts }], pageParams: [null] }] : [k, v])) as [unknown[], unknown][]);
+      const third = () => within(screen.getByText("Words of p3").closest("article")!);
+      fireEvent.click(third().getByRole("button", { name: /^Comment/ }));
+      const field = await third().findByRole("textbox");
+      fireEvent.change(field, { target: { value: "Half a reply" } });
+      act(() => { queryClient.setQueryData(["feed", "all"], { pages: [{ ...page, posts: [{ ...POSTS[0]!, id: "p0", body: "Words of p0" }, ...posts] }], pageParams: [null] }); });
+      await screen.findByText("Words of p0");
+      expect(screen.getAllByRole("article").indexOf(item())).toBe(3);
+      expect(third().getByRole("textbox")).toBe(field);
+      expect((field as HTMLInputElement).value).toBe("Half a reply");
+    });
     it("answers in one tap, and tapping her answer again takes it back", async () => {
       renderWithQueries(<Page />, withQuestion());
       fake.results = [{ ...question, mine: "Coffee" }, { ...question, mine: null }];
@@ -481,9 +494,63 @@ describe("/feed", () => {
       renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
       fake.results = [{ ...question, choices: [], mine: "Matcha, always" }];
       fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
-      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      const press = within(item()).getByRole("button", { name: "Answer" });
+      press.focus();
+      fireEvent.click(press);
       expect(await within(item()).findByText("“Matcha, always”")).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(within(item()).getByRole("button", { name: "Change" })));
       expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always", revision: "r1" }]);
+    });
+    it("says her answer wasn't saved, with her words, when the question is removed while she writes", async () => {
+      renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fake.results = [new Refusal("That question has closed. Here’s this week’s.", 409, "WEEK_CLOSED"), null];
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
+      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      const said = await screen.findByText(/^That question is no longer open, so your answer wasn’t saved\. You wrote: “Matcha, always”$/);
+      await waitFor(() => expect(document.activeElement!.contains(said)).toBe(true));
+      expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull();
+    });
+    it("keeps the words she hadn't sent yet when the question goes while she is away", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], null); });
+      expect(await screen.findByText(/You wrote: “Matcha”$/)).toBeTruthy();
+    });
+    it("sends the wording she began writing to, so a question reworded meanwhile is refused once, never answered unseen", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      const write = (value: string) => fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value } });
+      write("Middlemarch");
+      const reworded = { ...question, choices: [], revision: "r2" };
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...reworded, listed: false }); });
+      await within(item()).findByText(/^Only you see it/);
+      write("Middlemarch, easily");
+      fake.results = [Object.assign(new Error("The question has just been reworded. Here’s the new wording."), { status: 409, code: "QUESTION_CHANGED" }), reworded];
+      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      expect(await within(item()).findByText(/just been reworded/)).toBeTruthy();
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Middlemarch, easily", revision: "r1" }]);
+      await waitFor(() => expect(fake.results).toEqual([]));
+      fake.results = [{ ...reworded, mine: "Middlemarch, easily" }];
+      fireEvent.click(await within(item()).findByRole("button", { name: "Answer" }));
+      await waitFor(() => expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Middlemarch, easily", revision: "r2" }]));
+      expect(await within(item()).findByText("“Middlemarch, easily”")).toBeTruthy();
+    });
+    it("shows her words back when next week's question takes this one's place while she writes", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: [], week: "2026-12-14", revision: "r9" }); });
+      expect(await screen.findByText(/^This is a new week’s question.*You wrote: “Matcha”$/)).toBeTruthy();
+      expect((within(item()).getByRole("textbox", { name: "Your answer" }) as HTMLInputElement).value).toBe("");
+    });
+    it("shows her words back when the question becomes a one-tap one while she writes", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: ["Tea", "Coffee"], revision: "r9" }); });
+      expect(await screen.findByText(/^This question is now answered with one of the choices above.*You wrote: “Matcha”$/)).toBeTruthy();
+      expect(within(item()).getByRole("button", { name: "Tea" })).toBeTruthy();
+      // Written again: her words are back in the field, and nothing speaks of choices that are gone.
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: [], revision: "r10" }); });
+      await waitFor(() => expect((within(item()).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement).value).toBe("Matcha"));
+      expect(screen.queryByText(/one of the choices above/)).toBeNull();
     });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
@@ -640,6 +707,19 @@ describe("/feed", () => {
       fake.results = [old];
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await opened().findByText("From last spring.")).toBeTruthy();
+    });
+    it("says so when a post was removed while she wrote on it, and takes the focus", async () => {
+      renderWithQueries(<Page />, seed());
+      fireEvent.click(within(post(/Yuna Park/)).getByRole("button", { name: "Comment" }));
+      const box = await screen.findByLabelText("Reply to Yuna Park");
+      fireEvent.change(box, { target: { value: "Count me in" } });
+      const button = screen.getByRole("button", { name: "Send reply" });
+      button.focus();
+      fake.results = [new Refusal("That post has been removed.", 404, "NOT_FOUND"), { ...page, posts: [POSTS[1]] }];
+      fireEvent.click(button);
+      const alert = (await screen.findByText("That post has been removed, so your comment wasn’t sent.")).closest<HTMLElement>("[role=alert]")!;
+      await waitFor(() => expect(screen.queryByRole("article", { name: /Yuna Park/ })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(alert));
     });
     it("stays in the list while it can't be read on its own", async () => {
       fake.results = [new Error("down"), new Error("down")];

@@ -9,6 +9,7 @@ import { checkEvent, formatCents, type AdminCalEvent, type EventInput } from "@/
 import { WAIVER_MAX } from "@/features/guest-invites/guest-invites";
 import { adminGuestWaiver, setGuestWaiver } from "@/features/guest-invites/guest-invites.server";
 import { refundHeadshot } from "@/features/headshot/headshot.server";
+import { TICKET_STANDS } from "@/features/tickets/queue.server";
 import { ADMIN_REFUND_WHY, adminBuyerTickets, adminRefundTicket, adminTickets, type AdminRefundWhy } from "@/features/tickets/tickets.server";
 import { dayName, monthName } from "@/features/zoom/zoom";
 import { adminZoomHosts, decideZoomHost, zoomPlan } from "@/features/zoom/zoom.server";
@@ -70,9 +71,9 @@ function ticketOf(db: DB, input: Record<string, unknown>): { ticket: Ticket; why
   if (typeof input.ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
   // The table holds headshot payments too, which the event's Tickets card never lists: refunding one as a ticket
   // would leave her headshot request standing, so only a ticket is found here (refund_headshot refunds a session).
-  const ticket = db.prepare("select id, event_uid, name, email, cents, refunded_cents, status from event_tickets where id = ? and purpose = 'ticket'").get(input.ticket) as Ticket | undefined;
+  const ticket = db.prepare(`select id, event_uid, name, email, cents, refunded_cents, status, ${TICKET_STANDS} as stands from event_tickets where id = ? and purpose = 'ticket'`).get(input.ticket) as (Ticket & { stands: number }) | undefined;
   if (!ticket) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
-  if (ticket.status !== "paid" && ticket.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
+  if (!ticket.stands) throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
   return { ticket, why };
 }
 /**
@@ -244,7 +245,7 @@ export const EVENT_OPS: Record<string, EveOperation> = {
         return typeof i.body === "string" && i.body.replace(/\r\n?/g, "\n").trim() !== was ? { operation: "set_guest_waiver", input: { body: was } } : null;
       },
     }),
-  refund_ticket: write("events", "Refund an event ticket", `{ ticket, why: "cant_come" | "host" | "error" | "other" } (ticket: its id from list_event_tickets; only a paid ticket; Stripe refunds it in full)`,
+  refund_ticket: write("events", "Refund an event ticket", `{ ticket, why: "cant_come" | "host" | "error" | "other" } (ticket: its id from list_event_tickets; only a paid ticket, or one whose refund in Stripe's dashboard failed; Stripe refunds it in full)`,
     (c, i) => adminRefundTicket(c, i), {
       card: ticketCard, destructive: true, notifies: true,
       outcome: (c, i) => queued(c, typeof i.ticket === "string" ? i.ticket : null, "ticket"),

@@ -3,8 +3,10 @@
 // comment are stored as loves and replies). Anything but a plain update says what it is in a dashed flag.
 // Everything shown is something a member wrote: bodies are plain text, and a photo's alt text is the description she gave.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
+import { Refusal } from "@/app/refusal";
 import { ShareMenu } from "@/app/share/ShareMenu";
 import { cn } from "@/index";
 import { ActButton, Avatar, Flag, FormAlert, Icon, IconButton, Img, Input, Spinner, TextButton } from "@/ui";
@@ -27,9 +29,13 @@ function Name({ author }: { author: FeedAuthor }) {
 
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
+/** Told when what she did came to nothing because the post was removed meanwhile: the post leaves the page with its own alert. */
+type Gone = (lost: "like" | "comment") => void;
+const removed = (error: Error) => error instanceof Refusal && error.status === 404;
+
 /** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. Every post
  *  drawn is a published one, so each has Share: the menu for its own link, `/feed?post=<id>` (`ShareMenu`). */
-export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
+export function FeedPost({ post, canReply = true, onGone }: { post: Post; canReply?: boolean; onGone?: Gone }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
   const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : post.lookingFor ? { ...KINDS[post.kind], label: "Looking for" } : KINDS[post.kind];
   const love = useLove(post.id);
@@ -83,7 +89,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       ) : post.body && <p className="air-entry-b">{post.body}</p>}
       {post.photos.length > 0 && <Photos post={post} />}
       <footer className="air-entry-act">
-        <ActButton icon="heart" pressed={loved} count={loves} burst busy={love.isPending} aria-label={`Like, ${loves}`} onClick={() => love.mutate(!loved)}>
+        <ActButton icon="heart" pressed={loved} count={loves} burst busy={love.isPending} aria-label={`Like, ${loves}`} onClick={() => love.mutate(!loved, { onError: (e) => { if (removed(e)) onGone?.("like"); } })}>
           Like
         </ActButton>
         {canReply && (
@@ -95,7 +101,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       </footer>
       {love.isError && <FormAlert className="air-entry-alert">{errorMessage(love.error)}</FormAlert>}
-      {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} />}
+      {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} onGone={onGone} />}
     </article>
   );
 }
@@ -117,17 +123,20 @@ function Photos({ post }: { post: Post }) {
 }
 
 /** The replies (the latest two until she asks for all) and, once she presses Reply, a box to write one. */
-function Thread({ post, replying, field }: { post: Post; replying: boolean; field: React.RefObject<HTMLInputElement | null> }) {
+function Thread({ post, replying, field, onGone }: { post: Post; replying: boolean; field: React.RefObject<HTMLInputElement | null>; onGone?: Gone }) {
   const [all, setAll] = React.useState(false);
   const [body, setBody] = React.useState("");
   const send = useReply(post.id);
   const remove = useDeleteReply(post.id);
+  // "Show earlier replies" goes once they show: focus goes to the first of them (MEM-1).
+  const land = useFocusLanding();
+  const list = React.useRef<HTMLUListElement>(null);
   const shown = all ? post.replies : post.replies.slice(-FOLDED);
   const hidden = post.replies.length - shown.length;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (body.trim() && !send.isPending) send.mutate(body, { onSuccess: () => setBody((now) => (now === body ? "" : now)) });
+    if (body.trim() && !send.isPending) send.mutate(body, { onSuccess: () => setBody((now) => (now === body ? "" : now)), onError: (e) => { if (removed(e)) onGone?.("comment"); } });
   }
   async function deleteReply(r: FeedReply, button: HTMLElement) {
     if (!(await askConfirm("Delete this reply?", "Delete reply", true))) return;
@@ -138,14 +147,14 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
   return (
     <div className="air-thread">
       {hidden > 0 && (
-        <TextButton onClick={() => setAll(true)} className="air-thread-more">
+        <TextButton onClick={() => { setAll(true); land(() => list.current?.querySelector("li")); }} className="air-thread-more">
           Show {hidden === 1 ? "1 earlier reply" : `${hidden} earlier replies`}
         </TextButton>
       )}
       {shown.length > 0 && (
-        <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
+        <ul ref={list} aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
           {shown.map((r) => (
-            <li key={r.id} className="air-reply">
+            <li key={r.id} tabIndex={-1} className={cn("air-reply", ring)}>
               <Avatar name={r.author.name} src={r.author.image} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.area && ` · ${r.author.area}`}</span></p>

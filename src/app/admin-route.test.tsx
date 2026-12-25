@@ -160,7 +160,7 @@ function renderFormPage(formId: string, over: Partial<Record<AdminKey, unknown>>
   return renderAdmin(over, copy ? [[["admin", "form-copy", copy[0]], copy[1]]] : [], FormPage);
 }
 const demoForm = (over: Record<string, unknown> = {}) => ({
-  id: "demo0001", name: "Salon RSVP (demo)", slug: "salon-rsvp", open: true, closed_message: "", intro: "", thanks: "", one_per_email: false, version: 1,
+  id: "demo0001", name: "Salon RSVP (demo)", slug: "salon-rsvp", old_slugs: [], open: true, closed_message: "", intro: "", thanks: "", one_per_email: false, version: 1,
   questions: [{ key: "name", type: "short", label: "Your name", required: true }], total: 0, newest_at: null, responses: [],
   opens_at: null, closes_at: null, max_responses: null, confirm: false, state: over.open === false ? "closed" : "open", ...over,
 });
@@ -260,6 +260,12 @@ describe("/admin", () => {
       expect(waiting.getByText("We couldn’t load messages right now.")).toBeTruthy();
       expect(waiting.getByRole("button", { name: "Try again" })).toBeTruthy();
       expect(waiting.queryByText(/^All done/)).toBeNull();
+    });
+
+    it("says her sign-in ended when that is why the lists failed", async () => {
+      fake.results = [new Refusal("Please sign in again.", 401, "UNAUTHENTICATED")];
+      renderAdmin({ inbox: FETCH }, [], Page);
+      expect(await within(card("Waiting on you")).findByRole("link", { name: "Log in" })).toBeTruthy();
     });
 
     it("the overview says what waits on you, and lists only that", () => {
@@ -764,6 +770,12 @@ describe("/admin", () => {
       cleanup();
       renderAdmin({ standings: { u1: base } });
       expect(box().textContent).toContain("Subscription: Member yearly, active · paid $250 on Feb 1, 2027 · renews Feb 1, 2028");
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: { ...base.subscription, status: "incomplete", paidAt: null, paidCents: null, refundableUntil: null } } } });
+      expect(box().textContent).toContain("first payment pending");
+      expect(box().textContent).not.toContain("renews");
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
       fireEvent.click(within(box()).getByRole("checkbox"));
       fireEvent.click(within(box()).getByRole("button", { name: "Refund $250 · until Feb 15, 2027" }));
       await settle();
@@ -940,6 +952,25 @@ describe("/admin", () => {
       fireEvent.click(save);
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberTierFn", { id: "u1", tier: "business" }]);
+    });
+
+    it("says a saved card is charged, in Approve's question and in Approve all waiting's", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved", user_id: "u1" }), application("a4", "Pia Pending again", { card: "saved", user_id: "u1" }), application("a5", "Una Unlinked", { card: "saved" }),
+        application("a6", "Dee Declined", { card: "saved" }), application("a7", "Dee Declined", { email: "A6@x.test", status: "declined", reviewed_at: "2026-11-02T15:00:00Z" }), application("a2", "Noa Nocard", { card: "none" }), application("a3", "Fia Founder", { card: "saved", card_offer: "Free until January 1, 2028, then $85 a year", has_account: true })] });
+      expect(within(card("Applications")).getByRole("article", { name: "Fia Founder" }).textContent).toContain("Has an account, not linked yet");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Fia Founder" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Fia Founder? We’ll email the welcome to a3@x.test. Her card is saved, so her membership starts now: Free until January 1, 2028, then $85 a year.");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Pia Pending" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Pia Pending? We’ll email the welcome to a1@x.test. Her card is saved, so her membership payment starts now.");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Una Unlinked" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Una Unlinked? We’ll email the welcome to a5@x.test. Her card is saved, so her membership payment starts once she has made her account and confirmed it.");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve all waiting" }));
+      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 5 waiting .* 1 of them saved a card: that membership payment starts now\. 1 more saved a card and has no account yet: that payment starts once she has made and confirmed one\.$/);
+      await settle();
     });
 
     it("Approve's question says where the welcome goes, and the outcome line takes the focus the button lost (ADM-7, ADM-6)", async () => {
@@ -1409,9 +1440,12 @@ describe("/admin", () => {
     expect(row.textContent).toMatch(/Rosa Diaz/);
     expect(row.textContent).toMatch(/Morning/);
     fake.results = [null, [{ ...booking, status: "confirmed" }]];
-    fireEvent.click(within(row).getByRole("button", { name: /confirm/i }));
+    const confirm = within(row).getByRole("button", { name: /confirm/i });
+    confirm.focus();
+    fireEvent.click(confirm);
     await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed", was: "requested", date: "2026-12-03", time: "Morning" }]));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Confirmed/));
+    await waitFor(() => expect(document.activeElement).toBe(within(card("Headshot bookings")).getByRole("heading", { name: "Rosa Diaz" })));
   });
 
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
@@ -1454,8 +1488,12 @@ describe("/admin", () => {
     expect(within(memberRow(/Lena Ortiz/)).queryByRole("button", { name: /review link/ })).toBeNull();
     const row = memberRow(/Rosa Diaz/);
     fake.results = [1, { u1: { ...live, state: "expired" } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" }));
+    const revoke = within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" });
+    revoke.focus();
+    fireEvent.click(revoke);
     await waitFor(() => expect(row.textContent).toMatch(/Review link closed/));
+    // Revoke went with the link: focus is on the button that makes another.
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toMatch(/review link for Rosa Diaz/));
     expect(fake.calls[0]).toEqual(["revokeReviewLinkFn", { member_id: "u1", purpose: "review" }]);
   });
 
@@ -1521,6 +1559,17 @@ describe("/admin", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Mark the review from Rosa Diaz as handled" }));
     await waitFor(() => expect(within(card("Member reviews")).queryByRole("article")).toBeNull());
     expect(fake.calls[0]).toEqual(["markReviewDoneFn", { id: "r1" }]);
+  });
+
+  it("member reviews: a review marked handled leaves focus on the next one", async () => {
+    const review = (id: string, full_name: string) => ({ id, member_id: id, full_name, created_at: "2026-11-09T15:00:00Z", answers: { full_name, email: `${id}@x.test` } });
+    renderAdmin({ reviews: [review("r1", "Rosa Diaz"), review("r2", "Lena Ortiz")] });
+    fake.results = [null, [review("r2", "Lena Ortiz")]];
+    const handled = within(card("Member reviews")).getByRole("button", { name: "Mark the review from Rosa Diaz as handled" });
+    handled.focus();
+    fireEvent.click(handled);
+    await waitFor(() => expect(within(card("Member reviews")).queryByRole("article", { name: "Rosa Diaz" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(card("Member reviews")).getByRole("heading", { name: "Lena Ortiz" })));
   });
 
   describe("a form's edit page", () => {
@@ -1903,6 +1952,18 @@ describe("/admin", () => {
       expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
     });
 
+    it("your own form: another admin's change to one setting keeps what is being changed in the others", async () => {
+      const { queryClient } = renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "settings");
+      const details = within(screen.getByRole("form", { name: "Link" }));
+      const limit = within(screen.getByRole("form", { name: "Schedule and limit" })).getByLabelText("Answer limit") as HTMLInputElement;
+      fireEvent.change(details.getByLabelText("Web address"), { target: { value: "salon" } });
+      fireEvent.change(limit, { target: { value: "30" } });
+      act(() => { queryClient.setQueryData(["admin", "form-responses"], [rsvp({ version: 2, confirm: true, opens_at: "2026-12-30T15:00:00.000Z" })]); });
+      await waitFor(() => expect(details.getByRole("switch", { name: /Email a confirmation/ }).getAttribute("aria-checked")).toBe("true"));
+      expect((details.getByLabelText("Web address") as HTMLInputElement).value).toBe("salon");
+      expect(limit.value).toBe("30");
+    });
+
     it("your own form: Schedule saves its times as UTC and its limit as a number, keeping everything else", async () => {
       renderFormPage("demo0001", { "form-responses": [rsvp({ open: false, closed_message: "Shut.", total: 3 })] }, undefined, "settings");
       const schedule = within(screen.getByRole("form", { name: "Schedule and limit" }));
@@ -1964,6 +2025,15 @@ describe("/admin", () => {
     });
     // Made: the panel folds away (and the page moves on to the new form's Questions tab).
     await waitFor(() => expect(yours.queryByRole("form", { name: "New form" })).toBeNull());
+  });
+
+  it("forms list: New form never suggests another form's address, its old ones included", () => {
+    renderForms({ "form-responses": [{ ...demoForm(), slug: "supper", old_slugs: ["coffee-chat"] }] });
+    const yours = within(card("Your forms"));
+    fireEvent.click(yours.getByRole("button", { name: "New form" }));
+    const add = within(yours.getByRole("form", { name: "New form" }));
+    fireEvent.change(add.getByLabelText("Name"), { target: { value: "Coffee chat" } });
+    expect((add.getByLabelText("Web address") as HTMLInputElement).value).toBe("coffee-chat-2");
   });
 
   it("forms list: Duplicate copies a form's words, questions and settings, closed and unscheduled", async () => {
@@ -2187,11 +2257,17 @@ describe("/admin", () => {
       const form = screen.getByRole("form", { name: "Edit Astoria" });
       fireEvent.click(within(form).getByRole("switch", { name: /^Active/ }));
       fake.results = [null, [{ ...hood, active: false }]];
-      fireEvent.click(within(form).getByRole("button", { name: /save astoria/i }));
+      const save = within(form).getByRole("button", { name: /save astoria/i });
+      save.focus();
+      fireEvent.click(save);
       await waitFor(() =>
         expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", active: false }]),
       );
       await waitFor(() => expect(screen.getByRole("form", { name: "Edit Astoria" }).textContent).toMatch(/Inactive/));
+      // The form is drawn again from what was saved: it says so, and she is still on Save.
+      const drawn = () => within(screen.getByRole("form", { name: "Edit Astoria" }));
+      await waitFor(() => expect(drawn().getByText("Saved.")).toBeTruthy());
+      await waitFor(() => expect(document.activeElement).toBe(drawn().getByRole("button", { name: /save astoria/i })));
     });
 
     it("rejects a JPG logo with a clear message before any upload", async () => {

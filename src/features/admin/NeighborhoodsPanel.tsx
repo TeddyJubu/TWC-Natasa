@@ -1,5 +1,6 @@
 // /admin/neighborhoods: add one, and edit each one's name, colour, order, logo and whether it is active.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Toggle } from "@/app/layout/app-ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -9,6 +10,7 @@ import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { toneFor } from "@/features/neighborhoods/tone";
 import { checkLogo } from "./format";
+import { shrinkLogo } from "./mutations";
 import { LogoNotSavedError, useCreateNeighborhood, useUpdateNeighborhood } from "./mutations";
 import { adminNeighborhoodsQuery, type AdminNeighborhood } from "./queries";
 import { MutationError } from "./kit";
@@ -16,19 +18,17 @@ import { errorMessage, meta, NO_CON, pad } from "./kit-shared";
 
 const hoodStyle = (color: string) => ({ "--hood": color }) as React.CSSProperties;
 
-/** A logo picker that checks type and size on pick, before anything is sent. */
+/** A logo picker that checks type and size on pick, before anything is sent: the size of what is sent, once made smaller. */
 function useLogoPick() {
   const [logo, setLogo] = React.useState<File>();
   const [error, setError] = React.useState<string | null>(null);
+  const last = React.useRef<File>(undefined);
   const onFiles = ([file]: File[]) => {
     if (!file) return;
+    last.current = file;
     setLogo(file);
-    try {
-      checkLogo(file);
-      setError(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+    setError(null);
+    void shrinkLogo(file).then((ready) => { if (ready) checkLogo(ready); }).catch((err: unknown) => { if (last.current === file) setError(errorMessage(err)); });
   };
   return { logo, error, onFiles, clearError: () => setError(null), reset: () => (setLogo(undefined), setError(null)) };
 }
@@ -165,6 +165,8 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
   const id = (field: string) => `hood-${hood.slug}-${field}`;
   const logoSrc = toneFor(hood.name, [hood])?.logoSrc;
   const form = React.useRef<HTMLFormElement>(null);
+  // Saved, the form is drawn again from the new values, and focus with it: it goes to Save (MEM-1).
+  const land = useFocusLanding();
   // Phones start with each one closed. Closed over edits nobody saved, the head says so.
   const [open, setOpen] = React.useState(false);
   // Her edits count only over the values they were typed over: when those change, the form starts again from the new ones.
@@ -193,7 +195,7 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
         previousLogoPath: hood.logo_path, logo: pick.logo,
       },
       // Closed while it saved, a refusal opens it again: the reason is under its fields.
-      { onSuccess: () => { pick.reset(); setEditedOver(null); }, onError: () => setOpen(true) },
+      { onSuccess: () => { pick.reset(); setEditedOver(null); land(() => form.current?.querySelector<HTMLElement>("button[type=submit]")); }, onError: () => setOpen(true) },
     );
   }
 
@@ -241,7 +243,8 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
         <LogoPicker id={id("logo")} label="Upload a new logo" of={hood.name} hint="PNG or WebP, up to 2 MB" pick={pick} />
         <MutationError mutation={update} />
         {update.data?.warning && <p role="alert" className="text-sm text-app-muted">{update.data.warning}</p>}
-        <div className="flex justify-end max-sm:justify-start">
+        <div className="flex flex-wrap items-center justify-end gap-3 max-sm:justify-start">
+          <p role="status" className={cn(meta, "empty:hidden")}>{update.isSuccess && !unsaved ? "Saved." : ""}</p>
           <Button type="submit" aria-label={`Save ${hood.name}`} busy={update.isPending} busyLabel="Saving…">Save changes</Button>
         </div>
       </div>

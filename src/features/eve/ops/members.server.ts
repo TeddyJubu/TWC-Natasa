@@ -130,11 +130,11 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
       },
     }),
 
-  pick_monday_highlight: write("members", "Pick the member for a Monday highlight", `{ week: "YYYY-MM-DD" (a Monday, this week or later), member: the member's id (one list_monday_highlights names as a candidate) }`,
+  pick_monday_highlight: write("members", "Pick the member for a Monday highlight", `{ week: "YYYY-MM-DD" (a Monday, this week or later), member: the member's id (one list_monday_highlights names as a candidate), was?: the id of who is picked now, as you read it, or null }`,
     (c, i) => pickHighlight(c, i), {
       card: {
         rehearse: true,
-        keys: ["week", "member"],
+        keys: ["week", "member", "was"],
         describe: ({ db }, i) => {
           const week = highlightWeek(i.week);
           const member = idOf(i.member, "member");

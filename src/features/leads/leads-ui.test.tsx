@@ -52,7 +52,7 @@ describe("LeadForm", () => {
     expect(await screen.findByRole("status")).toBeTruthy();
     const again = screen.getByRole("button", { name: "Write another" });
     expect(document.activeElement).toBe(again);
-    expect(calls).toEqual([{ fn: "view", data: { slug: "bea-3" } }, { fn: "send", data: { slug: "bea-3", message: "Could you cater our launch?" } }]);
+    expect(calls).toEqual([{ fn: "view", data: { slug: "bea-3" } }, { fn: "send", data: { slug: "bea-3", message: "Could you cater our launch?", attempt: expect.stringMatching(/^.{16,64}$/) } }]);
     fireEvent.click(again);
     expect(document.activeElement).toBe(screen.getByLabelText("Your message to Bea"));
   });

@@ -11,7 +11,8 @@ import { IMPORT_CLAIMED, removeImportedMember } from "@/features/admin/remove-im
 import { ADMIN_NOT_REMOVED, removeMember } from "@/features/admin/remove.server";
 import { removeMessage } from "@/features/admin/remove-message.server";
 import { NO_PHOTO, photoTarget, removeMemberPhoto } from "@/features/admin/member-photo.server";
-import { adminRegistered2026, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
+import { adminRegistered2026, boughtBy, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
+import { formatCents } from "@/features/cal/types";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
 import { closedMessage } from "@/features/forms-state/forms-state.server";
@@ -214,6 +215,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         const newsletter = address ? n("select count(*) as n from newsletter_subscribers where lower(trim(email)) = :address") > 0 : false;
         const sub = db.prepare(`select plan, status from subscriptions where user_id = ? and status in (${LIVE.map(() => "?").join(", ")}) order by id desc limit 1`).get(id, ...LIVE) as
           { plan: string; status: string } | undefined;
+        const bought = boughtBy(db, id);
         return card(memberLabel({ name: m.name, email: m.email, status: m.status, neighborhood: null }), [
           { label: "Membership", before: m.status, after: "Removed, with her account and profile" },
           ...([["Applications", applications], ["Notes and logged actions on her", notes + actions], ["Inbox messages from her", messages], ["Form answers", answers]] as const)
@@ -223,6 +225,8 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           ...(sub ? [{ label: "Subscription", before: `${planName(sub.plan)}, ${sub.status}`, after: paymentsEnabled()
             ? "Cancelled at Stripe now, with no refund"
             : "Cancellation queued, with no refund: payments are off, so Stripe isn’t told, and may go on charging her, until they are on again" }] : []),
+          ...(bought?.tickets ? [{ label: "Event tickets she paid for", before: `${bought.tickets}, ${formatCents(bought.ticketCents)}`, after: "Not refunded: refund one for an event still to come first" }] : []),
+          ...(bought?.headshotCents ? [{ label: "Headshot session she paid for", before: formatCents(bought.headshotCents), after: "Not refunded: refund it first if she should have it back" }] : []),
         ], { notes: [
           "Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.",
           address ? "She is signed out first, then her upcoming RSVPs in the calendar are changed; if the calendar can’t be reached, nothing else is removed and she can sign in again."

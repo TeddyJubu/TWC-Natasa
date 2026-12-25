@@ -1,9 +1,10 @@
 // Admin Mail's queries and mutations (design TWCN-17 §6). Every change asks the list again, since Gmail now holds it.
-import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import * as React from "react";
+import { useIsMutating, keepPreviousData, queryOptions, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import {
   changeMailFn, composeMailFn, connectGmailFn, disconnectGmailFn, forwardMailFn, mailOverviewFn, openMailFn, openThreadFn, replyMailFn, replyToInboxFn,
 } from "./fns";
-import type { MailAction, MailDetail, MailFilter, MailThread } from "./mail.server";
+import type { MailAction, MailDetail, MailFilter, MailThread, ReplyOutcome } from "./mail.server";
 
 export type {
   ForwardOutcome, MailAction, MailBoxCount, MailDetail, MailFilter, MailOrder, MailOverview, MailSummary, MailThread, MailView, ReplyOutcome,
@@ -68,9 +69,20 @@ export const useChangeMail = () => {
 // waiting, paused, behind a Sending… that nothing can close, and going out later from a draft that was kept.
 const sending = { networkMode: "always" } as const;
 
-export const useReplyMail = () => {
+/**
+ * A reply in a conversation. `sending` is by conversation, not by box, as the Inbox's is (`useReplyToInbox`): one left and
+ * opened again while its reply goes still says so, so it can't be sent twice; then `sent` or `problem` says how it went.
+ */
+export const useReplyMail = (thread: string) => {
   const refresh = useRefresh();
-  return useMutation({ ...sending, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+  const mutationKey = ["mail-reply", thread];
+  const reply = useMutation({ ...sending, mutationKey, gcTime: Infinity, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+  const last = useMutationState({ filters: { mutationKey }, select: (m) => m.state }).at(-1);
+  const going = useIsMutating({ mutationKey }) > 0;
+  // This box saw it going, so it says it went; one opened later doesn't.
+  const [saw, setSaw] = React.useState(going);
+  if (going && !saw) setSaw(true);
+  return { reply, sending: going, problem: last?.status === "error" ? last.error : null, sent: reply.data ?? (saw && last?.status === "success" ? (last.data as ReplyOutcome) : undefined) };
 };
 
 /** A new message from one of the club's addresses; it shows in Sent once Gmail's copy is in. */
@@ -84,17 +96,28 @@ export const useForwardMail = () => {
   return useMutation({ ...sending, mutationFn: (data: { id: string; to: string; cc?: string; text: string }) => forwardMailFn({ data }), onSuccess: refresh });
 };
 
-/** A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. */
-export const useReplyToInbox = () => {
+/**
+ * A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. `sending` is by message, not by box: a
+ * row taken away by a search and brought back while its reply goes still says so, so the reply can't be sent twice; one
+ * that failed meanwhile says why (`problem`) when its row is back.
+ */
+export const useReplyToInbox = (id: string, onSent: () => void) => {
   const qc = useQueryClient();
-  return useMutation({
+  const mutationKey = ["inbox-reply", id];
+  const reply = useMutation({
+    mutationKey, gcTime: Infinity, // kept as long as her unsent words are (InboxReply's drafts)
     mutationFn: (data: { id: string; text: string }) => replyToInboxFn({ data }),
-    onSuccess: () => Promise.all([
-      qc.invalidateQueries({ queryKey: ["admin", "inbox"] }),
-      qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" }),
-      qc.invalidateQueries({ queryKey: ["admin", "actions"] }),
-    ]),
+    onSuccess: () => {
+      onSent();
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "inbox"] }),
+        qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" }),
+        qc.invalidateQueries({ queryKey: ["admin", "actions"] }),
+      ]);
+    },
   });
+  const last = useMutationState({ filters: { mutationKey }, select: (m) => m.state }).at(-1);
+  return { reply, sending: useIsMutating({ mutationKey }) > 0, problem: last?.status === "error" ? last.error : null };
 };
 
 /** Connect Gmail: the page goes to Google's consent and comes back to /admin/mail. */

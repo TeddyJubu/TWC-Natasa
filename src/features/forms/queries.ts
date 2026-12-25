@@ -1,7 +1,7 @@
 // Custom forms on the client: the admin's answers list, open/close, create/edit and CSV (requireAdmin on the
 // server), and the public POST.
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { postApi } from "@/app/api";
+import { postOnce } from "@/app/api";
 import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, openFormFn, saveAdminFormFn, setFormOpenFn } from "./fns";
 import type { AdminForm } from "./forms.server";
 import { isFormChanged, untouched, type CreateFormInput, type FormFields, type FormPatch } from "./patch";
@@ -85,5 +85,5 @@ export async function downloadFormCsv(id: string): Promise<void> {
 
 export const useDownloadFormCsv = () => useMutation({ mutationFn: downloadFormCsv });
 
-export type FormSubmission = { answers: Answers; honeypot: string };
-export const sendFormAnswers = (slug: string, input: FormSubmission) => postApi<void>(`/api/forms/${slug}`, input);
+export type FormSubmission = { answers: Answers; honeypot: string; version: number };
+export const sendFormAnswers = (slug: string, input: FormSubmission) => postOnce<void>(`/api/forms/${slug}`, input);

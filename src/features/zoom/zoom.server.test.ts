@@ -283,6 +283,20 @@ describe("the admins' answer", () => {
     expect(mails(BEA)).toEqual([]);
   });
 
+  it("never confirms or moves a Zoom to a day that has gone by, today being New York's", () => {
+    ask(ANA, { month: "2027-01", date: "2027-01-05" });
+    const later = new Date("2027-01-10T03:00:00Z"); // still the 9th in New York
+    const id = requestOf(ANA);
+    expect(() => decide({ id, status: "confirmed" }, later)).toThrow("Tuesday, January 5 has passed. Pick a day still ahead, or leave the day open.");
+    decide({ id, status: "confirmed", date: "2027-01-09" }, later);
+    const after = new Date("2027-01-20T15:00:00Z");
+    expect(() => decide({ id, status: "confirmed", date: "2027-01-12" }, after)).toThrow(/has passed/);
+    // Saving it as it stands, once it has been, changes nothing and refuses nothing.
+    decide({ id, status: "confirmed" }, after);
+    decide({ id, status: "confirmed", date: "" }, after);
+    expect(statusOf(id)).toBe("confirmed");
+  });
+
   it("stops showing a confirmed host who has left", () => {
     ask(ANA);
     decide({ id: requestOf(ANA), status: "confirmed" });

@@ -12,6 +12,7 @@ import { conOf } from "@/features/directory/people";
  */
 export type IdFacts = {
   name: string; avatar?: string; neighborhood: string;
+  /** Her area until she picks a neighborhood: the one her application came through (the viewer's own). */ constellation?: ConId;
   status: "approved" | "pending"; applied: boolean;
   catalogueNumber: number | null; appliedAt?: string;
 };
@@ -26,7 +27,7 @@ const memberNumber = (n: number, con?: ConId) => `${con ? `${SHORT[con]}-` : ""}
 
 export function MemberIdCard({ facts }: { facts: IdFacts }) {
   const hood = facts.neighborhood.trim();
-  const con = hood ? conOf(hood) : undefined;
+  const con = hood ? conOf(hood) : facts.constellation;
   const member = facts.status === "approved";
   const name = facts.name.trim();
   const number = member && facts.catalogueNumber !== null ? memberNumber(facts.catalogueNumber, con) : null;

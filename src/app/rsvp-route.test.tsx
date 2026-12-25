@@ -90,6 +90,46 @@ describe("/rsvp", () => {
     expect(google()).not.toContain("/events/money-talk");
   });
 
+  it("shows who she brings, warns before a change drops them, and lets her say how many with a Going", async () => {
+    answer(200, view({ rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 2 } }));
+    renderWithQueries(<Page />);
+    expect(await screen.findByText("You’re going, with 2 guests.")).toBeTruthy();
+    const guests = () => screen.getByLabelText("Guests you’re bringing") as HTMLInputElement;
+    const change = () => screen.getByRole("button", { name: "Change my RSVP" }) as HTMLButtonElement;
+    expect(guests().value).toBe("2");
+    expect(change().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Maybe" }));
+    expect(screen.getByText("The places for your 2 guests go with this change.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /^Going/ }));
+    fireEvent.change(guests(), { target: { value: "40" } });
+    fireEvent.click(change());
+    expect(await screen.findByText("Bring between 0 and 10 guests.")).toBeTruthy();
+    fireEvent.change(guests(), { target: { value: "1" } });
+    answer(200, { status: "GOING", plusOnes: 1, emailed: true });
+    fireEvent.click(change());
+    expect(await screen.findByText("You’re going, with 1 guest.")).toBeTruthy();
+    expect(sent(1).body).toEqual({ token: "tok-123", status: "GOING", plusOnes: 1 });
+  });
+
+  it("sends her to where the RSVPs moved, with no form that can't work", async () => {
+    answer(200, view({ event: { ...event, rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null } } }));
+    renderWithQueries(<Page />);
+    expect(await screen.findByText("RSVPs for this event are on Partiful.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Partiful/ }).getAttribute("href")).toBe("https://partiful.com/e/abc");
+    expect(screen.getByText("You’re going.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change my RSVP" })).toBeNull();
+  });
+
+  it("stops showing her old answer when the link turns out to be used", async () => {
+    answer(200, view());
+    answer(404, { error: "This link has been used or has expired.", code: "NOT_FOUND" });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    expect(await screen.findByText("This link has been used or has expired.")).toBeTruthy();
+    expect(screen.queryByText("You’re going.")).toBeNull();
+  });
+
   it("a change follows on this device's copy of her answer, and only if it is hers", async () => {
     window.localStorage.setItem("twc-rsvp-last:evt1", JSON.stringify({ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2 }));
     answer(200, view());
@@ -110,6 +150,25 @@ describe("/rsvp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
     await screen.findByText(/this one is used/);
     expect(JSON.parse(window.localStorage.getItem("twc-rsvp-last:evt1")!)).toEqual(theirs);
+  });
+
+  it("stops saying she waits once she can't go, on the device she joined the waitlist from only", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "vi@x.test");
+    answer(200, view());
+    answer(200, { status: "NOT_GOING", emailed: true });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull();
+  });
+
+  it("stops saying she waits as soon as her link shows the seat the host gave her", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "vi@x.test");
+    answer(200, view());
+    renderWithQueries(<Page />);
+    await screen.findByText("You’re going.");
+    await waitFor(() => expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull());
   });
 
   it("doesn't link a members-only event's page, which a guest can't open", async () => {

@@ -400,7 +400,10 @@ export function SettingsCards({ form: f }: { form: AdminForm }) {
   const [slug, setSlug] = React.useState(f.slug);
   const [onePer, setOnePer] = React.useState(f.one_per_email);
   const [confirm, setConfirm] = React.useState(f.confirm);
-  React.useEffect(() => { setSlug(f.slug); setOnePer(f.one_per_email); setConfirm(f.confirm); }, [f.slug, f.one_per_email, f.confirm]);
+  // Each field follows its own stored value: another admin's change to one never takes back what is being changed in the others.
+  React.useEffect(() => setSlug(f.slug), [f.slug]);
+  React.useEffect(() => setOnePer(f.one_per_email), [f.one_per_email]);
+  React.useEffect(() => setConfirm(f.confirm), [f.confirm]);
   const dirty = slug !== f.slug || onePer !== f.one_per_email || confirm !== f.confirm;
   const hasEmail = f.questions.some((q) => q.type === "email");
   const id = (field: string) => `form-${f.id}-${field}`;
@@ -453,7 +456,9 @@ function ScheduleCard({ form: f }: { form: AdminForm }) {
   const save = useSaveAdminForm();
   const saved = { opens: toLocalInput(f.opens_at), closes: toLocalInput(f.closes_at), max: f.max_responses === null ? "" : String(f.max_responses) };
   const [draft, setDraft] = React.useState(saved);
-  React.useEffect(() => { setDraft(saved); }, [f.opens_at, f.closes_at, f.max_responses]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => setDraft((d) => ({ ...d, opens: saved.opens })), [saved.opens]);
+  React.useEffect(() => setDraft((d) => ({ ...d, closes: saved.closes })), [saved.closes]);
+  React.useEffect(() => setDraft((d) => ({ ...d, max: saved.max })), [saved.max]);
   const dirty = draft.opens !== saved.opens || draft.closes !== saved.closes || draft.max !== saved.max;
   const set = (key: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => { const value = e.currentTarget.value; setDraft((d) => ({ ...d, [key]: value })); };
   const id = (field: string) => `form-${f.id}-${field}`;

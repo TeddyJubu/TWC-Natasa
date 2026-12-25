@@ -115,7 +115,7 @@ export function PhotosPanel() {
   if (members.isPending || imported.isPending || applications.isPending) return <Loading>Loading members…</Loading>;
   if (!members.data || !imported.data || !applications.data) {
     const broken = !members.data ? members : !imported.data ? imported : applications;
-    return <Card id="photos" title="Photos"><LoadError message="We couldn’t load members right now." onRetry={() => broken.refetch()} /></Card>;
+    return <Card id="photos" title="Photos"><LoadError message="We couldn’t load members right now." error={broken.error} onRetry={() => broken.refetch()} /></Card>;
   }
 
   return (

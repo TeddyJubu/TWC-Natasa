@@ -2,6 +2,7 @@
 // stands in for a photo she hasn't added.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { newAttempt } from "@/app/api";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { Button, Dialog, DialogClose, DialogPresence, Field, FileDrop, FileRow, FormAlert, Icon, Input, QueryGate } from "@/ui";
@@ -45,6 +46,7 @@ function AddPhoto({ userId, onClose }: { userId: string; onClose: () => void }) 
   const upload = useAddPortfolioPhoto(userId);
   const [file, setFile] = React.useState<File | null>(null);
   const [alt, setAlt] = React.useState("");
+  const [attempt] = React.useState(newAttempt);
   const [missing, setMissing] = React.useState(false);
   const src = React.useMemo(() => (file && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : undefined), [file]);
   React.useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
@@ -52,7 +54,7 @@ function AddPhoto({ userId, onClose }: { userId: string; onClose: () => void }) 
     e.preventDefault();
     const words = alt.trim();
     if (!file || !words) return setMissing(true);
-    upload.mutate({ file, alt: words }, { onSuccess: onClose });
+    upload.mutate({ file, alt: words, attempt }, { onSuccess: onClose });
   }
   return (
     <Dialog

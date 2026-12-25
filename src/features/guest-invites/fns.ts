@@ -42,7 +42,7 @@ export const openGuestInviteFn = createServerFn({ method: "POST" })
 
 /** The guest accepts the waiver she was shown, and is RSVP'd Going. */
 export const acceptGuestInviteFn = createServerFn({ method: "POST" })
-  .validator(pass<{ token: string; waiver: string }>)
+  .validator(pass<{ token: string; waiver: string; attempt?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     const from = await client();

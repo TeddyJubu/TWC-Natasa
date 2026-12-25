@@ -75,14 +75,18 @@ export type ApproveAllResult = { approved: number; skipped: number };
  * Approves every open application that still waits (not closed as a duplicate), one by one through reviewApplication,
  * and queues NO welcome for any of them, whatever WELCOME_EMAIL says: each gets only the notice on her bell (ringWelcome,
  * as while the welcome is paused). One the rules refuse (she is already a member, another admin just decided) is skipped,
- * never fatal. Email automations that start on approval still start, as for any approval. One audit row for the batch.
+ * never fatal, and so is one from someone declined since she sent it (an older or second application of hers was the one
+ * decided): a batch never turns an admin's no into a yes, and that application waits for a decision of its own. Email automations that start on approval still start, as for any approval. One audit row for the batch.
  */
 export function approveAllPending(c: Ctx): ApproveAllResult {
   const me = requireAdmin(c.db, c.actor);
-  const ids = (c.db.prepare("select id from applications where status = 'pending' and closed_as is null order by created_at, id").all() as { id: string }[]).map((r) => r.id);
+  const waiting = c.db.prepare(`select a.id, exists (select 1 from applications d where d.status = 'declined' and d.reviewed_at >= a.created_at
+      and (d.user_id = a.user_id or lower(d.email) = lower(a.email))) as declined
+    from applications a where a.status = 'pending' and a.closed_as is null order by a.created_at, a.id`).all() as { id: string; declined: number }[];
   let approved = 0;
   let skipped = 0;
-  for (const id of ids) {
+  for (const { id, declined } of waiting) {
+    if (declined) { skipped++; continue; }
     try {
       reviewApplication(c, { id, status: "approved", was: "pending" }, () => ringWelcome(c.db, id));
       approved++;

@@ -71,7 +71,7 @@ describe("/guest waiver changes under her", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/waiver changed/i);
     await waitFor(() => expect(screen.getByRole("document").textContent).toBe("Updated waiver words."));
     await waitFor(() => expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false));
-    expect(guest.calls).toEqual([["accept", { token: "abc", waiver: view.waiver }]]);
+    expect(guest.calls).toEqual([["accept", { token: "abc", attempt: expect.any(String), waiver: view.waiver }]]);
     expect(screen.getByRole("button", { name: "Accept and RSVP" })).toBeTruthy();
   });
 });

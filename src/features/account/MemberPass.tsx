@@ -49,7 +49,7 @@ export function PassDialog({ open, onClose, facts, finalFocus }: {
         <DialogClose bare className="lex-dialog-x" aria-label="Close your directory card">×</DialogClose>
         {!hasCard ? <DraftCard facts={facts} />
           : card ? <LexiconCard card={card} headingLevel={2} badges={badgesOf(badges, card.key)} />
-          : page.isError ? <LoadError message="We couldn’t load your card." onRetry={() => page.refetch()} />
+          : page.isError ? <LoadError message="We couldn’t load your card." error={page.error} onRetry={() => page.refetch()} />
           : <div className="lex-sheet p-6 text-sm"><Loading>Loading your card…</Loading></div>}
       </div>
     </DialogShell>

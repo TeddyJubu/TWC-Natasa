@@ -126,7 +126,7 @@ function ApplicationBody({ app }: { app: AdminApplication }) {
       <DuplicateWarning app={app} />
       <Facts of={[["Email", <MailTo email={app.email} />], ["Plan", plan!.replace(/^Plan: /, "")], ["Account", rest.join(", ")], ["Came through", origin]]} />
       {answers.length > 0 && <Answers entries={answers} />}
-      {notes.isError && <LoadError message="We couldn’t load notes right now." onRetry={() => notes.refetch()} />}
+      {notes.isError && <LoadError message="We couldn’t load notes right now." error={notes.error} onRetry={() => notes.refetch()} />}
       <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notesFor(notes.data, "application_id", app.id)} />
     </>
   );

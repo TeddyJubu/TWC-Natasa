@@ -51,15 +51,15 @@ export function MailReader({ id, row, draftFor, pendingDraft, onPendingDraft, on
   }, [thread.data, id, pendingDraft, draftFor, onPendingDraft]);
   if (thread.data === undefined) {
     return thread.isError
-      ? <LoadError message={errorWords(thread.error)} onRetry={() => thread.refetch()} className="m-4" />
+      ? <LoadError message={errorWords(thread.error)} error={thread.error} onRetry={() => thread.refetch()} className="m-4" />
       : <Loading className="px-5 py-6">Opening the conversation…</Loading>;
   }
-  return <Conversation key={thread.data.threadId} id={id} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}
+  return <Conversation key={thread.data.threadId} id={id} thread={thread.data.threadId} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}
     draft={draftFor(thread.data.threadId)} onForward={onForward} onClose={onClose} />;
 }
 
-function Conversation({ id, messages, subject, link, draft, onForward, onClose }: {
-  id: string; messages: MailDetail[]; subject: string; link: string; draft: Draft;
+function Conversation({ id, thread, messages, subject, link, draft, onForward, onClose }: {
+  id: string; thread: string; messages: MailDetail[]; subject: string; link: string; draft: Draft;
   onForward: (subject: string, messages: Source[]) => void; onClose: () => void;
 }) {
   const latest = messages.at(-1)!;
@@ -122,7 +122,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         {unfolded && earlier.map((m) => <Message key={m.id} message={m} earlier />)}
         <Message message={latest} />
       </div>
-      {canReply && <ReplyBox latest={latest} all={canAll && all} setAll={canAll ? setAll : undefined} box={box} {...draft} />}
+      {canReply && <ReplyBox thread={thread} latest={latest} all={canAll && all} setAll={canAll ? setAll : undefined} box={box} {...draft} />}
     </article>
   );
 }
@@ -186,15 +186,16 @@ function ClubAddress({ address, sent }: { address: string; sent: boolean }) {
   );
 }
 
-function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, clearDraft }: {
-  latest: MailDetail; all: boolean; setAll?: (all: boolean) => void; box: React.RefObject<HTMLTextAreaElement | null>;
+function ReplyBox({ thread, latest, all, setAll, box, draft: text, setDraft: setText, clearDraft }: {
+  thread: string; latest: MailDetail; all: boolean; setAll?: (all: boolean) => void; box: React.RefObject<HTMLTextAreaElement | null>;
 } & Draft) {
-  const reply = useReplyMail();
+  const { reply, sending, problem, sent: went } = useReplyMail(thread);
   const fieldId = `mail-reply-${latest.id}`;
-  const sent = !!reply.data && !text && !reply.isPending;
+  const sent = !!went && !text && !sending;
   return (
     <form className="ui-frame mx-4 mt-2 mb-4 flex shrink-0 flex-col gap-2 p-3 max-lg:mx-0" onSubmit={(e) => {
       e.preventDefault();
+      if (sending) return;
       // The send's own promise, not a per-call callback: the list's refresh can take this conversation away (and this
       // form with it) before the send settles, and the sent words must not wait there to be sent again.
       reply.mutateAsync({ id: latest.id, text, all }).then(() => clearDraft(text), () => undefined);
@@ -212,13 +213,13 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
           </>
         )}
       </Field>
-      {reply.isError && <FormAlert>{errorWords(reply.error)}</FormAlert>}
-      {sent && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
+      {problem && <FormAlert>{errorWords(problem)}</FormAlert>}
+      {sent && <p role="status" className="text-sm text-app-muted">{sentWords(went)}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {setAll
           ? <Toggle compact label="Reply all" checked={all} onCheckedChange={setAll} className="min-h-11 lg:min-h-0" />
           : <span className="twc-hint">It goes out as “{senderName(latest.replyFrom)}”, in the same conversation, and lands in Gmail’s Sent.</span>}
-        <Button type="submit" size="compact" busy={reply.isPending} busyLabel="Sending…" done={sent} disabled={!text.trim() && !reply.isPending}>
+        <Button type="submit" size="compact" busy={sending} busyLabel="Sending…" done={sent} disabled={!text.trim() && !sending}>
           {!sent && <Icon name="send" className="size-4" />}{sent ? "Sent" : "Send"}
         </Button>
       </div>

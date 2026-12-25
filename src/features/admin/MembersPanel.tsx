@@ -34,7 +34,7 @@ import type { PaymentAction } from "./fns";
 import { usePage } from "./use-page";
 import { applicationOrigin, formatAnswers, formatDate, humanizeKey, matchesSearch, newestByUser, newsletterLabel } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, LoggedActions, MailsError, MutationError, Notes, StatusChip, type Decide } from "./kit";
-import { actionsFor, conMatches, conOfMember, constellationOptions, filterRow, KeptState, mailsFor, meta, notesFor, pad, part, reviewOptions, shownOf, sideBySide, STATUS_FILTER, useKept, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, conMatches, conOfMember, constellationOptions, filterRow, KeptState, mailsFor, meta, notesFor, pad, part, reviewOptions, RowGone, shownOf, sideBySide, STATUS_FILTER, useKept, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 import { useNarrowerThan } from "./use-room";
 
@@ -80,6 +80,9 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
+  // A removed member takes the button with her row: focus goes to the page.
+  const land = useFocusLanding();
+  const gone = () => land(() => document.getElementById("main"));
   const [room, narrow] = useNarrowerThan<HTMLDivElement>(TABLE_ROOM);
   const [kept] = React.useState(() => new Map<string, unknown>());
   const rows = page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} narrow={narrow} /> : (
@@ -101,15 +104,15 @@ export function MembersPanel({ query = "" }: { query?: string }) {
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
             options={[{ value: "", label: "Any neighborhood" }, ...hoods.map((n) => ({ value: n, label: n })), { value: NO_HOOD, label: "No neighborhood" }]} />
         </div>
-        {imported.isError && <LoadError message="We couldn’t load members who haven’t signed up yet." onRetry={() => imported.refetch()} />}
-        {links.isError && <LoadError message="We couldn’t load review links right now." onRetry={() => links.refetch()} />}
-        {spotlightLinks.isError && <LoadError message="We couldn’t load Spotlight links right now." onRetry={() => spotlightLinks.refetch()} />}
-        {notes.isError && <LoadError message="We couldn’t load notes right now." onRetry={() => notes.refetch()} />}
-        {logged.isError && <LoadError message="We couldn’t load logged actions right now." onRetry={() => logged.refetch()} />}
+        {imported.isError && <LoadError message="We couldn’t load members who haven’t signed up yet." error={imported.error} onRetry={() => imported.refetch()} />}
+        {links.isError && <LoadError message="We couldn’t load review links right now." error={links.error} onRetry={() => links.refetch()} />}
+        {spotlightLinks.isError && <LoadError message="We couldn’t load Spotlight links right now." error={spotlightLinks.error} onRetry={() => spotlightLinks.refetch()} />}
+        {notes.isError && <LoadError message="We couldn’t load notes right now." error={notes.error} onRetry={() => notes.refetch()} />}
+        {logged.isError && <LoadError message="We couldn’t load logged actions right now." error={logged.error} onRetry={() => logged.refetch()} />}
         <MailsError query={mails} />
-        {apps.isError && <LoadError message="We couldn’t load applications right now." onRetry={() => apps.refetch()} />}
-        {reviews.isError && <LoadError message="We couldn’t load member reviews right now." onRetry={() => reviews.refetch()} />}
-        <KeptState.Provider value={kept}>
+        {apps.isError && <LoadError message="We couldn’t load applications right now." error={apps.error} onRetry={() => apps.refetch()} />}
+        {reviews.isError && <LoadError message="We couldn’t load member reviews right now." error={reviews.error} onRetry={() => reviews.refetch()} />}
+        <KeptState.Provider value={kept}><RowGone value={gone}>
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : narrow ? (
           <ul role="list" aria-label="Members">{rows}</ul>
         ) : (
@@ -117,7 +120,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
             {rows}
           </Table>
         )}
-        </KeptState.Provider>
+        </RowGone></KeptState.Provider>
         {page.more}
       </QueryGate>
     </Card>
@@ -189,12 +192,13 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
 /** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
 function RemoveImported({ id, name, photo }: { id: string; name: string; photo: boolean }) {
   const remove = useRemoveImportedMember();
+  const gone = React.useContext(RowGone);
   return (
     <div className="mt-2 flex flex-col gap-2 max-sm:mt-0">
       <div>
         <Button variant="danger-quiet" size="compact" busy={remove.isPending} aria-label={`Remove ${name}’s imported record`}
           onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.${photo ? " The photo waiting for her goes too." : ""}`, "Remove record", true)
-            .then((yes) => { if (yes) remove.mutate(id); })}>
+            .then((yes) => { if (yes) remove.mutateAsync(id).then(() => gone(id), () => undefined); })}>
           Remove
         </Button>
       </div>
@@ -377,7 +381,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
   const [cohort, setCohort] = React.useState<string | null>(null);
   // Which of her three changes is on its way, so that one shows the work.
   const [doing, setDoing] = React.useState<"source" | "verified" | "cohort" | null>(null);
-  if (!s) return standings.isError ? <LoadError message="We couldn’t load her billing standing right now." onRetry={() => standings.refetch()} /> : null;
+  if (!s) return standings.isError ? <LoadError message="We couldn’t load her billing standing right now." error={standings.error} onRetry={() => standings.refetch()} /> : null;
   const picked = cohort ?? s.cohort ?? "";
   const change = (what: typeof doing, c: StandingChange) => { save.reset();
     setDoing(what);
@@ -466,11 +470,11 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
       <p id={standingId} tabIndex={-1} className="outline-none">
         Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
         {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
-        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
+        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && sub.status !== "incomplete" && ` · renews ${onDay(sub.periodEnd)}`}
       </p>
       {s.ended && <p className={meta}>Her {dollars(s.ended.cents)}, paid on {onDay(s.ended.paidAt)}, wasn’t refunded here. If she should have it back, refund it in Stripe’s dashboard; the 14 days end {onDay(s.ended.until)}.</p>}
       {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
-      {sub?.refundFailed && <p className={meta}>The last refund didn’t go through, and her subscription goes on. Look at the payment in Stripe’s dashboard, then try again.</p>}
+      {sub?.refundFailed && <p className={meta}>The last refund didn’t go through, and her subscription goes on. {sub.refundableUntil != null ? "Look at the payment in Stripe’s dashboard, then try again." : "Its 14 days are over, so if she should have it back, refund it in Stripe’s dashboard."}</p>}
       {sub?.refundMade && <p className={meta}>The money has gone back to her, but Stripe didn’t end her subscription. {sub.refundableUntil != null ? "Refund again to end it (nothing is refunded twice), or end it" : "End it"} in Stripe’s dashboard.</p>}
       {sub?.cancelPending && <p className={meta}>Her subscription is being cancelled now.</p>}
       {sub?.refundableUntil != null && sub.paidCents != null && (
@@ -480,7 +484,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
           <div>
             <Button variant="outline" size="compact" busy={busy("refund")} disabled={act.isPending && !busy("refund")}
               onClick={() => run({ action: "refund", id, confirm: true, attended },
-                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.${sub.upgradedSince ? " What she paid since to move to Business isn’t refunded." : ""}`, "Refund")}>
+                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full, less anything Stripe’s dashboard already gave back, and she becomes a Guest unless an admin sets her tier.${sub.upgradedSince ? " What she paid since to move to Business isn’t refunded." : ""}`, "Refund")}>
               Refund {dollars(sub.paidCents)} · until {onDay(sub.refundableUntil)}
             </Button>
           </div>
@@ -570,15 +574,21 @@ function Registered2026Card({ query = "" }: { query?: string }) {
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {
   const remove = useRemoveMember();
+  const gone = React.useContext(RowGone);
   const s = useQuery(adminStandingsQuery).data?.[id];
   const paid = s?.payments && s.subscription
     ? ` Her paid membership ends now, with no refund${s.subscription.refundableUntil != null ? " (to give her payment back, use Refund first)" : ""}.` : "";
+  const bought = [
+    s?.bought?.tickets && `${s.bought.tickets === 1 ? "an event ticket" : `${s.bought.tickets} event tickets`} (${dollars(s.bought.ticketCents)})`,
+    s?.bought?.headshotCents && `a headshot session (${dollars(s.bought.headshotCents)})`,
+  ].filter(Boolean).join(" and ");
+  const kept = bought ? ` She has also paid for ${bought}. Removing her refunds nothing, and her name leaves the payment: if ${s?.bought?.tickets ? "an event is still to come, or " : ""}she should have money back, refund it first.` : "";
   return (
     <div className={cn(part, "flex flex-col gap-2")}>
       <div>
         <Button variant="danger" size="compact" busy={remove.isPending}
-          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter.${paid} This can’t be undone.`, "Remove member", true)
-            .then((yes) => { if (yes) remove.mutate(id); })}>
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter.${paid}${kept} This can’t be undone.`, "Remove member", true)
+            .then((yes) => { if (yes) remove.mutateAsync(id).then(() => gone(id), () => undefined); })}>
           Remove member
         </Button>
       </div>
@@ -627,6 +637,9 @@ export function ReviewLink({ narrow, memberId, name, link, purpose = "review" }:
   const mint = useMintReviewLink(purpose);
   const revoke = useRevokeReviewLink(purpose);
   const words = LINK_WORDS[purpose];
+  // Revoke goes with the link: focus moves to the button that makes another (MEM-1).
+  const land = useFocusLanding();
+  const buttons = React.useRef<HTMLDivElement>(null);
   const inputId = `${purpose}-link-${memberId}`;
   // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
   const [kept, setShown] = useKept<typeof mint.data | null>(inputId, null);
@@ -639,14 +652,14 @@ export function ReviewLink({ narrow, memberId, name, link, purpose = "review" }:
   return (
     <div className={alone ? "contents" : cn("flex flex-col gap-2", narrow ? "basis-full" : "border-t border-app-rule pt-2")}>
       {link && <p className={cn(meta, alone && "order-last basis-full")}>{LINK_STATE[link.state](link, words.kind)}</p>}
-      <div className="flex flex-wrap gap-2.5">
+      <div ref={buttons} className="flex flex-wrap gap-2.5">
         <Button variant="outline" size="compact" aria-label={`${makeWords} for ${name}`} busy={mint.isPending} disabled={revoke.isPending}
           onClick={() => { setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
           {makeWords}
         </Button>
         {link?.state === "active" && (
           <Button variant="outline" size="compact" aria-label={`Revoke the ${words.revoke} for ${name}`} busy={revoke.isPending} disabled={mint.isPending}
-            onClick={() => { mint.reset(); setShown(null); revoke.mutate(memberId); }}>
+            onClick={() => { mint.reset(); setShown(null); land(() => buttons.current?.querySelector("button")); revoke.mutate(memberId); }}>
             Revoke
           </Button>
         )}

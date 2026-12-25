@@ -8,6 +8,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { ring } from "@/app/layout/app-classes";
 import { Refusal } from "@/app/refusal";
 import { AirShell } from "@/features/account/AirShell";
@@ -17,7 +18,7 @@ import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
-import { CONSTELLATIONS, conName } from "@/features/directory/constellations";
+import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
@@ -86,9 +87,19 @@ function FeedPage() {
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
   const shared = useQuery({ ...feedPostQuery(sharedId ?? ""), enabled: member && !!sharedId });
-  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} />;
+  // A post removed while she wrote takes its own alert with it, so the page says it, and takes the focus the post held.
+  const [gone, setGone] = React.useState<"like" | "comment" | null>(null);
+  const goneNote = React.useRef<HTMLDivElement>(null);
+  const land = useFocusLanding();
+  const draw = (p: Post) => (
+    <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts}
+      onGone={p.id === sharedId ? undefined : (lost) => { setGone(lost); land(() => goneNote.current); }} />
+  );
   // The shared post stands above the list, so the list leaves it out, once it is there.
   const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // One keyed list, the question in it: a post pushed past it stays the same post, with the reply she is writing.
+  const items = listed.map(draw);
+  if (scope === "all" && filter === "all") items.splice(BEFORE_WEEKLY, 0, <WeeklyFeedItem key="weekly" />);
   // A shared link lands on its post: scrolled into view and focused (its article takes the focus), once it has come.
   const opened = shared.data && sharedId ? shared.data.id : undefined;
   React.useEffect(() => {
@@ -131,13 +142,16 @@ function FeedPage() {
               : !viewer.data?.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
           </Empty>
         ))}
+        {gone && (
+          <Notice ref={goneNote} tabIndex={-1} role="alert" tone="danger" className="mb-4 text-sm outline-none">
+            <p>That post has been removed{gone === "comment" ? ", so your comment wasn’t sent" : ""}.</p>
+          </Notice>
+        )}
         <div className="air-feed-list">
-          {listed.slice(0, BEFORE_WEEKLY).map(draw)}
-          {scope === "all" && filter === "all" && <WeeklyFeedItem />}
-          {listed.slice(BEFORE_WEEKLY).map(draw)}
+          {items}
         </div>
       </QueryGate>
-      {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
+      {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." error={feed.error} onRetry={() => feed.fetchNextPage()} />}
       {feed.hasNextPage ? (
         <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
       ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
@@ -163,7 +177,7 @@ function FeedPage() {
           <div className="air-two">
           <div className="min-w-0">
             {viewer.isError && !viewer.data ? (
-              <LoadError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
+              <LoadError message="We couldn’t load the feed right now." error={viewer.error} onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
               <Loading className="air-feed-status">Loading the feed…</Loading>
             ) : !member ? (
@@ -204,7 +218,7 @@ function FeedPage() {
               {rooms && <Channels />}
               {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
-              <FeedPass own={own} name={name} mine={head?.mine} />
+              <FeedPass own={own} name={name} mine={head?.mine} constellation={viewer.data?.constellation} />
               <div className="air-feed-why">
                 <p>Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
                 {head && <p>{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
@@ -239,7 +253,7 @@ function SharedPost({ query, children }: { query: { data?: Post; isError: boolea
       <p className="air-feed-shared-h"><span className="twc-eyebrow">The post you opened</span><TextLink look="tool" to="/feed">Just the feed →</TextLink></p>
       {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or it belongs to another constellation.</Empty>
         : query.data ? children(query.data)
-          : query.isError ? <LoadError message="We couldn’t load that post right now." onRetry={() => query.refetch()} />
+          : query.isError ? <LoadError message="We couldn’t load that post right now." error={query.error} onRetry={() => query.refetch()} />
             : <Skeleton shape="post" count={1} label="Loading the post…" />}
     </section>
   );
@@ -268,10 +282,10 @@ function Upgrade() {
 }
 
 /** Her pass in the colour she picked on /account, with her tally on the feed. Only facts that are set. */
-function FeedPass({ own, name, mine }: { own: ProfileData | null | undefined; name: string; mine?: { posts: number; loves: number } }) {
+function FeedPass({ own, name, mine, constellation }: { own: ProfileData | null | undefined; name: string; mine?: { posts: number; loves: number }; constellation?: ConId }) {
   const p = own?.profile;
   const n = p?.status === "approved" ? p.catalogue_number : null;
-  const con = p?.neighborhood ? conOf(p.neighborhood) : undefined;
+  const con = p?.neighborhood ? conOf(p.neighborhood) : constellation;
   const caption = [p?.specialty || p?.role_title, con && conName(con)].filter(Boolean).join(" · ");
   return (
     <section aria-label="Your member pass" className={cn("air-feed-pass", `pass--${p?.card_color ?? "mustard"}`)}>

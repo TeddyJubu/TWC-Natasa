@@ -9,6 +9,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
 import { conName, type ConId } from "@/features/directory/constellations";
@@ -56,7 +57,9 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const sample = con === "all" && industry === "All" && !query.trim();
   const people = sample && drawn ? [...drawn.flatMap((key) => all.find((p) => p.key === key) ?? []), ...all.filter((p) => !drawn.includes(p.key))] : shown;
   const open = all.find((p) => p.key === openKey) ?? null;
-  const everyone = () => { setCon("all"); setIndustry("All"); setQuery(""); };
+  // The button that asks for everyone goes with its answer: focus goes to the search (MEM-1).
+  const land = useFocusLanding();
+  const everyone = () => { setCon("all"); setIndustry("All"); setQuery(""); land(() => document.getElementById("directory-search")); };
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
@@ -87,7 +90,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
               <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "directory")} />
             )}
             {failed ? (
-              <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
+              <LoadError message="We couldn’t load the member directory right now." error={viewer.error ?? list.error} onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : viewer.isPending ? (
               // Until we know who is looking, one quiet line: the cards' skeleton only for a member, so a non-member's
               // page doesn't draw six cards and then fold them into one line (UX audit LCK-02). Hers load inside the

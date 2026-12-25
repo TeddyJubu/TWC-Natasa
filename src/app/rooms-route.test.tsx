@@ -188,7 +188,7 @@ describe("the chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await within(screen.getByRole("log")).findByText("Count me in")).toBeTruthy();
     await waitFor(() => expect(box.value).toBe(""));
-    expect(called("sendMessageFn")).toEqual([{ con: "wq", channel: "general", body: "Count me in" }]);
+    expect(called("sendMessageFn")).toEqual([{ con: "wq", channel: "general", body: "Count me in", attempt: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
 
     server.on.sendMessageFn = () => { throw new Refusal("That’s a lot of messages at once. Please wait a few minutes.", 429, "TOO_MANY"); };
     fireEvent.change(box, { target: { value: "Again" } });
@@ -223,8 +223,11 @@ describe("the chat", () => {
     server.on.roomFn = () => room({ messages: [message(51, "newest page")], earlier: true });
     server.on.earlierMessagesFn = () => ({ messages: [message(50, "the one before")], earlier: false });
     renderWithQueries(<Page />, seed());
-    fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
+    const more = await screen.findByRole("button", { name: "Earlier messages" });
+    more.focus();
+    fireEvent.click(more);
     await screen.findByText("the one before");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("log")));
     expect(within(screen.getByRole("log")).getAllByRole("listitem").map((li) => li.querySelector(".air-msg-b")!.textContent)).toEqual(["the one before", "newest page"]);
     expect(screen.queryByRole("button", { name: "Earlier messages" })).toBeNull();
     expect(called("earlierMessagesFn")).toEqual([{ con: "wq", channel: "general", before: 51 }]);

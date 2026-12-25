@@ -29,7 +29,7 @@ const OUTCOME: Record<string, string> = {
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
 /** `stopping`: this run's Stop is on its way; `waiting`: another one's is. */
-function RunRow({ run, onStop, stopping, waiting }: { run: AutomationRun; onStop: () => void; stopping: boolean; waiting: boolean }) {
+function RunRow({ run, off, onStop, stopping, waiting }: { run: AutomationRun; /** The automation is switched off: nobody moves on, and switching it on gives her a later time. */ off: boolean; onStop: () => void; stopping: boolean; waiting: boolean }) {
   // The server's words, from the version the run started on: this page's own steps may have changed since.
   const stepName = (says: string | null) => says ?? "a step since changed";
   return (
@@ -44,7 +44,7 @@ function RunRow({ run, onStop, stopping, waiting }: { run: AutomationRun; onStop
       <p className={meta}>
         Started {when(run.startedAt)}
         {run.node && <> · At “{stepName(run.says)}”</>}
-        {run.status === "waiting" && run.dueAt !== null && <> · Moves on {when(run.dueAt)}</>}
+        {run.status === "waiting" && run.dueAt !== null && <> · {off ? "Paused until this is switched on" : `Moves on ${when(run.dueAt)}`}</>}
       </p>
       {run.steps.length > 0 && (
         <ol aria-label={`${run.member}’s steps`} className="aut-timeline">
@@ -97,7 +97,7 @@ function AddMembers({ automation }: { automation: Automation }) {
         </div>
       </form>
       {search.length >= 2 && (
-        found.isError ? <LoadError message="We couldn’t search the members right now." onRetry={() => found.refetch()} className="mx-5 sm:mx-7" />
+        found.isError ? <LoadError message="We couldn’t search the members right now." error={found.error} onRetry={() => found.refetch()} className="mx-5 sm:mx-7" />
           : found.data === undefined ? <Loading className={cn(pad, "py-3")}>Searching…</Loading>
           : found.data.length === 0 ? <p role="status" className={cn(pad, meta, "py-3")}>No approved member matches “{search}”.</p>
           : (
@@ -151,7 +151,7 @@ export function RunsTab({ automation }: { automation: Automation }) {
               <ul aria-label="Who’s in it" className="divide-y divide-app-rule">
                 {data.runs.map((run) => {
                   const mine = stop.isPending && stop.variables === run.id;
-                  return <RunRow key={run.id} run={run} stopping={mine} waiting={stop.isPending && !mine} onStop={() => void confirmStop(run)} />;
+                  return <RunRow key={run.id} run={run} off={automation.status !== "on"} stopping={mine} waiting={stop.isPending && !mine} onStop={() => void confirmStop(run)} />;
                 })}
               </ul>
             )}

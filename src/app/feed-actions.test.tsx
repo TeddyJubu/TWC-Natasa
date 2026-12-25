@@ -108,8 +108,10 @@ describe("/feed actions", () => {
     expect(screen.getByText("Reply number 2")).toBeTruthy();
     expect(screen.queryByText("Reply number 1")).toBeNull();
     const more = screen.getByRole("button", { name: "Show 1 earlier reply" });
+    more.focus();
     fireEvent.click(more);
     expect(await screen.findByText("Reply number 1")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Reply number 1"));
     expect(screen.queryByRole("button", { name: /Show .* earlier repl/ })).toBeNull();
   });
 

@@ -374,6 +374,13 @@ describe("the built server", () => {
       expect(her.same).toBe(visitor.same);
     });
 
+    it("a booking's link says it needs JavaScript, and nothing of the booking", async () => {
+      const { response, html } = await page("/booking/abc", false);
+      expect(response.status).toBe(200);
+      expect(html).toMatch(/<h1[^>]*>Your booking<\/h1>/);
+      expect(html).toContain("This page needs JavaScript. Turn it on, then reload.");
+    });
+
     // One address, two pages (owner's request, 2026-12-19): the cookie alone says which the server starts from, and
     // neither holds a member. The roster is read in the browser.
     it("/directory draws the visitor's page signed out, and the waiting frame for a session cookie, real or not", async () => {
@@ -656,6 +663,9 @@ describe("the built server behind the preview PIN", () => {
     expect(asset).toBeTruthy();
     expect((await request(server, asset!)).status).toBe(200);
     expect((await request(server, "/auth")).status).toBe(200);
+    // Every open page names it as its og:image, and a link preview fetches it with no cookie.
+    const share = await request(server, "/og-image.jpg?v=3");
+    expect([share.status, share.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
     // Admin Mail's Google data page: the consent screen's privacy-policy URL, read by Google without the PIN (SYE-102).
     const google = await request(server, "/google-data");
     expect(google.status).toBe(200);

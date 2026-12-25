@@ -13,7 +13,7 @@ import { comingSoonOn, pinOpenHome } from "./config";
 import { PIN_FRONT_PAGES } from "./pin-open";
 
 export const PIN_COOKIE = "twc_pin";
-/** Every page's og:image (`OG_IMAGE`, src/app/seo.ts), `public/og-image.jpg`: open with the open home's two pages. */
+/** Every page's og:image (`OG_IMAGE`, src/app/seo.ts), `public/og-image.jpg`: always open, since a link preview fetches it without the PIN after reading any open page. */
 const SHARE_IMAGE = "/og-image.jpg";
 export const PIN_PATH = "/__pin";
 /**
@@ -102,8 +102,7 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN, ceil
   if (soon) return soon;
   // The open home (PIN_COMING_SOON=home): the app's own `/` and `/constellations`, read like any page; the page
   // middleware keeps them out of every cache and search, and their links to pages behind the PIN load from here.
-  // Their share image too, which a link preview fetches without the PIN after reading either page.
-  if (pinOpenHome() && (PIN_FRONT_PAGES.has(path) || path === SHARE_IMAGE) && (request.method === "GET" || request.method === "HEAD")) return null;
+  if ((path === SHARE_IMAGE || (pinOpenHome() && PIN_FRONT_PAGES.has(path))) && (request.method === "GET" || request.method === "HEAD")) return null;
   // A function or API call, or anything that is not a page being read, gets the fixed code: Start's client turns a
   // plain-text 401 into a thrown error, where the HTML page would be read as an answer.
   if (isCall(path) || (request.method !== "GET" && request.method !== "HEAD")) return refusal();

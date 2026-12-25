@@ -249,6 +249,34 @@ describe("the headshot payment", () => {
     expect(lastPayment().status).toBe("refunded");
   });
 
+  it("a failed refund of a session she has since replaced sends the admin to Stripe, not to the button that would refund the new one", async () => {
+    const a = admin();
+    const first = await paid();
+    refundHeadshot(a, { id: bookingId(), payment: first, reason: "Studio closed", confirm: true }, env, clock);
+    // She asks and pays again before the refund's answer comes.
+    await paid(ROSA, { ...ASK, preferred_date: "2027-01-10" });
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    const failed = payments().find((p) => p.id === first)!;
+    expect(failed.status).toBe("refund_failed");
+    const alert = mail().find((m) => m.subject === "A headshot refund didn't go through")!;
+    expect(alert.body).toContain("refund this one in Stripe's dashboard");
+    expect(alert.body).toMatch(/\(payment pi_\w+\)/);
+    expect(alert.body).not.toContain("Press Refund session");
+  });
+
+  it("a failed refund of a request since removed claims no newer one", async () => {
+    const a = admin();
+    const first = await paid();
+    refundHeadshot(a, { id: bookingId(), payment: first, reason: "Studio closed", confirm: true }, env, clock);
+    db.prepare("delete from headshot_bookings").run();
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    const alert = mail().find((m) => m.subject === "A headshot refund didn't go through")!;
+    expect(alert.body).toContain("Refund this one in Stripe's dashboard");
+    expect(alert.body).not.toMatch(/another session|newer payment|Press Refund session/);
+  });
+
   it("refunds only the session the admin was looking at, never one she has since paid for in its place", async () => {
     const a = admin();
     const first = await paid();
@@ -257,6 +285,14 @@ describe("the headshot payment", () => {
     expect(() => refundHeadshot(a, { id: bookingId(), payment: first, reason: "Old session", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 409, code: "STALE" }));
     expect(booking()?.status).toBe("requested");
     expect(payments().map((p) => p.status)).toEqual(["seated", "seated"]);
+  });
+
+  it("keeps a request whose payment was refunded in part, and records it", async () => {
+    await paid();
+    await dashboardRefund(500);
+    await deliver();
+    expect(booking()?.status).toBe("requested");
+    expect(db.prepare("select json_extract(detail, '$.refunded') as cents from audit_log where kind = 'headshot.partly_refunded'").all()).toEqual([{ cents: 500 }]);
   });
 
   it("declines the request once Stripe's dashboard refund has gone through (charge.refunded, then the refund itself)", async () => {

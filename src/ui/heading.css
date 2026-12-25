@@ -1,7 +1,8 @@
 /* Heading, Eyebrow, Lede, Index (src/ui/heading.tsx) */
 @layer components {
 /* Sentence case in Instrument Serif, on the canvas's fluid scale (.d1/.d2/.d3/.s3) */
-.twc-display { font: 400 clamp(3rem, 7.4vw, 6.4rem)/0.92 var(--font-serif); letter-spacing: -0.025em; margin: 0; }
+/* The floor gives way to the page's width, so a phone at 200% text still shows the whole of a long word. */
+.twc-display { font: 400 clamp(min(3rem, 15vw), 7.4vw, 6.4rem)/0.92 var(--font-serif); letter-spacing: -0.025em; margin: 0; overflow-wrap: break-word; }
 .twc-h2 { font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; margin: 0; }
 .twc-h3 { font: 400 clamp(1.8rem, 3vw, 2.75rem)/1 var(--font-serif); letter-spacing: 0; margin: 0; }
 .twc-s3 { font: 400 26px/1.05 var(--font-serif); margin: 0; }

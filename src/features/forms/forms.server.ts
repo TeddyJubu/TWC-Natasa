@@ -5,12 +5,14 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { logAudit } from "@/server/audit-log";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { toCsv, type AnswerEntry } from "@/features/admin/format";
 import { wallToIso } from "@/features/cal/time";
 import { confirmFooter, confirmSubmitter, firstName, oneLine } from "@/server/notify";
 import { checkAnswers, choicesOf, type Answers, type Question } from "./schema";
+import { RESERVED_SLUGS } from "./form-draft";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { saveForm } from "./store";
 import { tellFormAnswer } from "@/features/notifications/tell.server";
@@ -27,12 +29,12 @@ export const INTRO_MAX = 1200;
 export const THANKS_MAX = 600;
 
 /** What the /f/<slug> and /f/<slug>/thanks pages need. `moved`: the slug asked for is an old name of `slug`. */
-export type PublicForm = { slug: string; name: string; intro: string; thanks: string; closed: string | null; questions: Question[]; moved: boolean };
+export type PublicForm = { slug: string; name: string; intro: string; thanks: string; closed: string | null; questions: Question[]; /** Sent back with the answers, so a question taken off meanwhile is noticed. */ version: number; moved: boolean };
 export type AdminFormResponse = { id: string; created_at: string; entries: AnswerEntry[] };
 /** Whether a form takes answers right now: `open` is the admin's switch; the rest are its schedule and cap (0015). */
 export type FormState = "open" | "closed" | "scheduled" | "ended" | "full";
 export type AdminForm = {
-  id: string; name: string; slug: string; open: boolean; closed_message: string; state: FormState;
+  id: string; name: string; slug: string; /** Its earlier addresses, which still lead to it. */ old_slugs: string[]; open: boolean; closed_message: string; state: FormState;
   opens_at: string | null; closes_at: string | null; max_responses: number | null; confirm: boolean;
   intro: string; thanks: string; one_per_email: boolean; version: number; questions: Question[];
   total: number; newest_at: string | null; responses: AdminFormResponse[];
@@ -41,7 +43,7 @@ export type CsvExport = { filename: string; csv: string };
 export type SavedForm = { id: string };
 
 type Row = {
-  id: string; slug: string; name: string; intro: string; thanks: string; closed_message: string; questions: string; version: number;
+  id: string; slug: string; name: string; intro: string; thanks: string; closed_message: string; questions: string; removed_questions: string; version: number;
   open: number; one_per_email: number; opens_at: string | null; closes_at: string | null; max_responses: number | null; confirm: number;
 };
 const SLUG = /^[a-z0-9-]{1,40}$/;
@@ -84,7 +86,7 @@ export function openForm({ db }: Ctx, input: unknown): PublicForm | null {
   if (!found) return null;
   const { row, moved } = found;
   const closed = availability(row, () => countAnswers(db, row.id)).message;
-  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : (JSON.parse(row.questions) as Question[]).map(({ retired: _retired, ...q }) => q), moved };
+  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : (JSON.parse(row.questions) as Question[]).map(({ retired: _retired, ...q }) => q), version: row.version, moved };
 }
 
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
@@ -102,7 +104,15 @@ export function submitResponse({ db }: Ctx, slug: string, input: unknown): Confi
   const { row } = found;
   const closed = availability(row, () => countAnswers(db, row.id)).message;
   if (closed) throw new HttpError(closed, 410);
-  const checked = checkAnswers(JSON.parse(row.questions) as Question[], isObject(input.answers) ? input.answers : {});
+  const answers = isObject(input.answers) ? input.answers : {};
+  const asked = JSON.parse(row.questions) as Question[];
+  // She answered a question an admin has taken off since: her page draws the form again and shows her those words,
+  // rather than thank her for answers it dropped.
+  if (typeof input.version === "number" && input.version !== row.version
+    && Object.entries(answers).some(([key, a]) => (typeof a === "string" ? a.trim() : Array.isArray(a) && a.length) && !asked.some((q) => q.key === key))) {
+    throw new AccessError("This form has changed since you opened it, so your answers weren’t sent. Reload the page to see it as it is now.", 400);
+  }
+  const checked = checkAnswers(asked, answers);
   if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
   if (row.one_per_email && checked.email
     && db.prepare("select 1 from custom_form_responses where form_id = ? and email = ?").get(row.id, checked.email)) {
@@ -141,13 +151,22 @@ export function confirmationEmail({ to, name, form }: Confirmation) {
 // Per address: 10 answers to any one form, 30 across forms, so a new slug earns no more tries.
 const limit = rateLimit(30, 10 * 60 * 1000, { perResource: 10 });
 
-/** POST /api/forms/<slug> (JSON, ≤ 64 KB, the old MAX_TEXT): slug shape, size and the limit are checked before the body is read. */
+/** Room for a long form answered at full length in any script (a Chinese character is 3 bytes). */
+const MAX_ANSWERS = 512 * 1024;
+/** Answers sent again because the first answer was lost are one response. */
+const once = replays<void>();
+
+/** POST /api/forms/<slug> (JSON, ≤ 512 KB): slug shape, size and the limit are checked before the body is read. */
 export function formRequest(c: Ctx, request: Request, slug: string): Promise<Response> {
   return respond(async () => {
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
-    checkSize(request, 64 * 1024);
+    checkSize(request, MAX_ANSWERS);
     // Counted per form, not per address: an old slug that still reaches the form shares its count.
-    if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
+    const key = request.headers.get("idempotency-key");
+    const count = () => { if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429); };
+    // One already stored and sent again is answered, never counted; the same key with other answers is counted below.
+    const again = once.has(key, [slug]);
+    if (!again) count();
     let input: unknown;
     try {
       input = await request.json();
@@ -155,26 +174,28 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
       throw bad("answers");
     }
     // The answer and its confirmation are one transaction: the request answers before the mail is sent.
-    tx(c.db, () => {
+    once(key, [slug], input, () => tx(c.db, () => {
+      if (again) count();
       const confirmation = submitResponse(c, slug, input);
       if (confirmation) confirmSubmitter(c.db, { kind: "confirmation.form", ...confirmationEmail(confirmation) }, `[forms] ${slug} answer`);
-    });
+    }));
   });
 }
 
 /**
  * Stored answers as label/value rows in question order (choice values shown by their labels), then any keys from older
- * versions. `version` is the form's when it was answered: a choice since removed names only the answers given before it went.
+ * versions (`removed`: the questions since taken off, for their choices' labels). `version` is the form's when it was answered: a choice since removed names only the answers given before it went.
  */
-export function responseEntries(questions: Question[], answers: Answers, version: number): AnswerEntry[] {
+export function responseEntries(questions: Question[], answers: Answers, version: number, removed: Question[] = []): AnswerEntry[] {
   const known = new Set(questions.map((q) => q.key));
   const label = (q: Question, v: string) => [...choicesOf(q), ...(q.retired ?? []).filter((r) => r.until === undefined || version < r.until)].find((c) => c.value === v)?.label ?? v;
+  const read = (q: Question, v: string | string[]) => (Array.isArray(v) ? v.map((x) => label(q, x)) : label(q, v));
   return [
-    ...questions.filter((q) => answers[q.key] !== undefined).map((q) => {
-      const v = answers[q.key]!;
-      return { key: q.key, label: q.label, value: Array.isArray(v) ? v.map((x) => label(q, x)) : label(q, v) };
+    ...questions.filter((q) => answers[q.key] !== undefined).map((q) => ({ key: q.key, label: q.label, value: read(q, answers[q.key]!) })),
+    ...Object.entries(answers).filter(([k]) => !known.has(k)).map(([key, value]) => {
+      const was = removed.find((q) => q.key === key);
+      return { key, label: key, value: was ? read(was, value) : value };
     }),
-    ...Object.entries(answers).filter(([k]) => !known.has(k)).map(([key, value]) => ({ key, label: key, value })),
   ];
 }
 
@@ -192,15 +213,16 @@ const ANSWER_CUT = 300;
 export function adminFormAnswers({ db, actor }: Ctx, input: unknown): FormAnswers {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
-  const form = db.prepare("select questions from custom_forms where id = ?").get(str(input.id, "form", 8)) as { questions: string } | undefined;
+  const form = db.prepare("select questions, removed_questions from custom_forms where id = ?").get(str(input.id, "form", 8)) as Pick<Row, "questions" | "removed_questions"> | undefined;
   if (!form) throw new AccessError("That form wasn’t found.", 404);
   const questions = JSON.parse(form.questions) as Question[];
+  const gone = JSON.parse(form.removed_questions) as Question[];
   const terms = input.query === undefined || input.query === null ? [] : str(input.query, "query", 120).toLowerCase().split(/\s+/).filter(Boolean);
   const offset = Number.isInteger(input.offset) ? Math.max(input.offset as number, 0) : 0;
   const limit = Number.isInteger(input.limit) ? Math.min(Math.max(input.limit as number, 1), 50) : 25;
   const all = (db.prepare("select id, form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc")
     .all(input.id as string) as { id: string; form_version: number; answers: string; created_at: string }[])
-    .map((r): AdminFormResponse => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version) }));
+    .map((r): AdminFormResponse => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version, gone) }));
   const found = terms.length === 0 ? all : all.filter((r) => {
     const said = r.entries.flatMap((e) => e.value).join("\n").toLowerCase();
     return terms.every((t) => said.includes(t));
@@ -223,18 +245,20 @@ const SHOWN = 100;
 /** Every form with its definition, answer count, newest date and newest answers, by name (CRM-094, CRM-099, CRM-135). */
 export function adminFormResponses({ db, actor }: Ctx): AdminForm[] {
   requireAdmin(db, actor);
-  const forms = db.prepare(`select f.id, f.name, f.slug, f.open, f.closed_message, f.intro, f.thanks, f.one_per_email, f.version, f.questions,
+  const forms = db.prepare(`select f.id, f.name, f.slug, f.open, f.closed_message, f.intro, f.thanks, f.one_per_email, f.version, f.questions, f.removed_questions,
       f.opens_at, f.closes_at, f.max_responses, f.confirm,
       (select count(*) from custom_form_responses r where r.form_id = f.id) as total,
       (select max(r.created_at) from custom_form_responses r where r.form_id = f.id) as newest_at
     from custom_forms f order by f.name collate nocase`).all() as (Row & { total: number; newest_at: string | null })[];
+  const old = db.prepare("select form_id, slug from custom_form_old_slugs order by slug").all() as { form_id: string; slug: string }[];
   const recent = db.prepare(`select id, form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc limit ${SHOWN}`);
   return forms.map((f) => {
     const questions = JSON.parse(f.questions) as Question[];
+    const gone = JSON.parse(f.removed_questions) as Question[];
     const responses = (recent.all(f.id) as { id: string; form_version: number; answers: string; created_at: string }[])
-      .map((r) => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version) }));
+      .map((r) => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version, gone) }));
     return {
-      id: f.id, name: f.name, slug: f.slug, open: f.open === 1, closed_message: f.closed_message,
+      id: f.id, name: f.name, slug: f.slug, old_slugs: old.filter((o) => o.form_id === f.id).map((o) => o.slug), open: f.open === 1, closed_message: f.closed_message,
       state: availability(f, () => Number(f.total)).state,
       opens_at: f.opens_at, closes_at: f.closes_at, max_responses: f.max_responses, confirm: f.confirm === 1,
       intro: f.intro, thanks: f.thanks, one_per_email: f.one_per_email === 1, version: f.version, questions,
@@ -291,11 +315,6 @@ const NEW_FORM = { intro: "", thanks: "", closed_message: "", open: 1, one_per_e
  * a slug change keeps the previous name as an old slug (301).
  * No drafts or restore — publish is this write. Hold/delete-for-good stay out (no columns).
  */
-/** The names a form can't take, as the table's own CHECK lists them (0005). */
-const RESERVED_SLUGS = new Set(["about", "admin", "api", "apply", "assets", "contact", "crm", "directory", "editing", "events", "fellowship", "forms", "f",
-  "index", "join", "login", "members", "message-sent", "new", "partnerships", "partnership", "privacy", "review", "robots", "sitemap",
-  "subscribed", "terms", "thanks", "thank-you", "newsletter", "spotlight", "membership", "internal", "static", "404", "media", "beacon", "places"]);
-
 export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
@@ -306,7 +325,7 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   // One transaction: the version that is compared is the version that is replaced.
   return tx(db, () => {
     const stored = existingId ? db.prepare("select * from custom_forms where id = ?").get(existingId) as Row | undefined : undefined;
-    if (existingId && !stored) throw bad("form");
+    if (existingId && !stored) throw goneForm();
     if (stored) {
       if (!Number.isInteger(input.expected_version)) throw new AccessError(VERSION_NEEDED, 400);
       if (input.expected_version !== stored.version) throw new AccessError(FORM_CHANGED, 409);
@@ -366,6 +385,9 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   });
 }
 
+/** Deleted since the page was read: by another admin, or in another tab. */
+const goneForm = () => new AccessError("We couldn’t find that form. It may have been removed; reload the page.", 404);
+
 /**
  * Open or close a custom form (CRM-100). Closing keeps /f/<slug> reachable with closed_message (openForm).
  * Opening with no message keeps the last closed_message; a provided message (≤ 1,000 chars) is stored either way.
@@ -381,7 +403,7 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
   const wordsOnly = input.open === undefined && input.message !== undefined;
   if (!wordsOnly && input.open !== true && input.open !== false) throw bad("open");
   const row = db.prepare("select name, open, closed_message from custom_forms where id = ?").get(id) as { name: string; open: number; closed_message: string } | undefined;
-  if (!row) throw bad("form");
+  if (!row) throw goneForm();
   const open = wordsOnly ? row.open === 1 : input.open === true;
   let message = row.closed_message;
   if (input.message !== undefined) {
@@ -409,7 +431,7 @@ export function deleteAdminForm({ db, actor }: Ctx, input: unknown): void {
   tx(db, () => {
     const answers = Number(db.prepare("delete from custom_form_responses where form_id = ?").run(id).changes);
     const gone = db.prepare("delete from custom_forms where id = ? returning name").get(id) as { name: string } | undefined;
-    if (!gone) throw bad("form");
+    if (!gone) throw goneForm();
     logAudit(db, { actor: me.id, kind: "form.deleted", subject: { type: "form", id }, detail: { name: gone.name, answers } });
   });
 }
@@ -427,9 +449,10 @@ export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport 
   if (!isObject(input)) throw bad("form");
   const id = str(input.id, "form", 8);
   if (id.length !== 8) throw bad("form");
-  const form = db.prepare("select slug, questions from custom_forms where id = ?").get(id) as { slug: string; questions: string } | undefined;
-  if (!form) throw bad("form");
+  const form = db.prepare("select slug, questions, removed_questions from custom_forms where id = ?").get(id) as Pick<Row, "slug" | "questions" | "removed_questions"> | undefined;
+  if (!form) throw goneForm();
   const questions = JSON.parse(form.questions) as Question[];
+  const gone = JSON.parse(form.removed_questions) as Question[];
   const seen = new Map<string, number>();
   for (const q of questions) seen.set(q.label, (seen.get(q.label) ?? 0) + 1);
   const used = new Map<string, number>();
@@ -452,7 +475,7 @@ export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport 
         // Choice values → labels (same as the card), so the sheet matches what an admin sees.
         const entries = responseEntries([q], { [q.key]: v }, version);
         return csvCell(entries[0]!.value);
-      }), ...removed.map((key) => csvCell(answers[key] ?? ""))];
+      }), ...removed.map((key) => (answers[key] === undefined ? "" : csvCell(responseEntries([], { [key]: answers[key] }, version, gone)[0]!.value)))];
     });
   const day = new Date().toISOString().slice(0, 10);
   return { filename: `${form.slug}-responses-${day}.csv`, csv: toCsv(headers, rows) };

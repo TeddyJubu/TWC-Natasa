@@ -15,7 +15,7 @@ export function IntroductionsSection({ userId, neighborhood: n, onOpen }: {
   return (
     <Section id="introductions" look="card" icon="users" eyebrow={n ? `${n} first` : "Across the constellation"} title="Introductions"
       subtitle={n ? `Neighbors from ${n} first, then across the constellation.` : "Neighbors from across the constellation."}>
-      {introsState.isError && <LoadError message="We couldn’t load your introductions." onRetry={() => introsState.refetch()} />}
+      {introsState.isError && <LoadError message="We couldn’t load your introductions." error={introsState.error} onRetry={() => introsState.refetch()} />}
       {introsState.isSuccess && intros.length === 0 ? (
         <p className="me-end">No introductions yet. As more neighbors join the directory, they’ll appear here.</p>
       ) : intros.length > 0 && (

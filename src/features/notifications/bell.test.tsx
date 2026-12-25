@@ -60,6 +60,36 @@ describe("the bell", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" }));
   });
 
+  it("says so when Mark all read fails, and lets her try again", async () => {
+    fake.results.push(bell());
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fake.results.push(new Error("no"));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark all read" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("We couldn’t mark them read. Please try again.");
+    fake.results.push(bell({ unread: 0, items: bell().items.map((i) => ({ ...i, read: true })) }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    await screen.findByRole("button", { name: "Notifications" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes back to the section when its link is already the address", async () => {
+    window.history.replaceState(null, "", "/account#events");
+    const section = Object.assign(document.createElement("section"), { id: "events", scrollIntoView: vi.fn() });
+    document.body.append(section);
+    fake.results.push(bell());
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByRole("link", { name: /has new details/ }));
+    expect(section.scrollIntoView).toHaveBeenCalledTimes(1);
+    // Another section's link is the router's to follow.
+    fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByRole("link", { name: /new message through your profile/ }));
+    expect(section.scrollIntoView).toHaveBeenCalledTimes(1);
+    section.remove();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("keeps a link's search, such as an event's calendar", async () => {
     fake.results.push(bell({ items: [{ id: 3, group: "events", label: "Events", text: "An event you said you’d come to was cancelled.", link: "/events/e%201?business=studio", at, read: false }] }));
     renderWithQueries(<NotificationBell />);

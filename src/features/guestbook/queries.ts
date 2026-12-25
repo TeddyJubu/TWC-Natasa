@@ -29,12 +29,14 @@ export function useWriteGuestbookNote(slug: string) {
   return useMutation({
     mutationFn: (body: string): Promise<GuestbookView> => writeGuestbookNoteFn({ data: { slug, body } }),
     onSuccess: (view) => { qc.setQueryData(guestbookQuery(slug).queryKey, view); return stale(qc); },
+    // Its answer may have been lost with the note already there: read again, and it shows as hers.
+    onError: () => stale(qc),
   });
 }
 
 export function useDeleteOwnGuestbookNote() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: number) => deleteOwnGuestbookNoteFn({ data: { id } }), onSuccess: () => stale(qc) });
+  return useMutation({ mutationFn: (id: number) => deleteOwnGuestbookNoteFn({ data: { id } }), onSettled: () => stale(qc) });
 }
 
 export function useDecideGuestbookNote(userId: string) {
@@ -55,8 +57,8 @@ export function useSetGuestbookVisibility(userId: string) {
   });
 }
 
-/** Admins: removes any note. */
+/** Admins: removes any note. Settled, not only done: a refused one may be gone already, and then it leaves the page. */
 export function useAdminRemoveGuestbookNote() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: number) => adminRemoveGuestbookNoteFn({ data: { id } }), onSuccess: () => stale(qc) });
+  return useMutation({ mutationFn: (id: number) => adminRemoveGuestbookNoteFn({ data: { id } }), onSettled: () => stale(qc) });
 }

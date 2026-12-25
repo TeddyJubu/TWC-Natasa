@@ -146,7 +146,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "membership_form.opened": return `opened ${row.subject_id === "review" ? "the member review" : "the application (/join)"}`;
     case "membership_form.closed": return `closed ${row.subject_id === "review" ? "the member review" : "the application (/join)"}`;
     case "automation.created": return `created ${automationName(d.name)}, a draft`;
-    case "automation.saved": return `saved ${automationName(d.name)} (version ${num(d.version)}${num(d.problems) ? `, ${plural(num(d.problems), "step")} to fix` : ""})`;
+    case "automation.saved": return `saved ${automationName(d.name)} (version ${num(d.version)}${num(d.problems) ? `, ${plural(num(d.problems), "thing")} left to do` : ""})`;
     case "automation.switched_on": return `switched ${automationName(d.name)} on`;
     case "automation.switched_off": return `switched ${automationName(d.name)} off`;
     case "automation.duplicated": return `made ${automationName(d.name)} as a copy, a draft`;
@@ -185,7 +185,7 @@ function auditSentence(row: AuditRow, names: Names): string {
       return `${ended}; ${d.back === "payment" ? "her tier follows her payment again" : `she is back to ${tier(d.back)}`}`;
     }
     case "billing.disputed": return `told the admins a payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} was disputed (${String(d.reason).replace(/_/g, " ")})`;
-    case "billing.refund_failed_later": return `told the admins a refund${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} failed after Stripe had reported it done`;
+    case "billing.refund_failed_later": return `told the admins a refund${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} didn’t go through at Stripe after all`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "billing.event_lost": return `couldn’t read again a Stripe event held while payments were off (${String(d.type)}, ${String(d.code)}); check it in Stripe’s dashboard`;
     case "billing.plan_chosen": return `chose the ${tier(d.plan)} plan`;
@@ -216,11 +216,13 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "headshot.unmatched": return `saw a paid headshot Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
     case "headshot.refund_asked": return `refunded ${whose(subject)} ${money(num(d.cents))} headshot session and declined her request`;
     case "headshot.refund_queued": return `saw a ${money(num(d.cents))} headshot session refunded in Stripe, and is checking the refund went through`;
+    case "headshot.partly_refunded": return `saw ${money(num(d.refunded))} of a ${money(num(d.cents))} headshot session refunded in Stripe; her request stands`;
     case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
     case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
     case "donation.received": return `saw ${whose(subject)} ${money(num(d.cents))} donation paid at Stripe, and thanked her`;
     case "donation.unmatched": return `saw a paid donation Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
     case "donation.refund_queued": return `saw a ${money(num(d.cents))} donation refunded in Stripe, and is checking the refund went through`;
+    case "donation.partly_refunded": return `saw ${money(num(d.refunded))} of a ${money(num(d.cents))} donation refunded in Stripe`;
     case "donation.refunded": return `recorded a ${money(num(d.cents))} donation as refunded in Stripe`;
     case "donation.refund_failed": return `couldn’t refund a ${money(num(d.cents))} donation (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;

@@ -22,7 +22,7 @@ export const saidOf = (name: string, decision: Decision | undefined, error: unkn
 export const applicationFacts = (app: AdminApplication): string[] => [
   applicationOrigin(app.answers),
   planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given",
-  app.user_id ? "Linked to an account" : "No account yet",
+  app.user_id ? "Linked to an account" : app.has_account ? "Has an account, not linked yet" : "No account yet",
   ...(app.card ? [app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"] : []),
 ];
 
@@ -39,9 +39,11 @@ export const inboxAbout = (m: InboxMessage): string | null => m.kind === "contac
 const PAYMENT_WORDS: Record<string, string> = {
   seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
 };
-/** "$75 · Paid"; null for a request with no payment. */
+/** What was already given back in part in Stripe's dashboard, 0 once it is all refunded. */
+export const partRefunded = (b: AdminBooking) => (b.payment_status !== "refunded" && b.payment_refunded_cents ? b.payment_refunded_cents : 0);
+/** "$75 · Paid", "$75 · Paid, $5 refunded already"; null for a request with no payment. */
 export const paymentText = (b: AdminBooking): string | null =>
-  b.payment_status && b.payment_cents !== null ? `${formatCents(b.payment_cents)} · ${PAYMENT_WORDS[b.payment_status] ?? b.payment_status}` : null;
+  b.payment_status && b.payment_cents !== null ? `${formatCents(b.payment_cents)} · ${PAYMENT_WORDS[b.payment_status] ?? b.payment_status}${partRefunded(b) ? `, ${formatCents(partRefunded(b))} refunded already` : ""}` : null;
 
 export const meta = "text-[13px]/[1.5] text-app-muted";
 export const pad = "px-5 sm:px-7";
@@ -140,3 +142,9 @@ export const formPath = (slug: string) => `/f/${slug}`;
 
 /** A card that lifts under the pointer (a hard ink shadow) and rings when its link has the keyboard. */
 export const liftCard = "group relative transition-shadow duration-(--ui-dur-fast) hover:shadow-[6px_6px_0_var(--color-ink)] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-app-accent motion-reduce:transition-none";
+
+/**
+ * Where focus lands once a row that removed itself has gone: the panel that stays holds the landing (`useFocusLanding`)
+ * and says where; the row's own button calls it when the answer is in, after which the row is no longer drawn.
+ */
+export const RowGone = React.createContext<(id: string) => void>(() => {});

@@ -5,12 +5,13 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Field, FormAlert, Input, LoadError, Loading, TextLink } from "@/ui";
 import { Card, Chip, MailTo } from "@/app/layout/app-ui";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { useKept } from "@/features/admin/kit-shared";
 import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
-import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, ZOOM_TIER, type AdminZoomHost } from "./zoom";
+import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, zoomToday, ZOOM_TIER, type AdminZoomHost } from "./zoom";
 
 /** Her request's state on its chip, worded as every other admin chip is (Pending, Approved). */
 const STATUS_LABEL = { requested: "Requested", confirmed: "Confirmed", declined: "Declined" } as const;
@@ -21,7 +22,23 @@ export function ZoomHostsPanel() {
   const query = useQuery(adminZoomHostsQuery);
   const list = query.data;
   // Here and not in the row: a refusal often means another admin has answered, and the row it belongs to then moves or goes.
-  const decide = useDecideZoomHost();
+  const decided = useDecideZoomHost();
+  // An answer moves the request to another list and its buttons go: focus follows it, to its name (MEM-1).
+  const land = useFocusLanding();
+  const decide = {
+    ...decided,
+    mutate: ((answer, options) => decided.mutate(answer, {
+      ...options,
+      onSettled: (...args) => {
+        options?.onSettled?.(...args);
+        // Drawn where it was until the list comes back with the answer: only the name in its new place keeps the focus.
+        land(() => {
+          const name = document.getElementById(`zoom-${answer.id}`);
+          return name ? (args[1] || name.dataset.status === answer.status ? name : null) : document.getElementById("main");
+        });
+      },
+    })) as typeof decided.mutate,
+  };
   const refused = decide.isError ? { id: decide.variables.id, message: errorMessage(decide.error) } : null;
   const groups: [string, AdminZoomHost[]][] = list ? [
     ["Waiting on you", list.filter((z) => z.status === "requested")],
@@ -30,7 +47,7 @@ export function ZoomHostsPanel() {
   ] : [];
   return (
     <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <TextLink to="/admin/events/new">Add the event in Events</TextLink> when you’re ready.</>}>
-      {query.isError && <LoadError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => query.refetch()} />}
+      {query.isError && <LoadError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} error={query.error} onRetry={() => query.refetch()} />}
       {refused && !list?.some((z) => z.id === refused.id) && <FormAlert className="mt-4">{refused.message}</FormAlert>}
       {!list ? (query.isError ? null : <Loading className="py-4">Loading Zoom requests…</Loading>)
         : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <TextLink to="/zoom">the Zoom calendar</TextLink>.</p>
@@ -44,17 +61,18 @@ export function ZoomHostsPanel() {
   );
 }
 
+type Decide = Pick<ReturnType<typeof useDecideZoomHost>, "isPending" | "variables" | "mutate">;
+
 /** One request: who and what, the day she'd like, and the answer. `rivals`: others standing for the same month. */
-function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: number; decide: ReturnType<typeof useDecideZoomHost>; refused: string | null }) {
-  const id = React.useId();
+function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: number; decide: Decide; refused: string | null }) {
   const confirmed = z.status === "confirmed";
   const month = monthName(z.month);
   return (
-    <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
+    <article aria-labelledby={`zoom-${z.id}`} className="flex flex-col gap-3.5 py-5">
       {/* On phones the chip is always under the words, as on Headshot bookings, never beside only the short ones. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col max-sm:justify-start">
         <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
-          <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
+          <h4 id={`zoom-${z.id}`} data-status={z.status} tabIndex={-1} className="outline-none text-base font-medium text-ink">{z.name}, {month}</h4>
           <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
           <p className={meta}><MailTo email={z.email} />{z.tier && ` · ${ZOOM_TIER[z.tier] ?? z.tier}`}</p>
           <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wishOf(z)}</p>
@@ -70,11 +88,14 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
 }
 
 /** The day and time a confirm needs, then Confirm and Decline (or Save the day and Take back): its request's, and Home's. */
-export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Pick<ReturnType<typeof useDecideZoomHost>, "isPending" | "variables" | "mutate"> }) {
+export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Decide }) {
   const id = React.useId();
   const [day, setDay] = useKept<{ date: string; time: string } | null>(`zoom-day-${z.id}`, null); // on Home, while she looks at another line
   const confirmed = z.status === "confirmed";
-  const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
+  const today = zoomToday();
+  const span = monthSpan(z.month);
+  // A day she asked for that has gone by since is never filled in: the server refuses it.
+  const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : (z.preferredDate ?? "") < today ? { date: "", time: "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
   const { date, time } = day ?? held;
   const moved = date !== held.date || time !== held.time;
   const month = monthName(z.month);
@@ -94,7 +115,7 @@ export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Pick<Retur
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
           <Field id={`${id}-date`} label="Day (optional)" className="max-sm:flex-1">
-            <Input type="date" value={date} {...monthSpan(z.month)} {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
+            <Input type="date" value={date} {...span} min={today > span.min ? today : span.min} {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
           </Field>
           <Field id={`${id}-time`} label="New York time (optional)" className="max-sm:flex-1">
             <Input type="time" value={time} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />

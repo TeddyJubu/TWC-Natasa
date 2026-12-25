@@ -38,7 +38,7 @@ describe("TicketReturn", () => {
   it("says a ticket was refunded in full, in a danger notice, after asking the server", async () => {
     answer({ status: "refunded" });
     renderWithQueries(<TicketReturn ticket="t-0000000000000009" />);
-    const notice = await screen.findByText("We couldn’t save your seat, so your ticket was refunded in full. Our email says why.");
+    const notice = await screen.findByText("Your ticket was refunded in full, so you don’t have a seat. Our email says why.");
     expect(notice.closest("[role=status]")!.className).toMatch(/twc-notice--danger/);
     expect(asked).toEqual(["/api/tickets/t-0000000000000009"]);
   });
@@ -119,6 +119,21 @@ describe("TicketsCard refund flow", () => {
     expect(button.disabled).toBe(false);
   });
 
+  it("offers a refund where one made in Stripe's dashboard failed, and none where ours did", () => {
+    renderCard([ticket("t5", "Eve Sample", "refund_failed", { refundReason: "dashboard" }), ticket("t6", "Fay Sample", "refund_failed", { refundReason: "admin" })]);
+    expect(within(row("Eve Sample")).getByRole("button", { name: /^Refund ticket/ })).toBeTruthy();
+    expect(within(row("Fay Sample")).queryByRole("button")).toBeNull();
+  });
+
+  it("promises no RSVP change or email for a ticket whose account is gone", async () => {
+    ask.confirm.mockReturnValueOnce(false);
+    renderCard([{ ...list[0]!, name: null, email: null }]);
+    chooseValue(screen.getByRole("combobox"), "host");
+    fireEvent.click(screen.getByRole("button", { name: /^Refund ticket/ }));
+    await waitFor(() => expect(ask.confirm).toHaveBeenCalledTimes(1));
+    expect(ask.confirm.mock.calls[0]![0]).toMatch(/nobody is emailed: her account and address are gone/);
+  });
+
   it("asks before refunding, sends nothing when she backs out, and sends the reason once she confirms", async () => {
     ask.confirm.mockReturnValueOnce(false);
     renderCard();
@@ -138,6 +153,8 @@ describe("TicketsCard refund flow", () => {
     await waitFor(() => expect(fake.calls).toContainEqual(["adminRefundTicketFn", { ticket: "t1", why: "host" }]));
     expect(await within(rosa()).findByText("Refunding")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // The button went with the refund: focus is on her row, never the page's body (MEM-1).
+    await waitFor(() => expect(document.activeElement).toBe(within(rosa()).getByText("Rosa Diaz")));
   });
 
   it("names what was refunded already and asks for only what is left", async () => {
@@ -150,15 +167,16 @@ describe("TicketsCard refund flow", () => {
       "Refund Rosa Diaz’s $45 ticket? $10 was refunded already, so Stripe refunds the $35 left, her RSVP turns to Can’t go and she is emailed."));
   });
 
-  it("shows the server's sentence when the refund is refused and keeps the row", async () => {
+  it("shows the server's sentence when the refund is refused, and how the ticket stands now", async () => {
     const sentence = "That ticket can’t be refunded now.";
-    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NOT_REFUNDABLE" })];
+    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NOT_REFUNDABLE" }), [ticket("t1", "Rosa Diaz", "refunding"), ...list.slice(1)]];
     renderCard();
     const rosa = () => row("Rosa Diaz");
     chooseValue(within(rosa()).getByRole("combobox", { name: "Why refund Rosa Diaz’s ticket" }), "cant_come");
     fireEvent.click(within(rosa()).getByRole("button", { name: /^Refund ticket\s*: Rosa Diaz$/ }));
     expect((await within(rosa()).findByRole("alert")).textContent).toBe(sentence);
-    expect(fake.calls).toEqual([["adminRefundTicketFn", { ticket: "t1", why: "cant_come" }]]);
-    expect(within(rosa()).getByText("Paid, seating")).toBeTruthy();
+    expect(fake.calls[0]).toEqual(["adminRefundTicketFn", { ticket: "t1", why: "cant_come" }]);
+    expect(await within(rosa()).findByText("Refunding")).toBeTruthy();
+    expect(within(rosa()).queryByRole("button")).toBeNull();
   });
 });

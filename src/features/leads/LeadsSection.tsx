@@ -31,7 +31,7 @@ export function LeadsSection({ userId, approved }: { userId: string; approved: b
                     {l.from.slug ? <TextLink to="/members/$slug" params={{ slug: l.from.slug }}>{l.from.name}</TextLink> : l.from.name}
                     {" · "}{when(l.at)}
                   </p>
-                  <p className="whitespace-pre-line">{l.message}</p>
+                  <p className="whitespace-pre-line wrap-anywhere">{l.message}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="compact" busy={mark.isPending && mark.variables?.id === l.id} disabled={mark.isPending}
                       aria-label={`${l.read ? "Mark unread" : "Mark read"}: the message from ${l.from.name}`} onClick={() => mark.mutate({ id: l.id, read: !l.read })}>

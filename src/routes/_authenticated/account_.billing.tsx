@@ -28,7 +28,7 @@ function standing(b: BillingView): string {
   switch (b.status) {
     case "trialing": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}.` : `Your membership is active. Your first payment is on ${day(b.nextChargeAt!)}.`;
     case "active": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}.` : "Your membership is active.";
-    case "past_due": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}. Your last payment didn’t go through and is still due; Stripe will try it again.`
+    case "past_due": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}. Your last payment didn’t go through and is still due; Stripe will try it again. If it never goes through, your membership ends sooner.`
       : "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.";
     case "incomplete": return "Your first payment isn’t finished. Use the link we emailed you, or update your card below.";
     case "starting": return "Your membership payment is being set up.";
@@ -38,7 +38,7 @@ function standing(b: BillingView): string {
       if (b.why === "setup") return "Your membership payment is being set up.";
       if (b.why === "failed") return "We couldn’t start your membership payment. Save your card again, or write to us at info@thewomenscollective.club.";
       if (b.why === "ended") return "Your membership payments have ended.";
-      return b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
+      return b.cardSaved && b.freeUntil ? `Your card is saved. Your membership starts when you’re approved, and your first payment is on ${day(b.freeUntil)}.` : b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
       : b.payLink ? "Your plan is waiting on your payment details." : b.choices.length ? "Choose a plan to start your membership." : "You have no membership payment.";
   }
 }
@@ -64,8 +64,8 @@ function BillingPage() {
   const cancel = async () => {
     if (!b?.cancelFrom) return;
     const charges = b.chargesUntilEnd ? "Your plan has a minimum term, so your monthly payments continue until then; nothing is charged after."
-      : overdue ? "Your last payment is still due, and Stripe will try it again; nothing is charged after that." : "Nothing more is charged.";
-    if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? You keep everything until then. ${charges}`, "End membership", true, "Keep it"))) return;
+      : overdue ? "Your last payment is still due, and Stripe will try it again: if it never goes through, your membership ends sooner. Nothing else is charged." : "Nothing more is charged.";
+    if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? ${overdue ? "" : "You keep everything until then. "}${charges}`, "End membership", true, "Keep it"))) return;
     landing();
     act.cancel.mutate();
   };
@@ -117,7 +117,7 @@ function BillingPage() {
                       {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => { landing(); act.keep.mutate(); }}>Keep my membership</Button>}
                       {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
                     </div>
-                    {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : overdue ? ", the end of this billing period; your last payment is still due" : ", the end of what you’ve paid for"}.</p>}
+                    {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : overdue ? ", the end of this billing period; your last payment is still due, and if it never goes through your membership ends sooner" : ", the end of what you’ve paid for"}.</p>}
                   </>
                 )}
               </QueryGate>

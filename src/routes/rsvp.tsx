@@ -7,10 +7,10 @@ import { previewOn } from "@/app/site-preview";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
 import { calendarEntry } from "@/features/cal/event-state";
-import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
-import type { GuestRsvpView, RsvpStatus } from "@/features/cal/types";
+import { OutsideRsvpPanel, RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
+import { MAX_PLUS_ONES, ticketsSoon, type GuestRsvpView, type RsvpStatus } from "@/features/cal/types";
 import { AddToCalendar } from "@/features/cal/ui";
-import { Button, Loading, Notice, TextLink } from "@/ui";
+import { Button, Field, Input, Loading, Notice, TextLink } from "@/ui";
 
 // A guest's own link to her RSVP (task E-15b; owner's answer to question 10), emailed with each answer she gives, its
 // token in the fragment so it reaches no log. It shows her answer and, while she is coming, how to join; a change uses
@@ -28,14 +28,18 @@ export const Route = createFileRoute("/rsvp")({
 });
 
 const ANSWER: Record<RsvpStatus, string> = { GOING: "You’re going.", MAYBE: "You’re down as a maybe.", NOT_GOING: "You can’t go." };
+const guestsOf = (n: number) => `${n} ${n === 1 ? "guest" : "guests"}`;
+/** Her answer in words, with who she brings. */
+const answered = (status: RsvpStatus, plusOnes: number) => (status === "GOING" && plusOnes ? `You’re going, with ${guestsOf(plusOnes)}.` : ANSWER[status]);
 type State =
   | { at: "checking" } | { at: "gone"; message: string } | { at: "open"; view: GuestRsvpView }
-  | { at: "changed"; view: GuestRsvpView; status: RsvpStatus; emailed: boolean };
+  | { at: "changed"; view: GuestRsvpView; status: RsvpStatus; plusOnes: number; emailed: boolean };
 
 function GuestRsvpPage() {
   const [token, setToken] = React.useState("");
   const [state, setState] = React.useState<State>({ at: "checking" });
   const [status, setStatus] = React.useState<RsvpStatus>("GOING");
+  const [guests, setGuests] = React.useState("0");
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
 
@@ -54,7 +58,10 @@ function GuestRsvpPage() {
         const view = await readGuestRsvp(found);
         if (asked !== current) return;
         setState({ at: "open", view });
+        // The host may have given her a seat since: this device stops saying she waits.
+        if (view.rsvp) keepChangedRsvp(view.event.uid, view.rsvp.email, view.rsvp.status, view.rsvp.plusOnes);
         if (view.rsvp) setStatus(view.rsvp.status);
+        setGuests(String(view.rsvp?.plusOnes ?? 0));
       } catch (error) {
         if (asked !== current) return;
         setState({ at: "gone", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again." });
@@ -72,13 +79,18 @@ function GuestRsvpPage() {
   async function change(e: React.FormEvent) {
     e.preventDefault();
     if (busy || state.at !== "open") return;
+    const bringing = status === "GOING" && !ticketsSoon(state.view.event.access) ? Number(guests) : undefined;
+    if (bringing !== undefined && !(guests.trim() && Number.isInteger(bringing) && bringing >= 0 && bringing <= MAX_PLUS_ONES)) return setProblem(`Bring between 0 and ${MAX_PLUS_ONES} guests.`);
     setBusy(true);
     setProblem(null);
     try {
-      const saved = await changeGuestRsvp(token, status);
-      if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status);
-      setState({ at: "changed", view: { ...state.view, joinDetails: saved.joinDetails ?? null }, status: saved.status, emailed: !!saved.emailed });
+      const saved = await changeGuestRsvp(token, status, bringing);
+      const plusOnes = saved.plusOnes ?? 0;
+      if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status, plusOnes);
+      setState({ at: "changed", view: { ...state.view, joinDetails: saved.joinDetails ?? null }, status: saved.status, plusOnes, emailed: !!saved.emailed });
     } catch (error) {
+      // The link no longer opens anything (an earlier try used it, say): the answer drawn above may not be hers any more.
+      if (error instanceof Refusal && error.status === 404) return setState({ at: "gone", message: error.message });
       setProblem(error instanceof Refusal ? error.message : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);
@@ -91,6 +103,9 @@ function GuestRsvpPage() {
 
   const view = state.at === "open" || state.at === "changed" ? state.view : null;
   const now = state.at === "changed" ? state.status : view?.rsvp?.status;
+  const had = view?.rsvp?.plusOnes ?? 0;
+  // Seats are sold here now: a link keeps the guests she has and adds none.
+  const counted = !ticketsSoon(view?.event.access);
   const coming = (now === "GOING" || now === "MAYBE") && view?.event.status !== "CANCELLED";
   return (
     <AppPage trail={false}>
@@ -104,14 +119,22 @@ function GuestRsvpPage() {
         {state.at === "open" && (
           <>
             <p className="font-display text-[28px] font-extrabold leading-none [font-stretch:75%]">
-              {state.view.rsvp ? ANSWER[state.view.rsvp.status] : "We don’t have an answer from you for this event."}
+              {state.view.rsvp ? answered(state.view.rsvp.status, had) : "We don’t have an answer from you for this event."}
             </p>
             {state.view.joinDetails && <WhereToJoin link={state.view.joinDetails} />}
-            {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : (
+            {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : state.view.event.rsvp ? (
+              <OutsideRsvpPanel title={state.view.event.title} rsvp={state.view.event.rsvp} />
+            ) : (
               <form method="post" noValidate className="flex flex-col gap-4" aria-label="Change your RSVP" onSubmit={(e) => void change(e)}>
                 <RsvpStatusSelector value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} />
+                {status === "GOING" && counted && (
+                  <Field label="Guests you’re bringing">
+                    <Input type="number" inputMode="numeric" min={0} max={MAX_PLUS_ONES} value={guests} onChange={(e) => { setGuests(e.target.value); setProblem(null); }} />
+                  </Field>
+                )}
+                {status !== "GOING" && had > 0 && <p className="text-sm">The {had === 1 ? "place" : "places"} for your {guestsOf(had)} {had === 1 ? "goes" : "go"} with this change.</p>}
                 {problem && <Notice tone="danger">{problem}</Notice>}
-                <Button type="submit" className="w-fit" busy={busy} busyLabel="Sending…" disabled={!busy && status === state.view.rsvp?.status}>Change my RSVP</Button>
+                <Button type="submit" className="w-fit" busy={busy} busyLabel="Sending…" disabled={!busy && status === state.view.rsvp?.status && !(status === "GOING" && counted && Number(guests) !== had)}>Change my RSVP</Button>
                 <p className="text-sm">This link changes your answer once; we’ll email you a new one with the change.</p>
               </form>
             )}
@@ -119,7 +142,7 @@ function GuestRsvpPage() {
         )}
         {state.at === "changed" && (
           <div role="status" className="flex flex-col gap-3">
-            <p ref={answer} tabIndex={-1} className="font-display text-[28px] font-extrabold leading-none outline-none [font-stretch:75%]">{ANSWER[state.status]}</p>
+            <p ref={answer} tabIndex={-1} className="font-display text-[28px] font-extrabold leading-none outline-none [font-stretch:75%]">{answered(state.status, state.plusOnes)}</p>
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}

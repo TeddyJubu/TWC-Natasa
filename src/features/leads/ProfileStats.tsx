@@ -11,7 +11,7 @@ const week = (monday: string) => new Date(`${monday}T12:00:00Z`).toLocaleDateStr
 export function ProfileStats({ userId }: { userId: string }) {
   const state = useQuery(profileStatsQuery(userId));
   if (state.isPending) return <Loading>Loading your profile stats…</Loading>;
-  if (state.isError) return <InlineError message="We couldn’t load your profile stats." onRetry={() => state.refetch()} />;
+  if (state.isError) return <InlineError message="We couldn’t load your profile stats." error={state.error} onRetry={() => state.refetch()} />;
   const stats = state.data;
   if (!stats.open) return null;
   const total = stats.weeks.reduce((n, w) => ({ views: n.views + w.views, leads: n.leads + w.leads }), { views: 0, leads: 0 });

@@ -67,6 +67,21 @@ describe("CoverImage", () => {
 });
 
 describe("the event editor", () => {
+  it("waits for a cover still uploading, so an event is never saved without the one she picked", async () => {
+    let done!: (answer: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { done = resolve; })));
+    const { container } = renderWithQueries(<EventEditorForm event={event} />);
+    const button = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(["x"], "supper.png", { type: "image/png" })] } });
+    await waitFor(() => expect(button().disabled).toBe(true));
+    await waitFor(() => expect(done).toBeTypeOf("function"));
+    done(Response.json({ url: "/media/event-covers/new.png" }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect((screen.getByLabelText(/Cover image address/) as HTMLInputElement).value).toBe("/media/event-covers/new.png");
+    vi.unstubAllGlobals();
+  });
+
   it("saves the real cover address back, not the same-origin copy", async () => {
     save.mockResolvedValue(event);
     renderWithQueries(<EventEditorForm event={event} />);

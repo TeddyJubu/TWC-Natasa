@@ -4,7 +4,7 @@ import { AREAS } from "@/features/applications/schema";
 import { adminFormCopy } from "@/features/form-copy/copy.server";
 import { BUILT_IN_INFO, COPY_FORMS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
-import { copyName, copyOf, slugFrom, type FormSource } from "@/features/forms/form-draft";
+import { copyName, copyOf, freeSlug, slugFrom, type FormSource } from "@/features/forms/form-draft";
 import { adminFormAnswers, saveAdminForm } from "@/features/forms/forms.server";
 import type { CreateFormInput } from "@/features/forms/patch";
 import type { Ctx } from "@/server/context.server";
@@ -21,12 +21,13 @@ function templateOf(input: unknown): FormSource & { form: CopyForm } {
   return { form, name: BUILT_IN_INFO[form].title, ...BUILT_IN_COPIES[form] };
 }
 /** The form a copy makes: the page's Duplicate, with the name and web address it would suggest where none is sent. */
-function copied(input: unknown): CreateFormInput {
+function copied(db: Ctx["db"], input: unknown): CreateFormInput {
   const from = templateOf(input);
   const sent = isObject(input) ? input : {};
   for (const key of ["name", "slug"]) if (sent[key] !== undefined && typeof sent[key] !== "string") throw bad(key);
   const name = text(sent.name) || copyName(from);
-  return copyOf(from, name, text(sent.slug) || slugFrom(name));
+  const taken = db.prepare("select slug from custom_forms union select slug from custom_form_old_slugs").all() as { slug: string }[];
+  return copyOf(from, name, text(sent.slug) || freeSlug(slugFrom(name), taken.map((f) => f.slug)));
 }
 
 export const FORM_OPS: Record<string, EveOperation> = {
@@ -35,10 +36,10 @@ export const FORM_OPS: Record<string, EveOperation> = {
   get_form_template: readWhole("forms", "Read a built-in form as a template for a custom one", `{ form: ${BUILT_IN} }`,
     (c, i) => { requireAdmin(c.db, c.actor); return templateOf(i); }),
   copy_built_in_form: write("forms", "Make a custom form from a built-in one", `{ form: ${BUILT_IN}, name?, slug? } (a closed draft at /f/<slug>; get_form_template shows what it copies, and update_form changes it afterwards)`,
-    (c, i) => saveAdminForm(c, copied(i)), {
+    (c, i) => saveAdminForm(c, copied(c.db, i)), {
       card: {
         rehearse: true, keys: ["form", "name", "slug"],
-        describe: (_c, i) => newFormCard(copied(i), [
+        describe: (c, i) => newFormCard(copied(c.db, i), [
           `A copy of the built-in ${BUILT_IN_INFO[templateOf(i).form].title} form, which stays as it is. Consent statements and the newsletter sign-up aren’t copied.`,
         ]),
       },

@@ -183,6 +183,41 @@ describe("update_automation", () => {
     expect(back.version).toBe(a.version + 2);
   });
 
+  it("keeps a picture she wasn't told to change, names one she adds or takes off, and undoes it", async () => {
+    const a = draft();
+    const email = (art?: string) => {
+      const words = welcomeInWords();
+      words.nodes[1] = { id: "welcome", kind: "email", config: { subject: "Hello", body: "So glad.", ...(art === undefined ? {} : { art }) } as never };
+      return words;
+    };
+    const art = () => (getAutomation(ctx(), { id: a.id }).graph.nodes.find((n) => n.id === "welcome")!.config as { art?: string }).art;
+    const change = async (graph: object) => {
+      const card = await cardFor("update_automation", { id: a.id, version: getAutomation(ctx(), { id: a.id }).version, graph });
+      await confirm(card);
+      return { id: card.id, picture: rows(card)["Step 2, email picture"] };
+    };
+    const added = await change(email("come-along"));
+    expect([added.picture, art()]).toEqual(["None → Sun and moon", "come-along"]);
+    const made = await decideProposal(ctx(), added.id, "undo");
+    await confirm((await listProposals(ctx())).find((c) => c.id === made.proposalId)!);
+    expect(art()).toBeUndefined();
+    await change(email("come-along"));
+    const same = email();
+    same.nodes[1]!.config = { subject: "Hello again", body: "So glad." };
+    expect([(await change(same)).picture, art()]).toEqual([undefined, "come-along"]);
+    expect([(await change(email(""))).picture, art()]).toEqual(["Sun and moon → None", undefined]);
+    const step = async (config: object) => {
+      const card = await cardFor("update_automation_step", { id: a.id, version: getAutomation(ctx(), { id: a.id }).version, nodeId: "welcome", config });
+      await confirm(card);
+    };
+    await step({ art: "map-three" });
+    await step({ body: "Glad." });
+    expect(art()).toBe("map-three");
+    await step({ art: "" });
+    expect(art()).toBeUndefined();
+    await expect(step({ art: "a-cat" })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("renames alone without touching the steps, and offers only Dismiss when nothing changes", async () => {
     const a = draft();
     const card = await cardFor("update_automation", { id: a.id, version: a.version, name: "New members" });

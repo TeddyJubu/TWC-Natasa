@@ -10,7 +10,7 @@ import { appUrl, siteFrom } from "@/server/email";
 import { gmailConfig } from "@/server/gmail";
 import { firstName, notify, oneLine } from "@/server/notify";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
-import { conOf } from "@/features/directory/people";
+import { constellationOf } from "@/server/reach";
 import { clubAddressOf, firstAddress } from "@/features/mail/club";
 import {
   LIMITS, fillTags, nextOf, parseGraph, triggerOf, waitMs, type ConditionConfig, type EmailConfig, type Graph, type MergeTag, type ReplyConfig, type TriggerKind,
@@ -353,9 +353,8 @@ function sendTo(db: DB, run: Run, config: EmailConfig, now: number): boolean {
     .get(run.user_id) as { email: string; name: string } | undefined;
   if (!who) throw new Error("NoAccount");
   const mail = automationEmail(config, tagValues(who.name));
-  // Her own constellation, from her profile's neighborhood: the band and seal of the designed layout (none without one).
-  const hoodName = (db.prepare("select neighborhood from profiles where id = ?").get(run.user_id) as { neighborhood: string | null } | undefined)?.neighborhood;
-  const hood = hoodName ? conOf(hoodName) : undefined;
+  // Her own constellation, as the site shows it: the band and seal of the designed layout (none without one).
+  const hood = constellationOf(db, run.user_id!);
   // A version saved as a draft may hold an empty email; it is never sent as one.
   if (!mail.subject || !mail.text.trim()) throw new Error("BadEmail");
   return notify(db, { kind: "automation.email", to: who.email, userId: run.user_id, ...mail, ...(hood ? { hood } : {}), ...(config.art ? { art: config.art } : {}), topic: run.trigger_kind === "event.going" ? eventTopicOf(run.automation_id, run.subject_ref) : topicOf(run.automation_id) }, now);

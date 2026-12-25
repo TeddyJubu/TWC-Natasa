@@ -23,6 +23,8 @@ const DATE_ID = "headshot-date";
 const NOTES_ID = "headshot-notes";
 const STANDING_ID = "headshot-standing";
 
+const CONFIRMING = <Notice role="status" icon="clock">Your payment is being confirmed. Your request appears here in a moment.</Notice>;
+
 /** Her headshot session: the current request's status, or the request itself. Approved members only. */
 export function HeadshotBooking({ userId }: { userId: string }) {
   return (
@@ -73,19 +75,19 @@ function Booking({ userId }: { userId: string }) {
     book.mutate(request, { onSuccess: () => { setChanging(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
-  if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
+  if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." error={bookingState.error} onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
     // A confirmed session whose day has gone is over: what comes next is another one, never a change to it.
     const over = booking.status === "confirmed" && booking.preferred_date < localDateISO();
     const copy = over ? { title: "Your last session", body: "Book another whenever you need a new portrait.", tone: "grey" as const } : { ...bookingCopy(booking.status), ...(booking.status === "declined" && terms.data?.kept ? { body: "Your payment is kept: choose another date at no charge." } : {}) };
-    return (
+    const card = (
       <div className="me-sitting">
         <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />
         <div>
           <h4 id={STANDING_ID} tabIndex={-1} className="outline-none">{copy.title}</h4>
           <p>{longDate(booking.preferred_date)} · {booking.preferred_time}. {copy.body}</p>
-          <TextButton
+          {!confirming && <TextButton
             look="tool" className="mt-2"
             onClick={() => {
               book.reset();
@@ -97,15 +99,17 @@ function Booking({ userId }: { userId: string }) {
             }}
           >
             {over ? "Book another session" : "Change request"}
-          </TextButton>
+          </TextButton>}
         </div>
       </div>
     );
+    // One paid for just now, after an earlier session: said here until the payment writes it.
+    return confirming ? <div className="flex flex-col gap-3">{CONFIRMING}{card}</div> : card;
   }
 
   return (
     <form onSubmit={submit} noValidate className="me-fill flex flex-col gap-3">
-      {confirming && <Notice role="status" icon="clock">Your payment is being confirmed. Your request appears here in a moment.</Notice>}
+      {confirming && CONFIRMING}
       <div className="me-pair">
         <Field id={DATE_ID} label="Date" error={past ? "Choose today or a later day." : undefined}>
           <Input compact type="date" required min={localDateISO()} value={request.preferred_date} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
