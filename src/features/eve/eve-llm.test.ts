@@ -3,10 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventType, type AGUIEvent, type Message } from "@openuidev/react-headless";
 import { holdUnsavedWork } from "@/app/layout/unsaved-work";
-import { createEveLLM, LIMIT_REACHED, NEW_CONVERSATION } from "./eve-llm";
+import { createEveLLM, LIMIT_REACHED, NEW_CONVERSATION, type Live } from "./eve-llm";
 
-type Line = { facts: Record<string, unknown>[] };
+type Line = { facts?: Record<string, unknown>[]; progress?: Record<string, unknown>; $eve?: string };
 let lines: Line[] = [];
+/** One entry per read of the stream, when a test needs transport records (which take no line) between reads. */
+let script: Line[][] | null = null;
 let deliveries: string[] = [];
 let open = false;
 const cancels: { url: string; body: unknown }[] = [];
@@ -25,13 +27,14 @@ const later = () => {
 const encoder = new TextEncoder();
 const body = (from: number) => new ReadableStream<Uint8Array>({
   start(controller) {
-    for (const line of lines.slice(from)) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+    for (const line of script ? script.shift() ?? [] : lines.slice(from)) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
     if (!open) controller.close();
   },
 });
 
 beforeEach(() => {
   lines = [];
+  script = null;
   deliveries = ["d1", "d2"];
   open = false;
   cancels.length = 0;
@@ -280,4 +283,114 @@ describe("Eve's chat client", () => {
     await ask(llm, "Next");
     expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session"]);
   });
+describe("an answer as it arrives", () => {
+  const delta = (turnId: string, partId: string, piece: string, kind?: string): Line => ({ progress: { type: "content.delta", scope: { turnId, runId: "r" }, data: { partId, ...(kind ? { kind } : {}), delta: piece } } });
+  const narration = (turnId: string, partId: string, value: string): Line => ({ facts: [{ type: "content.completed", scope: { turnId }, data: { partId, kind: "text", phase: "narration", value } }] });
+  const reply = (turnId: string, partId: string, value: string): Line => ({ facts: [{ type: "content.completed", scope: { turnId }, data: { partId, kind: "text", phase: "reply", value } }] });
+  const call = (turnId: string, callId: string, label?: string, extra: Record<string, unknown> = {}): Line => ({ facts: [{ type: "call.requested", scope: { turnId }, data: { callId, capability: { kind: "tool", name: "read", ...(label ? { label } : {}), ...extra }, input: {} } }] });
+  const callDone = (turnId: string, callId: string): Line => ({ facts: [{ type: "call.settled", scope: { turnId }, data: { callId, outcome: "ok" } }] });
+  const watch = (llm: ReturnType<typeof createEveLLM>) => {
+    const seen: Live[] = [];
+    llm.live.subscribe(() => seen.push(llm.live.get()));
+    return seen;
+  };
+
+  it("shows the text as it comes, then the finished answer exactly once, equal to the completed text", async () => {
+    lines = [consumed("d1", "t1"), delta("t1", "r.1", "Two for", "text"), delta("t1", "r.1", "ms are"), delta("t1", "r.1", " open."), reply("t1", "r.1", "Two forms are open."), settled("t1")];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    const { events } = await ask(llm, "Which forms are open?");
+    expect(seen.map((s) => s.draft)).toEqual(["Two for", "Two forms are", "Two forms are open.", ""]);
+    // The answer is the one completed value: never the pieces, never both.
+    expect(deltas(events)).toEqual(["Two forms are open."]);
+    expect(events.filter((e) => e.type === EventType.TEXT_MESSAGE_START)).toHaveLength(1);
+    expect(llm.live.get()).toEqual({ label: null, draft: "" });
+  });
+
+  it("narration is never part of the answer: it may show while it is written, and goes when its part completes", async () => {
+    lines = [
+      consumed("d1", "t1"),
+      delta("t1", "r.1", "I’ll look that up.", "text"), narration("t1", "r.1", "I’ll look that up."),
+      call("t1", "c1", "Looking that up"), callDone("t1", "c1"),
+      delta("t1", "r.2", "Two forms are open.", "text"), reply("t1", "r.2", "Two forms are open."), settled("t1"),
+    ];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    const { events } = await ask(llm, "Which forms are open?");
+    expect(deltas(events)).toEqual(["Two forms are open."]);
+    expect(seen.map((s) => s.draft)).toContain("I’ll look that up.");
+    // Gone before the step starts: what is drawn while she works is never the narration with the answer after it.
+    const step = seen.findIndex((s) => s.label === "Looking that up");
+    expect(seen[step]!.draft).toBe("");
+    expect(seen.at(-1)).toEqual({ label: null, draft: "" });
+  });
+
+  it("an unknown phase is narration, as the protocol reads it", async () => {
+    lines = [consumed("d1", "t1"), { facts: [{ type: "content.completed", scope: { turnId: "t1" }, data: { partId: "r.1", kind: "text", value: "Thinking out loud" } }] }, reply("t1", "r.2", "Done."), settled("t1")];
+    const { events } = await ask(createEveLLM(), "Hi");
+    expect(deltas(events)).toEqual(["Done."]);
+  });
+
+  it("names the step she is on with her tool's own label, and not for a hidden call or a control", async () => {
+    lines = [
+      consumed("d1", "t1"),
+      call("t1", "c1", "Looking that up"), call("t1", "c2", "Quiet", { hidden: true }), call("t1", "c3", "Waiting", { kind: "control" }), call("t1", "c4"),
+      callDone("t1", "c1"), reply("t1", "r.1", "Done."), settled("t1"),
+    ];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    await ask(llm, "Hi");
+    expect(seen.map((s) => s.label)).toEqual(["Looking that up", null]);
+  });
+
+  it("only this message's turn is drawn, never the pieces of another", async () => {
+    lines = [consumed("d1", "t1"), delta("t2", "x.1", "Someone else", "text"), delta("t1", "r.1", "Mine", "text"), reply("t1", "r.1", "Mine."), settled("t1")];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    await ask(llm, "Hi");
+    expect(seen.map((s) => s.draft)).toEqual(["Mine", ""]);
+  });
+
+  it("a reconnect in the middle of an answer carries on from the right line: the draft goes on, and the answer is the completed text once", async () => {
+    script = [
+      [consumed("d1", "t1"), delta("t1", "r.1", "Two for", "text"), { $eve: "stream.lease-ended" }],
+      [delta("t1", "r.1", "ms are"), delta("t1", "r.1", " open."), reply("t1", "r.1", "Two forms are open."), settled("t1")],
+    ];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    const { events } = await ask(llm, "Which forms are open?");
+    expect(reads).toEqual([0, 2]);
+    expect(deltas(events)).toEqual(["Two forms are open."]);
+    expect(seen.map((s) => s.draft)).toEqual(["Two for", "Two forms are", "Two forms are open.", ""]);
+  });
+
+  it("pieces of a part whose start was never seen draw nothing: only its completed text counts", async () => {
+    script = [[consumed("d1", "t1"), delta("t1", "r.1", "ms are"), delta("t1", "r.1", " open."), reply("t1", "r.1", "Two forms are open."), settled("t1")]];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    const { events } = await ask(llm, "Hi");
+    expect(deltas(events)).toEqual(["Two forms are open."]);
+    expect(seen.map((s) => s.draft)).toEqual([]);
+  });
+
+  it("a reconnect that sees a part from its start draws it, and a late piece of a part that is over is ignored", async () => {
+    script = [
+      [consumed("d1", "t1"), { $eve: "stream.lease-ended" }],
+      [delta("t1", "r.1", "Hello", "text"), delta("t1", "r.1", " there"), reply("t1", "r.1", "Hello there"), delta("t1", "r.1", " (late)"), settled("t1")],
+    ];
+    const llm = createEveLLM();
+    const seen = watch(llm);
+    const { events } = await ask(llm, "Hi");
+    expect(deltas(events)).toEqual(["Hello there"]);
+    expect(seen.map((s) => s.draft)).toEqual(["Hello", "Hello there", ""]);
+  });
+
+  it("Stop clears what was arriving, and the next message carries on in the same conversation", async () => {
+    lines = [consumed("d1", "t1"), delta("t1", "r.1", "Here are", "text"), reply("t1", "r.1", "Here are the first")];
+    open = true;
+    const llm = createEveLLM();
+    await ask(llm, "Show upcoming events", 1);
+    expect(llm.live.get()).toEqual({ label: null, draft: "" });
+  });
+});
 });

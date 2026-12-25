@@ -6,8 +6,24 @@ const ROOT = /^\s*root\s*=/m;
 /** A fence of three backticks that names openui, or whose first line of code is the card's; to its close or the end. */
 const FENCE = /^[ \t]*```(?:[ \t]*openui[\w-]*[ \t]*\r?\n|[ \t]*\w*[ \t]*\r?\n(?=\s*root\s*=))([^]*?)(?:^[ \t]*```[ \t]*\r?$|(?![^]))/m;
 
-/** The markdown around a card and the card's code; an answer with no card is all `before`. */
-export function answerParts(text: string): AnswerParts {
+/**
+ * While an answer is still arriving, the end of the text may be a fence that is only partly there: one or two backticks, a
+ * fence line with no newline after it yet, or a fence whose first word of code is only begun. Drawn as it is, it would show
+ * the card's code for a moment, so it is held back until it can be read as what it is.
+ */
+const HELD_FENCE = /(?:^|\n)[ \t]*(?:`{1,2}|`{3}[ \t]*[\w-]*)[ \t]*$/;
+const HELD_START = /(?:^|\n)[ \t]*```[ \t]*(?:openui[\w-]*)?[ \t]*\r?\n\s*(?:r(?:o(?:o(?:t[ \t]*)?)?)?)?$/;
+const heldBack = (text: string): string => {
+  const held = HELD_START.exec(text) ?? HELD_FENCE.exec(text);
+  return held ? text.slice(0, held.index) : text;
+};
+
+/**
+ * The markdown around a card and the card's code; an answer with no card is all `before`. `streaming` is for text that
+ * is still arriving: what is only partly there of a fence is left out, so no code shows before the card is drawn.
+ */
+export function answerParts(whole: string, streaming = false): AnswerParts {
+  const text = streaming ? heldBack(whole) : whole;
   const fence = FENCE.exec(text);
   if (fence) return { before: text.slice(0, fence.index).trim(), card: fence[1].trim(), after: text.slice(fence.index + fence[0].length).trim() };
   const root = ROOT.exec(text);
