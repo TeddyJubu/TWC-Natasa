@@ -35,7 +35,7 @@ describe("rebuilding a conversation from Eve's stream", () => {
     const back = rebuild("s7", ndjson(CONVERSATION), NOW)!;
     expect(back.sessionId).toBe("s7");
     expect(back.line).toBe(LINES);
-    expect(back.messages.map((m) => [m.role, m.content, m.name?.startsWith("note:") ? "note" : ""])).toEqual([
+    expect(back.messages.map((m) => [m.role, m.content, "name" in m && m.name?.startsWith("note:") ? "note" : ""])).toEqual([
       ["user", "Who is new this week?", ""],
       ["assistant", "One member is new: **Rosa Diaz**.", ""],
       ["user", "I confirmed “Set a member's neighborhood”. It ran: Rosa Diaz is now in Greenpoint.", "note"],
