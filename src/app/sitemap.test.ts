@@ -31,6 +31,7 @@ describe("/sitemap.xml", () => {
   it("lists the fixed pages and active neighborhoods, and no member at all (the directory is members-only)", () => {
     const paths = sitemapPaths(seeded());
     expect(paths.slice(0, INDEXED.size)).toEqual([...INDEXED]);
+    expect(paths).toEqual(expect.arrayContaining(["/privacy", "/terms", "/code-of-conduct"]));
     expect(paths).toContain("/neighborhoods/astoria");
     expect(paths).not.toContain("/neighborhoods/rego-park");
     expect(paths.filter((p) => /^\/(members|directory)(\/|$)/.test(p))).toEqual([]);

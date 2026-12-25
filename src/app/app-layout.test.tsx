@@ -147,7 +147,6 @@ describe("root route", () => {
   });
 });
 
-// The legal pages are gone until they're written for real (docs/LEGAL-PAGES-REQUIRED.md): nothing may link them.
 describe("AppNav", () => {
   const signedOut: [unknown[], unknown][] = [[["viewer"], { signedIn: false, member: false, admin: false }]];
   const NAV = [["Constellations", "/constellations"], ["Directory", "/directory"], ["Events", "/events"], ["Leadership", "/leadership"],
@@ -353,18 +352,17 @@ describe("bare chrome", () => {
     for (const f of ["src/app/layout/AppShell.tsx", "src/features/account/AirShell.tsx", "src/app/layout/StatusPages.tsx", "src/app/auth-ui.tsx"])
       expect(readFileSync(resolve(process.cwd(), f), "utf8"), f).toMatch(/<AppFooter\b/);
   });
-  it.each(["guest", "rsvp", "unsubscribe", "join", "join_.thanks", "review", "contact", "partnerships", "events_.propose", "events_.host", "spotlight", "f.$slug", "f.$slug_.thanks"])("src/routes/%s.tsx uses only the bare chrome", (f) => {
+  it.each(["guest", "rsvp", "unsubscribe", "join", "join_.thanks", "review", "contact", "partnerships", "events_.propose", "events_.host", "spotlight", "f.$slug", "f.$slug_.thanks", "google-data", "privacy", "terms", "code-of-conduct"])("src/routes/%s.tsx uses only the bare chrome", (f) => {
     const src = readFileSync(resolve(process.cwd(), `src/routes/${f}.tsx`), "utf8");
     expect(src).not.toMatch(/<AppNav \/>|<AppFooter \/>|<StatusPage (?!bare)|<Link to="\/"/);
   });
 });
 
 describe("AppFooter", () => {
-  const REMOVED = ["/privacy", "/terms", "/code-of-conduct"];
-  it("the router has no legal routes, so they 404", () => {
+  const LEGAL = ["/privacy", "/terms", "/code-of-conduct"];
+  it("the router has the three legal pages the footer links", () => {
     const tree = readFileSync(resolve(process.cwd(), "src/routeTree.gen.ts"), "utf8");
-    expect(tree).toMatch(/path: '\/about'/);
-    for (const path of REMOVED) expect(tree).not.toContain(`path: '${path}'`);
+    for (const path of LEGAL) expect(tree).toContain(`path: '${path}'`);
   });
 
   it("links each constellation to its own application, and gives the club's email", () => {
@@ -403,18 +401,12 @@ describe("AppFooter", () => {
     expect(screen.queryByText(/admin Mail/)).toBeNull();
   });
 
-  it("carries no legal links while the legal pages are removed", () => {
-    render(<AppFooter />);
-    expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href")).filter((h) => REMOVED.includes(h ?? ""))).toEqual([]);
-  });
-
   for (const [path, route] of Object.entries(live)) {
-    it(`${path} links none of the removed legal pages`, () => {
+    it(`${path} links the three legal pages from its footer`, () => {
       const Page = component(route);
-      const { container } = renderWithQueries(<Page />, seedFor(path));
-      const hrefs = [...container.querySelectorAll("a")].map((a) => (a.getAttribute("href") ?? "").split("#")[0]);
-      expect(hrefs.filter((h) => REMOVED.includes(h))).toEqual([]);
+      renderWithQueries(<Page />, seedFor(path));
+      const hrefs = within(screen.getByRole("navigation", { name: "Legal" })).getAllByRole("link").map((a) => a.getAttribute("href"));
+      expect(hrefs.slice(0, 3)).toEqual(LEGAL);
     });
   }
 });

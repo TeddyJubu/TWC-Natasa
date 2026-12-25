@@ -662,6 +662,8 @@ describe("the built server behind the preview PIN", () => {
     const page = await google.text();
     expect(page).toContain("including the Limited Use requirements");
     expect(page).toMatch(/name="robots" content="noindex"/);
+    // The legal pages, which the open forms and /join/pay link.
+    for (const path of ["/privacy", "/terms", "/code-of-conduct"]) expect((await request(server, path)).status, path).toBe(200);
     expect((await request(server, "/api/auth/get-session")).status).toBe(200);
     expect((await request(server, "/_serverFn/open-applicantFn", { headers: SERVER_FN })).status).toBe(200);
     expect((await post(server, "/api/contact", SAME_ORIGIN)).status).toBe(400);

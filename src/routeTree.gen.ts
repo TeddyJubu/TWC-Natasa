@@ -15,6 +15,7 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BookRouteImport } from './routes/book'
 import { Route as CalendarDoticsRouteImport } from './routes/calendar[.]ics'
+import { Route as CodeOfConductRouteImport } from './routes/code-of-conduct'
 import { Route as ColorsRouteImport } from './routes/colors'
 import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
@@ -35,12 +36,14 @@ import { Route as MembersRouteImport } from './routes/members'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as NeighborhoodsRouteImport } from './routes/neighborhoods'
 import { Route as PartnershipsRouteImport } from './routes/partnerships'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ReviewRouteImport } from './routes/review'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as RsvpRouteImport } from './routes/rsvp'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SpotlightRouteImport } from './routes/spotlight'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TypographyRouteImport } from './routes/typography'
 import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifiedRouteImport } from './routes/verified'
@@ -138,6 +141,11 @@ const BookRoute = BookRouteImport.update({
 const CalendarDoticsRoute = CalendarDoticsRouteImport.update({
   id: '/calendar.ics',
   path: '/calendar.ics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CodeOfConductRoute = CodeOfConductRouteImport.update({
+  id: '/code-of-conduct',
+  path: '/code-of-conduct',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ColorsRoute = ColorsRouteImport.update({
@@ -240,6 +248,11 @@ const PartnershipsRoute = PartnershipsRouteImport.update({
   path: '/partnerships',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -268,6 +281,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const SpotlightRoute = SpotlightRouteImport.update({
   id: '/spotlight',
   path: '/spotlight',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TypographyRoute = TypographyRouteImport.update({
@@ -633,6 +651,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/calendar.ics': typeof CalendarDoticsRoute
+  '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -653,12 +672,14 @@ export interface FileRoutesByFullPath {
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
+  '/terms': typeof TermsRoute
   '/typography': typeof TypographyRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
@@ -734,6 +755,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/calendar.ics': typeof CalendarDoticsRoute
+  '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -754,12 +776,14 @@ export interface FileRoutesByTo {
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
+  '/terms': typeof TermsRoute
   '/typography': typeof TypographyRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
@@ -837,6 +861,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/calendar.ics': typeof CalendarDoticsRoute
+  '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -857,12 +882,14 @@ export interface FileRoutesById {
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
+  '/terms': typeof TermsRoute
   '/typography': typeof TypographyRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
@@ -941,6 +968,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/book'
     | '/calendar.ics'
+    | '/code-of-conduct'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -961,12 +989,14 @@ export interface FileRouteTypes {
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
+    | '/privacy'
     | '/reset-password'
     | '/review'
     | '/robots.txt'
     | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
+    | '/terms'
     | '/typography'
     | '/unsubscribe'
     | '/verified'
@@ -1042,6 +1072,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/book'
     | '/calendar.ics'
+    | '/code-of-conduct'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -1062,12 +1093,14 @@ export interface FileRouteTypes {
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
+    | '/privacy'
     | '/reset-password'
     | '/review'
     | '/robots.txt'
     | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
+    | '/terms'
     | '/typography'
     | '/unsubscribe'
     | '/verified'
@@ -1144,6 +1177,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/book'
     | '/calendar.ics'
+    | '/code-of-conduct'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -1164,12 +1198,14 @@ export interface FileRouteTypes {
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
+    | '/privacy'
     | '/reset-password'
     | '/review'
     | '/robots.txt'
     | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
+    | '/terms'
     | '/typography'
     | '/unsubscribe'
     | '/verified'
@@ -1248,6 +1284,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   BookRoute: typeof BookRoute
   CalendarDoticsRoute: typeof CalendarDoticsRoute
+  CodeOfConductRoute: typeof CodeOfConductRoute
   ColorsRoute: typeof ColorsRoute
   ComponentsRoute: typeof ComponentsRoute
   ConfirmEmailRoute: typeof ConfirmEmailRoute
@@ -1268,12 +1305,14 @@ export interface RootRouteChildren {
   MembershipRoute: typeof MembershipRoute
   NeighborhoodsRoute: typeof NeighborhoodsRoute
   PartnershipsRoute: typeof PartnershipsRoute
+  PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ReviewRoute: typeof ReviewRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   RsvpRoute: typeof RsvpRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SpotlightRoute: typeof SpotlightRoute
+  TermsRoute: typeof TermsRoute
   TypographyRoute: typeof TypographyRoute
   UnsubscribeRoute: typeof UnsubscribeRoute
   VerifiedRoute: typeof VerifiedRoute
@@ -1371,6 +1410,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar.ics'
       fullPath: '/calendar.ics'
       preLoaderRoute: typeof CalendarDoticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/code-of-conduct': {
+      id: '/code-of-conduct'
+      path: '/code-of-conduct'
+      fullPath: '/code-of-conduct'
+      preLoaderRoute: typeof CodeOfConductRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/colors': {
@@ -1513,6 +1559,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnershipsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -1553,6 +1606,13 @@ declare module '@tanstack/react-router' {
       path: '/spotlight'
       fullPath: '/spotlight'
       preLoaderRoute: typeof SpotlightRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/typography': {
@@ -2107,6 +2167,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   BookRoute: BookRoute,
   CalendarDoticsRoute: CalendarDoticsRoute,
+  CodeOfConductRoute: CodeOfConductRoute,
   ColorsRoute: ColorsRoute,
   ComponentsRoute: ComponentsRoute,
   ConfirmEmailRoute: ConfirmEmailRoute,
@@ -2127,12 +2188,14 @@ const rootRouteChildren: RootRouteChildren = {
   MembershipRoute: MembershipRoute,
   NeighborhoodsRoute: NeighborhoodsRoute,
   PartnershipsRoute: PartnershipsRoute,
+  PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ReviewRoute: ReviewRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   RsvpRoute: RsvpRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SpotlightRoute: SpotlightRoute,
+  TermsRoute: TermsRoute,
   TypographyRoute: TypographyRoute,
   UnsubscribeRoute: UnsubscribeRoute,
   VerifiedRoute: VerifiedRoute,

@@ -27,11 +27,10 @@ describe("migration-check old URL map", () => {
     for (const [page, path] of Object.entries(OLD_TO_NEW)) expect(routeExists(path), `${page} → ${path}`).toBe(true);
   });
 
-  it("keeps the legal pages on the apex while the app has none", () => {
-    for (const page of ["privacy.html", "terms.html", "code-of-conduct.html"]) {
-      expect(KEEP_ON_APEX.has(page)).toBe(true);
-      expect(OLD_TO_NEW[page]).toBeUndefined();
-      expect(routeExists(`/${page.replace(".html", "")}`)).toBe(false);
+  it("sends the three legal pages to the app's own", () => {
+    for (const path of ["/privacy", "/terms", "/code-of-conduct"]) {
+      expect(KEEP_ON_APEX.has(`${path.slice(1)}.html`)).toBe(false);
+      expect(OLD_TO_NEW[`${path.slice(1)}.html`]).toBe(path);
     }
   });
 });

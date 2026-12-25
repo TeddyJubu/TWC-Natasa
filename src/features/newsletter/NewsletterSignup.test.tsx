@@ -18,7 +18,7 @@ describe("NewsletterSignup", () => {
     const root = container.firstElementChild!;
     expect([root.id, root.className]).toEqual(["letter", "card"]);
     expect(screen.getByLabelText("Email").getAttribute("type")).toBe("email");
-    const consent = screen.getByRole("checkbox", { name: "Send me the Collective letter. One email a week; unsubscribe any time." }) as HTMLInputElement;
+    const consent = screen.getByRole("checkbox", { name: /^Send me the Collective letter\. One email a week; unsubscribe any time\. See our privacy policy/ }) as HTMLInputElement;
     expect(consent.checked).toBe(false);
     const honeypot = container.querySelector<HTMLInputElement>('input[name="honeypot"]')!;
     expect(honeypot.tabIndex).toBe(-1);
