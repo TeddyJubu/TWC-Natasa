@@ -1,14 +1,16 @@
 // Eve's button on every admin page: floating at the corner from lg; below it in the menu bar (`EveBarButton`),
 // where nothing floats over a page's controls. The chat itself (and its libraries) loads on the first open. The root route
 // remounts its page on every navigation, so Eve has its own small React root: the conversation survives moving between
-// admin pages and is dropped on leaving the admin area. On a phone the chat is the whole screen, above the keyboard.
+// admin pages (a link in an answer moves with the router, site-nav.ts) and is read back from the server on returning to the admin area. On a phone the chat is the whole screen, above the keyboard.
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClientProvider, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ConstellationLogo, cn } from "@/index";
 import { Button, buttonClass, Loading } from "@/ui";
 import { usePhone } from "@/app/layout/narrow";
+import { setSiteNavigator } from "./site-nav";
 
 const EveChat = React.lazy(() => import("@eve-chat"));
 const RECHECK_MS = 400;
@@ -168,6 +170,9 @@ function holdDock(queryClient: QueryClient) {
 
 export function EveLauncher() {
   const queryClient = useQueryClient();
+  // The chat lives in a root of its own, outside the router: a link in an answer moves with this router, not a page load.
+  const router = useRouter({ warn: false });
   React.useEffect(() => holdDock(queryClient), [queryClient]);
+  React.useEffect(() => (router ? setSiteNavigator((path) => { void router.history.push(path); }) : undefined), [router]);
   return null;
 }

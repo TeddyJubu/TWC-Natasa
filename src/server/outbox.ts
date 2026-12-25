@@ -70,7 +70,7 @@ const ADMIN_ALERT = "coalesce(json_extract(look, '$.kind'), '') like 'admin.%'";
 /** Admin alerts to one address in a day, as many times the recipient's cap: the inbox hears of every application on a busy day. */
 const ADMIN_TIMES = 5;
 /** Never dropped: a payment, or the site itself, needs an admin. The hour's total still paces them. */
-const UNCAPPED: readonly string[] = ["admin.money", "admin.system"];
+const UNCAPPED: readonly string[] = ["admin.money", "admin.system", "admin.eve_down"];
 /** A row's waiting and in-flight status, by kind. */
 const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
 const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";

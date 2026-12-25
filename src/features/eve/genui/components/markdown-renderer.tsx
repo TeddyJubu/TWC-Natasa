@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { z } from "zod";
 import { safeHref, safeImage } from "../safe";
+import { followSiteLink } from "../../site-nav";
 
 /** Markdown without remote images or off-site links, for everything Eve writes. */
 export function SafeMarkdown({ text }: { text: string }) {
@@ -18,7 +19,7 @@ export function SafeMarkdown({ text }: { text: string }) {
         },
         a: ({ href, children }) => {
           const safe = safeHref(href);
-          return safe ? <a href={safe} className="underline underline-offset-2">{children}</a> : <span>{children}</span>;
+          return safe ? <a href={safe} className="underline underline-offset-2" onClick={(event) => followSiteLink(event, safe)}>{children}</a> : <span>{children}</span>;
         },
       }}
     >

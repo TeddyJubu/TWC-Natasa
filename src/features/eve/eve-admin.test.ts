@@ -98,6 +98,9 @@ describe("Eve acts only for the admin talking to her, through her own session", 
       await ask(path, method);
       expect((await tool({ action: "catalog" })).status, path).toBe(401);
     }
+    // An end forgets the conversation here (it is no one's latest any more): a new one is what a message starts.
+    expect((await ask("v1/session/conv-1")).status).toBe(404);
+    db.prepare("insert into eve_sessions (session_id, actor_id) values ('conv-1', ?)").run(ADMIN);
     expect((await ask("v1/session/conv-1")).status).toBe(200);
     expect((await tool({ action: "catalog" })).status).toBe(200);
   });

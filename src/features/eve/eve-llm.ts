@@ -1,5 +1,6 @@
 // OpenUI's chat client speaking Eve's session protocol, through the app's admin-only proxy at /api/eve.
-// The conversation stays in this tab's memory: nothing is written to browser storage or a third-party service.
+// The conversation stays in this tab's memory: nothing is written to browser storage or a third-party service. A reload
+// brings it back from the server (eve-restore.ts), which keeps Eve's stream, never from here.
 // OpenUI ships an adapter for an older Eve stream, so this one reads the current format (stream version 27).
 import { pageNow } from "./page-now";
 import { EventType, type AGUIEvent, type ChatLLM, type Message } from "@openuidev/react-headless";
@@ -26,6 +27,20 @@ export const LIMIT_REACHED = "This conversation has reached its limit. Your next
 
 type Cursor = { sessionId?: string; line: number };
 type Fact = { type?: string; scope?: { turnId?: unknown }; data?: Record<string, unknown> };
+/**
+ * What the chat shows of an answer that is still being written: the step Eve is on, in the words her tool gave it, and the
+ * text arriving. The draft is not the answer: it can't tell, until its part is complete, whether it is the reply or
+ * narration ("I'll look that up"), so it lives here and the answer, as a message, is only ever a completed reply.
+ */
+export type Live = { label: string | null; draft: string };
+export type LiveStore = { get: () => Live; subscribe: (changed: () => void) => () => void };
+export type EveLLM = ChatLLM & {
+  live: LiveStore;
+  /** Carry on in a conversation the server kept: the next message goes to that session, read on from `line`. */
+  resume: (sessionId: string, line: number) => void;
+  /** Ends the conversation at Eve and forgets it here; the next message starts a new one. */
+  end: () => Promise<void>;
+};
 /** One sent message and the turn that took it in, once the stream says which (`delivery.consumed`). */
 type Run = { threadId: string; cursor: Cursor; signal: AbortSignal; deliveryId?: string; turnId?: string; over: boolean; fresh?: boolean };
 type StreamLine = { facts?: Fact[]; progress?: Fact; $eve?: string };
@@ -88,8 +103,25 @@ const errorOf = (fact: Fact): string | null => {
   return error ? (typeof error.message === "string" ? error.message : "Eve hit a problem.") : null;
 };
 
-export function createEveLLM(): ChatLLM {
+const NO_LIVE: Live = { label: null, draft: "" };
+function liveStore() {
+  let now = NO_LIVE;
+  const watchers = new Set<() => void>();
+  return {
+    get: () => now,
+    subscribe: (changed: () => void) => { watchers.add(changed); return () => { watchers.delete(changed); }; },
+    set(next: Live) {
+      if (next.label === now.label && next.draft === now.draft) return;
+      now = next.label === null && next.draft === "" ? NO_LIVE : next;
+      for (const changed of watchers) changed();
+    },
+  };
+}
+
+export function createEveLLM(): EveLLM {
   const cursors = new Map<string, Cursor>();
+  const live = liveStore();
+  let resumed: Cursor | null = null;
   let active: Run | null = null;
   let stopping: Promise<void> | null = null;
   const stop = (run: Run) => {
@@ -98,12 +130,21 @@ export function createEveLLM(): ChatLLM {
   };
 
   return {
+    live,
+    resume(sessionId, line) { resumed = { sessionId, line }; },
+    async end() {
+      const ending = new Set([...cursors.values(), ...(resumed ? [resumed] : [])].flatMap((c) => (c.sessionId ? [c.sessionId] : [])));
+      cursors.clear();
+      resumed = null;
+      live.set(NO_LIVE);
+      await Promise.all([...ending].map((id) => fetch(`${PREFIX}/session/${encodeURIComponent(id)}/end`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then(() => undefined, () => undefined)));
+    },
     async send({ messages, threadId, signal }) {
       if (stopping) await stopping;
       stopping = null;
       // Stopped while it waited: nothing was sent, so there is nothing to cancel.
       if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
-      let cursor = cursors.get(threadId) ?? { line: 0 };
+      let cursor = cursors.get(threadId) ?? resumed ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
       const uploads = uploadsOf(latest);
       const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
@@ -124,6 +165,7 @@ export function createEveLLM(): ChatLLM {
       if (fresh) {
         cursor = { line: 0 };
         cursors.delete(threadId);
+        resumed = null;
         if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
         delivered = await post(cursor);
       }
@@ -151,6 +193,12 @@ export function createEveLLM(): ChatLLM {
         if (!run) return;
         const messageId = crypto.randomUUID();
         let started = false;
+        // The step she is on, and the text arriving: a draft is kept only for a part whose first piece was seen here (after a
+        // reconnect the earlier pieces may be gone), and only until its part is complete, when its `phase` says what it was.
+        const steps = new Map<string, string>();
+        const drafts = new Map<string, string>();
+        const finished = new Set<string>();
+        const show = () => live.set({ label: [...steps.values()].at(-1) ?? null, draft: [...drafts.values()].at(-1) ?? "" });
         if (run.fresh) {
           const noticeId = crypto.randomUUID();
           yield { type: EventType.TEXT_MESSAGE_START, messageId: noticeId, role: "assistant" } as AGUIEvent;
@@ -178,7 +226,17 @@ export function createEveLLM(): ChatLLM {
               }
               if (record.$eve) continue;
               run.cursor = { ...run.cursor, line: run.cursor.line + 1 };
-              let finished = false;
+              // A progress record (it takes a line of its own): text on its way. Only this message's turn, as with the facts.
+              const progress = record.progress;
+              if (progress?.type === "content.delta" && (!run.deliveryId || (run.turnId && turnOf(progress) === run.turnId))) {
+                const { partId, kind, delta } = progress.data ?? {};
+                if (typeof partId === "string" && typeof delta === "string" && !finished.has(partId)) {
+                  if (kind === "text") drafts.set(partId, delta);
+                  else if (kind === undefined && drafts.has(partId)) drafts.set(partId, drafts.get(partId) + delta);
+                  show();
+                }
+              }
+              let ended = false;
               for (const fact of record.facts ?? []) {
                 // Only this message's turn is shown: the rest of a turn that was stopped, or any other, is read past
                 // (the cursor moves on) and never answers this message. Without a delivery id, every turn shows, as before.
@@ -187,47 +245,64 @@ export function createEveLLM(): ChatLLM {
                   continue;
                 }
                 if (fact.type === "delivery.settled" && run.deliveryId && fact.data?.deliveryId === run.deliveryId && fact.data.outcome !== "handled" && fact.data.outcome !== "awaiting-input") {
-                  finished = true;
+                  ended = true;
                   run.over = true; // over before anything is yielded, so a stop pressed meanwhile cancels nothing
                   if (fact.data.outcome !== "ignored") yield { type: EventType.RUN_ERROR, message: "Eve couldn’t take that message." } as AGUIEvent;
                   continue;
                 }
                 if (fact.type !== "session.ended" && run.deliveryId && (!run.turnId || turnOf(fact) !== run.turnId)) continue;
-                if (fact.type === "content.completed" && fact.data?.kind === "text" && fact.data.phase !== "narration" && typeof fact.data.value === "string") {
-                  if (!started) {
-                    started = true;
-                    yield { type: EventType.TEXT_MESSAGE_START, messageId, role: "assistant" } as AGUIEvent;
+                if (fact.type === "call.requested") {
+                  // The step's own label, from her tool (`label` in eve/agent/tools), unless the call is hidden or only a control.
+                  const { callId, capability } = (fact.data ?? {}) as { callId?: unknown; capability?: { kind?: unknown; label?: unknown; hidden?: unknown } };
+                  if (typeof callId === "string" && typeof capability?.label === "string" && capability.label.trim() && capability.kind !== "control" && capability.hidden !== true) {
+                    steps.set(callId, capability.label.trim());
+                    show();
                   }
-                  yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: fact.data.value } as AGUIEvent;
+                } else if (fact.type === "call.settled") {
+                  if (typeof fact.data?.callId === "string" && steps.delete(fact.data.callId)) show();
+                } else if (fact.type === "content.completed" && fact.data?.kind === "text" && typeof fact.data.value === "string") {
+                  const partId = fact.data.partId;
+                  if (typeof partId === "string") { finished.add(partId); drafts.delete(partId); show(); }
+                  // Only the turn's reply is the answer: narration written on the way to a tool call (and anything of an
+                  // unknown phase, which the protocol reads as narration) is never part of it, and is not shown after it.
+                  if (fact.data.phase === "reply") {
+                    if (!started) {
+                      started = true;
+                      yield { type: EventType.TEXT_MESSAGE_START, messageId, role: "assistant" } as AGUIEvent;
+                    }
+                    // The whole value, never the pieces that came before it: the answer is exactly what Eve completed.
+                    yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: fact.data.value } as AGUIEvent;
+                  }
                 } else if (fact.type === "turn.paused") {
                   // The chat answers no prompt, and the only one Eve asks is at the conversation's usage ceiling
                   // (agent.ts): the conversation ends there, and the next message starts a new one.
-                  finished = true;
+                  ended = true;
                   run.over = true;
                   const ending = run.cursor.sessionId;
                   run.cursor = { line: 0 };
                   if (ending) void fetch(`${PREFIX}/session/${encodeURIComponent(ending)}/end`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
                   yield { type: EventType.RUN_ERROR, message: LIMIT_REACHED } as AGUIEvent;
                 } else if (fact.type === "turn.settled") {
-                  finished = true;
+                  ended = true;
                   run.over = true;
                   const message = errorOf(fact);
                   if (message) yield { type: EventType.RUN_ERROR, message } as AGUIEvent;
                 } else if (fact.type === "session.ended") {
-                  finished = true;
+                  ended = true;
                   run.over = true;
                   run.cursor = { line: 0 };
                   const message = errorOf(fact);
                   if (message) yield { type: EventType.RUN_ERROR, message } as AGUIEvent;
                 }
               }
-              if (finished) {
+              if (ended) {
                 run.over = true; // the turn is over: a stop pressed now has nothing to cancel
                 return;
               }
             }
           }
         } finally {
+          live.set(NO_LIVE);
           save();
           if (started) yield { type: EventType.TEXT_MESSAGE_END, messageId } as AGUIEvent;
         }
