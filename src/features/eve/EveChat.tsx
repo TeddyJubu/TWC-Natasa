@@ -11,6 +11,7 @@ import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
 import { createEveLLM, NOTE_PREFIX, UPLOAD_PREFIX } from "./eve-llm";
 import { useKeepPlace } from "./keep-place";
+import { answerParts } from "./answer-parts";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageNow } from "./page-now";
 import { notAPicture, PICTURE_ACCEPT, prepareUpload, sendUpload, UPLOAD_KINDS, type EveUploadKind, type EveUploadMeta } from "./uploads-client";
@@ -49,9 +50,6 @@ const textOf = (message: Message): string => {
   return content.map((part) => (part && typeof part === "object" && "text" in part ? String(part.text ?? "") : "")).join("\n");
 };
 
-/** OpenUI Lang starts with a `root =` statement; everything else Eve writes is plain markdown. */
-const isOpenUi = (text: string) => /^\s*root\s*=/m.test(text);
-
 function Answer({ text, streaming, onSend }: { text: string; streaming: boolean; onSend: (message: string) => void }) {
   const onAction = (event: ActionEvent) => {
     if (event.type === BuiltinActionType.OpenUrl) {
@@ -60,8 +58,14 @@ function Answer({ text, streaming, onSend }: { text: string; streaming: boolean;
     }
     if (event.type === BuiltinActionType.ContinueConversation && event.humanFriendlyMessage) onSend(event.humanFriendlyMessage);
   };
-  if (isOpenUi(text)) return <Renderer response={text} library={shadcnChatLibrary} isStreaming={streaming} onAction={onAction} />;
-  return <div className="eve-prose"><SafeMarkdown text={text} /></div>;
+  const { before, card, after } = answerParts(text);
+  return (
+    <>
+      {before && <div className="eve-prose"><SafeMarkdown text={before} /></div>}
+      {card && <Renderer response={card} library={shadcnChatLibrary} isStreaming={streaming} onAction={onAction} />}
+      {after && <div className="eve-prose"><SafeMarkdown text={after} /></div>}
+    </>
+  );
 }
 
 function useProposals() {
