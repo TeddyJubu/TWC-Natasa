@@ -2,6 +2,7 @@
 // where they have one, so the preview (scripts/email-preview.ts) and the layout's tests (email-layout.test.ts) see the
 // approved words as sent. A mail written inline in its sender is copied here as it is there and marked `copied`.
 // Names, dates and links are samples. Needs APP_URL and BETTER_AUTH_SECRET (the one-click lines are signed).
+import { EVE_DOWN_MAIL } from "@/features/eve/eve-alert.server";
 import { KINDS, isRequired, type Group, type Kind } from "@/features/notifications/catalogue";
 import {
   adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminSummaryMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
@@ -141,6 +142,7 @@ The Women’s Collective
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),
     s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Any admin can connect it again on /admin → Inbox → Mail.", undefined, true),
+    s("admin.eve_down", "admin.eve_down", EVE_DOWN_MAIL.subject, EVE_DOWN_MAIL.text, undefined, true),
     s("admin.summary", "admin.summary", ...pick(adminSummaryMail(base, { applications: 2, reviews: 1, inbox: 3, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }))),
     s("payment.reconfirm", "payment.reconfirm", "Please confirm your membership price", [
       "The price of your membership changed since you saved your card.", "",

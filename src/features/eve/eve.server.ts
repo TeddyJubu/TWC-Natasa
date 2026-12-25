@@ -12,6 +12,7 @@ import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { BATCH_OPERATION } from "./batch.server";
+import { alertEveDown, watchForFailure } from "./eve-alert.server";
 import type { EveOperation, Outcome, Undo } from "./define.server";
 import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { dateContext, pageContext, recordPage } from "./page-context";
@@ -646,6 +647,9 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
     // Given back only when Eve refused it, or never answered and the admin didn't stop it: a stopped request may
     // still have reached Eve, so its message stays counted.
     if (counted && (upstream ? !upstream.ok : !request.signal.aborted)) uncountMessage(c.db, me.id, counted);
+    // Eve can't be reached, or answers with a server error: told to the admins once (eve-alert.server.ts). Not an admin who
+    // gave up waiting, and not Eve's own refusals (a 4xx).
+    if (upstream ? upstream.status >= 500 : !request.signal.aborted) alertEveDown(c.db);
     if (!upstream) return refusal(new HttpError("Eve isn’t answering right now.", 502));
     const started = upstream.headers.get("x-eve-session-id")?.trim();
     let text: string | null = null;
@@ -660,7 +664,11 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(text ?? upstream.body, { status: upstream.status, headers });
+    // A stream is read on the side for a turn that ends in a model error (alertEveDown), passed on as it comes. Not a replay
+    // of the whole conversation (`follow=false`), which holds failures that are old news.
+    const stream = action === "stream" && upstream.ok && upstream.body && new URLSearchParams(search).get("follow") !== "false"
+      ? watchForFailure(upstream.body, () => alertEveDown(c.db)) : upstream.body;
+    return new Response(text ?? stream, { status: upstream.status, headers });
   } catch (error) {
     return refusal(error);
   }

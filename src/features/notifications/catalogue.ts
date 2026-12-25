@@ -62,8 +62,8 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
     aboutWithNew: "Contact messages, partnership inquiries, event ideas, offers to host and answers to the club’s forms." },
   admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, and a payment job that gave up (on the bell)." },
-  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
-    aboutWithNew: "Gmail disconnected. Emails that couldn’t be sent are in the morning summary." },
+  admin_system: { label: "System", about: "Gmail disconnected, or Eve not answering.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
+    aboutWithNew: "Gmail disconnected, or Eve not answering. Emails that couldn’t be sent are in the morning summary." },
   admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false, push: null },
 };
 
@@ -123,6 +123,8 @@ export const KINDS = {
   "admin.event_host": { group: "admin_messages", bell: "Someone offered to host an event.", link: "/admin/inbox" },
   "admin.money": { group: "admin_money", bell: "A payment needs an admin. The club inbox has the details.", link: "/admin/activity" },
   "admin.system": { group: "admin_system", bell: "Something on the site needs an admin.", link: "/admin/activity" },
+  // Eve's model or service failed (eve-alert.server.ts): at most one in six hours, whatever the number of failures.
+  "admin.eve_down": { group: "admin_system", bell: "Eve isn’t answering. Check her model key and its credit.", link: "/admin" },
   // New with TWCN-19's PR 3, sent only while NOTIFY_NEW is "on" (the owner approves their wording first: texts.ts).
   "feed.reply": { group: "replies", new: true, bell: "Someone replied to your post.", link: "/feed" },
   "feed.love": { group: "replies", new: true, email: false, bell: "Someone loved your post.", link: "/feed" },
