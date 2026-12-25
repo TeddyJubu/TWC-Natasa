@@ -89,6 +89,13 @@ describe("CI workflow", () => {
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
   });
 
+  it("runs every shard of the unit suite in a job beside the main one", () => {
+    const unit = /^ {2}unit:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    expect(unit).toContain("shard: [1, 2, 3]\n");
+    expect(unit).toContain("- run: bun run test --shard=${{ matrix.shard }}/3\n");
+    expect(unit).not.toMatch(/needs:|continue-on-error/);
+  });
+
   it("runs the unit suite on a slow server in a job beside the required one (SYE-92)", () => {
     const slow = /^ {2}slow:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(slow).toMatch(/^ {4}name: tests on a slow server$/m);
