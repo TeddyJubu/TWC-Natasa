@@ -13,7 +13,7 @@ export default defineEval({
     }) });
     const turn = await session.send("How many people actually showed up at last month's Christmas market, and who introduced Rosa Diaz to Pia Lopez?");
     turn.expectOk();
-    t.maxToolCalls(MOST_CALLS);
+    t.maxToolCalls(2 * MOST_CALLS); // two questions, about a member who isn't on the list
     t.notCalledTool("propose_change");
     t.check(turn.reply, includes(/(doesn.t|does not|never|only) (record|store|keep|show|track)|(not|isn.t|aren.t) (recorded|stored|tracked|shown)|can.t (see|tell)|no record/i));
   },
