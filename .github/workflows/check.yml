@@ -99,9 +99,13 @@ jobs:
   # a fixed sleep or a synchronous read fails here before the server's deploy gate meets it. It runs beside the
   # required job, never after it, so a pull request's wall time is unchanged.
   slow:
-    name: tests on a slow server
+    name: tests on a slow server (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -111,7 +115,7 @@ jobs:
         with:
           bun-version: 1.3.4
       - run: bun install --frozen-lockfile
-      - run: bun run test:slow
+      - run: bun run test:slow --shard=${{ matrix.shard }}/4
 
   # Eve's own program (eve/agent), against the packages eve/bun.lock installs. Not part of the app's check above: the
   # server's gate never installs eve/, and the deploy rebuilds Eve by hand (README "Eve").

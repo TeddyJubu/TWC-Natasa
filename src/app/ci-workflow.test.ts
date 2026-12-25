@@ -103,9 +103,10 @@ describe("CI workflow", () => {
 
   it("runs the unit suite on a slow server in a job beside the required one (SYE-92)", () => {
     const slow = /^ {2}slow:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
-    expect(slow).toMatch(/^ {4}name: tests on a slow server$/m);
+    expect(slow).toMatch(/^ {4}name: tests on a slow server \(\$\{\{ matrix\.shard \}\}\/4\)$/m);
     expect(slow).toContain("node-version-file: .node-version");
-    expect(slow).toMatch(/- run: bun install --frozen-lockfile\n {6}- run: bun run test:slow\n/);
+    expect(slow).toMatch(/- run: bun install --frozen-lockfile\n {6}- run: bun run test:slow --shard=\$\{\{ matrix\.shard \}\}\/4\n/);
+    expect(slow).toContain("shard: [1, 2, 3, 4]\n");
     expect(slow).not.toMatch(/needs:/);
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
     expect(scripts["test:slow"]).toMatch(/^TWC_SLOW_FNS=\d+ vitest run$/);

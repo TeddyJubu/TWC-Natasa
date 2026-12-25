@@ -1361,7 +1361,7 @@ typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
-"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+"tests on a slow server", runs `bun run test:slow`, split over four runners, beside the required job (SYE-92): the unit suite with every faked
 server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
 read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
 the live app. A fourth job,
