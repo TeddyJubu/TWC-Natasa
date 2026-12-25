@@ -1355,7 +1355,7 @@ running app keeps the list it started with, and would give the role back at her 
 result); a branch is checked through its pull request only, so the main job, "typecheck, lint, test, build", runs once per
 head. What GitHub requires on `main` is the `twc-check` status, which `twc-ship` gives a commit after the same steps
 pass on the VPS (`docs/agents/deploy.md`), so this workflow is the second look, not the gate: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, build and the built-server suite. The unit suite runs beside it, split over three runners ("unit tests"). A second job, "eve
+`bun install --frozen-lockfile`, then typecheck, lint, build and the built-server suite. The unit suite runs beside it, split over three runners ("unit tests"), and so do the browser specs, in four parts ("browser pass"). A second job, "eve
 typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
@@ -1392,7 +1392,7 @@ Policy violation, and a self-check proves the watch sees a blocked inline script
 checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
 `scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
 `https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
-It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
+It runs last in `bun run check` and in CI jobs of its own, never in the server's deploy, which has no browser.
 
 The member flows (`e2e/member-flows.spec.ts`, SYE-85) run in the same step on their own build and stand-in Cal, with the
 demo community seeded into the scratch database by the preview's own seed (`src/server/demo-seed.ts`, given a one-pixel

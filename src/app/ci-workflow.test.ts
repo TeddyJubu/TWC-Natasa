@@ -77,11 +77,16 @@ describe("CI workflow", () => {
     }
   });
 
-  it("runs the browser pass after the built suite, in the required job and in `bun run check` (audit O-16)", () => {
+  it("runs the built suite after the build, and every browser spec in a job beside it, as in `bun run check` (audit O-16)", () => {
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
     const app = /^ {2}app:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(app).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
-    expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n {6}- run: bun run test:browser\n/);
+    expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n/);
+    const browser = /^ {2}browser:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    const specs = [...browser.matchAll(/^ +specs: (.+)$/gm)].flatMap(([, list]) => list.split(" "));
+    expect(specs.sort()).toEqual(scripts["test:browser"].replace("playwright test ", "").split(" ").sort());
+    expect(browser).toMatch(/- run: bun run build\n {6}- run: bunx playwright test \$\{\{ matrix\.specs \}\}\n/);
+    expect(browser).not.toMatch(/needs:|continue-on-error/);
     // The browser pass, since SYE-85 the member flows on the seeded demo community, the admin flows with Home, and since SYE-89 a
     // camera photo shrunk in the browser for the newsfeed, since SYE-98 the payment chain, and the forms pass: every
     // public and member form filled in and sent.
