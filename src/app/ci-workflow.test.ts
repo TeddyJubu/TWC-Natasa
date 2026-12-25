@@ -94,6 +94,13 @@ describe("CI workflow", () => {
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
   });
 
+  it("runs both shards of lint in a job beside the main one", () => {
+    const lint = /^ {2}lint:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    expect(lint).toContain("shard: [1, 2]\n");
+    expect(lint).toContain("- run: bun run lint --shard=${{ matrix.shard }}/2\n");
+    expect(lint).not.toMatch(/needs:|continue-on-error/);
+  });
+
   it("runs every shard of the unit suite in a job beside the main one", () => {
     const unit = /^ {2}unit:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(unit).toContain("shard: [1, 2, 3]\n");

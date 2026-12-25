@@ -1355,7 +1355,7 @@ running app keeps the list it started with, and would give the role back at her 
 result); a branch is checked through its pull request only, so the main job, "typecheck, lint, test, build", runs once per
 head. What GitHub requires on `main` is the `twc-check` status, which `twc-ship` gives a commit after the same steps
 pass on the VPS (`docs/agents/deploy.md`), so this workflow is the second look, not the gate: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, build and the built-server suite. The unit suite runs beside it, split over three runners ("unit tests"), and so do the browser specs, in four parts ("browser pass"). A second job, "eve
+`bun install --frozen-lockfile`, then typecheck, build and the built-server suite. Lint runs beside it on two runners ("lint"), the unit suite on three ("unit tests"), and so do the browser specs, in four parts ("browser pass"). A second job, "eve
 typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
