@@ -2,6 +2,7 @@
 declare module "@eve-chat" {
   import type { ComponentType, Ref } from "react";
   import type { Proposal } from "@/features/eve/ProposalCard";
+  import type { BriefView } from "@/features/eve/TodayBrief";
   const EveChat: ComponentType<{ open?: boolean; onClose: () => void }>;
   export default EveChat;
 
@@ -22,6 +23,8 @@ declare module "@eve-chat" {
     onSend: (text: string) => void; onStop: () => void; onClose: () => void;
     onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onUndo: (done: ChatUndo) => void; onDismissLink?: (link: ChatLink) => void;
     pending?: PendingUpload[];
+    /** The "Today" brief the empty chat opens on, as `TodayBrief.tsx` draws it. */
+    brief?: BriefView; onRetryBrief?: () => void;
     logRef?: Ref<HTMLDivElement>; inputRef?: Ref<HTMLTextAreaElement>;
   }>;
 }

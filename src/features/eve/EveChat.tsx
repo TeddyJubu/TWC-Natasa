@@ -1,6 +1,6 @@
 // Eve's chat panel: OpenUI's headless chat, answers rendered with the shadcn component library, and the confirm cards.
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatProvider, useThread, type Message } from "@openuidev/react-headless";
 import { BuiltinActionType, Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { ArrowUp, Square, X } from "lucide-react";
@@ -22,7 +22,10 @@ import { ProposalCard, type Proposal } from "./ProposalCard";
 import { DownloadCard } from "./DownloadCard";
 import type { DownloadOffer } from "./download-file";
 import { doneLine } from "./proposal-change";
+import { TodayBrief, type BriefView } from "./TodayBrief";
+import { todayBriefQuery } from "./today-query";
 import { putReplyDraft } from "../mail/drafts";
+import { dayKey } from "../cal/time";
 import "./eve.css";
 
 /** A passing line under the conversation. */
@@ -39,7 +42,8 @@ export type PendingUpload = { key: string; file?: File; kind?: EveUploadKind; na
 
 type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true; note?: string; proposalId?: string };
 
-const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
+// "What’s waiting on me today?" is the brief above them (TodayBrief), which needs no model call.
+const STARTERS = ["Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
 /** The newest changes to undo stand open; older ones fold away, so an hour's worth never buries the conversation. */
 const UNDOS_SHOWN = 3;
@@ -100,6 +104,7 @@ function useProposals() {
 /** An answer that was on its way when the page was left is looked for this often, for this long. */
 const CATCH_UP_EVERY_MS = 2_000;
 const CATCH_UP_MS = 5 * 60_000;
+const nyDay = (at: number) => dayKey(new Date(at).toISOString(), "America/New_York");
 
 function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onClose: () => void }) {
   const messages = useThread((s) => s.messages);
@@ -176,6 +181,16 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
   const [restoring, setRestoring] = React.useState(true);
   const [catchingUp, setCatchingUp] = React.useState(false);
   const said = React.useRef(false);
+  // A conversation last used on an earlier New York day opens on today's brief below it, until she writes.
+  const lastUsed = React.useRef<number | null>(null);
+  const [newDay, setNewDay] = React.useState(false);
+  React.useEffect(() => {
+    if (open && lastUsed.current !== null) setNewDay(nyDay(lastUsed.current) !== nyDay(Date.now()));
+  }, [open]);
+  // The brief is read when such a chat is opened (again), never on a timer, and without asking the model.
+  const wantsBrief = !restoring && (messages.length === 0 || newDay);
+  const brief = useQuery({ ...todayBriefQuery, refetchOnWindowFocus: false, refetchOnReconnect: false, ...(open && wantsBrief ? {} : { enabled: false }) });
+  const briefView: BriefView = brief.data ? { state: "ready", brief: brief.data } : brief.isError ? { state: "failed" } : { state: "loading" };
   React.useEffect(() => {
     let stale = false;
     let timer: number | undefined;
@@ -190,6 +205,8 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
       if (!back || said.current) return;
       llm.resume(back.sessionId, back.line);
       setMessages(back.messages);
+      lastUsed.current = back.lastAt;
+      setNewDay(!more && back.lastAt !== null && nyDay(back.lastAt) !== nyDay(Date.now()));
       if (more) timer = window.setTimeout(() => void read(), CATCH_UP_EVERY_MS);
     };
     void read();
@@ -215,8 +232,12 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
   }, [focusTo, notice, links, undos, proposals]);
   React.useEffect(() => {
     const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, proposals, downloads.length, isRunning, live]);
+    if (!el) return;
+    // An empty chat stays at its top, where the brief starts; an older day's conversation opens at the brief below it.
+    const today = newDay ? el.querySelector(".eve-new-day") : null;
+    if (today) el.scrollTop += today.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+    else if (messages.length || proposals.length || downloads.length) el.scrollTop = el.scrollHeight;
+  }, [messages, proposals, downloads.length, isRunning, live, newDay, briefView.state]);
   useKeepPlace(log);
 
   const send = (text: string) => {
@@ -230,6 +251,8 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
       return;
     }
     said.current = true;
+    lastUsed.current = Date.now();
+    setNewDay(false);
     setCatchingUp(false);
     setNotice(null);
     setDraft("");
@@ -333,6 +356,8 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
   const startOver = async () => {
     if (isRunning) return;
     said.current = true;
+    lastUsed.current = null;
+    setNewDay(false);
     setCatchingUp(false);
     await llm.end();
     setMessages([]);
@@ -349,7 +374,7 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
   return (
     <ChatView
       messages={messages} live={live} restoring={restoring} catchingUp={catchingUp} onNew={() => void startOver()} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} links={links} undos={undos}
-      downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
+      brief={wantsBrief ? briefView : undefined} onRetryBrief={() => void brief.refetch()} downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
       unsavedPage={unsaved ? window.location.pathname.replace(/\/$/, "") : null} onDismissLink={dismissLink}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
       pending={pending} onAddFiles={addFiles} onChooseKind={chooseKind} onRemovePending={(key) => { dropPending(key); input.current?.focus(); }}
@@ -371,6 +396,8 @@ export type ChatViewProps = {
   notice: ChatNotice | null; links?: ChatLink[]; undos: ChatUndo[];
   /** The download cards Eve made her, as the server lists them: Download fetches from the page's own download. */
   downloads?: DownloadOffer[]; onDismissDownload?: (offer: DownloadOffer) => void;
+  /** The "Today" brief the empty chat, or one from an earlier day, opens on (left out, none is drawn); `onRetryBrief` asks for it again. */
+  brief?: BriefView; onRetryBrief?: () => void;
   /** The open page's path while it has unsaved edits: a card for the record it edits warns. */
   unsavedPage?: string | null;
   draft: string; setDraft: (draft: string) => void;
@@ -382,7 +409,7 @@ export type ChatViewProps = {
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, live = { label: null, draft: "" }, restoring = false, catchingUp = false, onNew, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
+  messages, isRunning, live = { label: null, draft: "" }, restoring = false, catchingUp = false, onNew, threadError, proposals, busyId, notice, links = [], undos, brief, onRetryBrief, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
   pending = [], onAddFiles, onChooseKind, onRemovePending, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
 }: ChatViewProps) {
   const dragDepth = React.useRef(0);
@@ -428,6 +455,7 @@ export function ChatView({
         {visible.length === 0 && !restoring && (
           <div className="flex flex-col gap-3">
             <p className="text-sm">Hi, I’m Eve. Ask me anything about the club, or tell me what to change.</p>
+            {brief && <TodayBrief view={brief} onAsk={onSend} onRetry={onRetryBrief} />}
             <div className="flex flex-col items-start gap-2">
               {STARTERS.map((starter) => (
                 <Button key={starter} variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => onSend(starter)}>{starter}</Button>
@@ -452,6 +480,7 @@ export function ChatView({
           // read nowhere until the finished answer lands above, which the log announces once.
           <div className="eve-answer" aria-live="off" aria-busy="true" data-testid="eve-draft"><Answer text={shown} streaming onSend={onSend} /></div>
         )}
+        {visible.length > 0 && brief && <div className="eve-new-day"><TodayBrief view={brief} onAsk={onSend} onRetry={onRetryBrief} /></div>}
         {(isRunning || catchingUp) && <Loading>{(isRunning && live.label) || "Eve is working…"}</Loading>}
         {proposals.map((proposal) => (
           <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} unsaved={!!proposal.page && proposal.page === unsavedPage} onDecide={(decision) => onDecide(proposal, decision)}

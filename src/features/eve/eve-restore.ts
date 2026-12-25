@@ -20,8 +20,8 @@ const MAX_BYTES = 8 * 1024 * 1024;
 type Fact = { type?: string; data?: Record<string, unknown> };
 type Line = { at?: unknown; facts?: Fact[]; progress?: unknown; $eve?: string };
 
-/** `answering`: her last message's turn wasn't over when the stream was read, so its answer is still to come. */
-export type Restored = { sessionId: string; line: number; messages: Message[]; answering: boolean };
+/** `answering`: her last message's turn wasn't over when the stream was read, so its answer is still to come. `lastAt`: when it was last used. */
+export type Restored = { sessionId: string; line: number; messages: Message[]; answering: boolean; lastAt: number | null };
 
 /** The conversation as the stream holds it, or null when there is none to bring back. */
 export async function restoreConversation(now = Date.now()): Promise<Restored | null> {
@@ -94,5 +94,5 @@ export function rebuild(sessionId: string, stream: string, now = Date.now()): Re
   }
   // Past Eve's own idle day the conversation has ended there; with no line dated, nothing says it hasn't, so it stays.
   if (Number.isFinite(lastAt) && now - lastAt > IDLE_MS) return null;
-  return messages.length ? { sessionId, line, messages, answering } : null;
+  return messages.length ? { sessionId, line, messages, answering, lastAt: Number.isFinite(lastAt) ? lastAt : null } : null;
 }

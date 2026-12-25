@@ -45,6 +45,7 @@ import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
 import { PEOPLE_OPS } from "./ops/people.server";
 import { SITE_OPS } from "./ops/site.server";
+import { todayBrief } from "@/features/eve/today.server";
 import { UPLOAD_OPS } from "./ops/uploads.server";
 
 export type { EveOperation, Outcome } from "./define.server";
@@ -251,6 +252,9 @@ const OPERATIONS: Record<string, EveOperation> = {
   get_badge_rules: read("members", "Show how each badge is earned", "{}", (c) => badgeRules(c)),
   list_stars_of_the_month: read("members", "List the Stars of the Month", "{}", (c) => starsOfTheMonth(c)),
   list_weekly_questions: read("members", "List the weekly Lexicon questions and how many answered", "{}", (c) => adminWeeks(c)),
+
+  // Today: what waits on the admin, what is coming up in the next seven New York days, and what went wrong.
+  get_today_brief: read("today", "Show today's brief: what waits on the admin (the applications, messages, reviews, headshot and Zoom requests behind Home's counts, longest first), the events in the next 7 New York days with how many are going, and what went wrong (emails that failed, billing jobs that gave up, members past due)", "{}", (c) => todayBrief(c)),
 
   // Inbox
   list_inbox: read("inbox", "List inbox messages", "{}", (c) => admin.adminInbox(c)),

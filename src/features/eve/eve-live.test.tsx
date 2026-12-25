@@ -4,6 +4,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 import EveChat from "./EveChat";
 
 afterEach(() => {

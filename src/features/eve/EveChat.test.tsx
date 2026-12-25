@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderWithQueries } from "@/test/dom";
 import { holdUnsavedWork } from "@/app/layout/unsaved-work";
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 import EveChat from "./EveChat";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 

@@ -4,6 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+import { fake } from "@/test/fake-fns";
+import { TODAY_BRIEF } from "@/showcase/admin-tools-fixtures";
 import EveChat from "./EveChat";
 import { rebuild, restoreConversation } from "./eve-restore";
 
@@ -186,6 +189,24 @@ describe("the chat after a reload", () => {
     expect(await screen.findByText("Two joined last week.", undefined, { timeout: 5_000 })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Eve is working…")).toBeNull());
     expect(screen.getAllByText("And last week?")).toHaveLength(1);
+  });
+
+  it("one last used on an earlier New York day opens with today's brief under it, until she writes; one from today has none", async () => {
+    fake.reset();
+    fake.results.push(TODAY_BRIEF);
+    vi.setSystemTime(NOW + 20 * 3_600_000); // the next morning, within Eve's idle day
+    open();
+    expect(await screen.findByRole("region", { name: "Today" })).toBeTruthy();
+    expect(screen.getByText("Who is new this week?")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Eve" }), { target: { value: "Anyone else?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Today" })).toBeNull());
+    cleanup();
+    fake.reset();
+    vi.setSystemTime(NOW);
+    open();
+    await screen.findByText("Who is new this week?");
+    expect(fake.calls).toEqual([]);
   });
 
   it("New conversation ends it at Eve and starts empty; the next message opens a new one", async () => {
