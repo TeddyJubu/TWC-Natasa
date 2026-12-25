@@ -53,4 +53,19 @@ describe("answerParts", () => {
       expect(so("A sentence.")).toEqual({ before: "A sentence.", card: "", after: "" });
     });
   });
+
+  it("holds back a link that is only partly there, whole or not at all, and leaves a finished text alone", () => {
+    const whole = "Open [the member list](/admin/members?q=Rosa) to see them.";
+    for (let at = 0; at <= whole.length; at += 1) {
+      const shown = answerParts(whole.slice(0, at), true).before;
+      expect(shown, whole.slice(0, at)).not.toMatch(/\[[^\]]*$|\]\([^)]*$|\]$/);
+    }
+    expect(answerParts(whole, true).before).toBe(whole);
+    expect(answerParts("Open [the member l", true).before).toBe("Open");
+    expect(answerParts("Open [a](/admin/me", true).before).toBe("Open");
+    expect(answerParts("Open [a](/admin/me").before).toBe("Open [a](/admin/me");
+    // After a card too, but never into the card's own code, whose brackets are its lists.
+    expect(answerParts("```openui-lang\nroot = Card([t])\n```\n\nSee [her", true).after).toBe("See");
+    expect(answerParts("Rows:\n\n```openui-lang\nroot = Card([tbl, [", true).card).toBe("root = Card([tbl, [");
+  });
 });
