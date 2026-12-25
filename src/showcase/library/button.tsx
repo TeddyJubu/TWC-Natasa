@@ -46,6 +46,7 @@ const entry: Entry = {
         <State name="danger-quiet"><Button size="compact" variant="danger-quiet">Remove</Button></State>
       </Stage>
       <Stage title="On an ink field" on="ink"><Button variant="paper">Join us</Button></Stage>
+      <Stage title="On an ink card" on="ink"><Button variant="butter">Upgrade to Business</Button></Stage>
       <Stage title="On cobalt" on="cobalt"><Button variant="on-cobalt">Become a Member</Button></Stage>
       <Stage title="As links">
         <State name="ButtonLink"><ButtonLink to="/events">See events</ButtonLink></State>

@@ -50,6 +50,10 @@ const entry: Entry = {
           <State name="suggestions (list)" className={box}><Suggest /></State>
         </Stage>
       ))}
+      <Stage title="bare · the card round it is the field (ui-bare)" on="app">
+        <State name="empty" className={box}><div className="ui-bare w-full border-2 border-sb-ink p-4"><Textarea bare aria-label="Post" placeholder="Share news" /></div></State>
+        <State name="invalid" className={box}><div className="ui-bare w-full border-2 border-sb-ink p-4"><Textarea bare aria-label="Post" aria-invalid placeholder="Share news" /></div></State>
+      </Stage>
       <Stage title="Dates, times, numbers and colours" on="app">
         <State name='type="date"' className={box}><Field label="Date" className="w-full"><Input type="date" defaultValue="2027-01-14" /></Field></State>
         <State name='type="time"' className={box}><Field label="Starts" className="w-full"><Input type="time" defaultValue="18:30" /></Field></State>

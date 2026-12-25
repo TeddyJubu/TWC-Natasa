@@ -42,6 +42,12 @@ const entry: Entry = {
         <State name="dots"><Demo label="Billing" look="words" dots options={o("Monthly", "Yearly, about two months free")} /></State>
         <State name="a form’s radios"><Demo label="What kind of post" look="words" name="demo-kind" options={o("Update", "Ask", "Offer", "Event")} /></State>
       </Stage>
+      <Stage title='look="chip" · the feed’s filters' on="app"><Demo label="Filter the feed" look="chip" options={o("All posts", "Astoria", "Asks & offers", "Events")} /></Stage>
+      <Stage title='FilterPill look="soft" · a composer’s kinds'>
+        <State name="off"><FilterPill look="soft" pressed={false}>Event</FilterPill></State>
+        <State name="on"><FilterPill look="soft" pressed>Ask</FilterPill></State>
+        <State name="disabled"><FilterPill look="soft" pressed={false} disabled>Offer</FilterPill></State>
+      </Stage>
       <Stage title='look="list"'><Demo label="Teams" look="list" className="w-64" options={o("The Collective", "Constellation leads", "Advisors")} /></Stage>
     </>
   ),

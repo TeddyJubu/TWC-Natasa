@@ -42,6 +42,7 @@ const entry: Entry = {
       <Stage title='look="pill" · a form, an automation' on="app"><Demo /></Stage>
       <Stage title='size="compact" · a toolbar' on="app"><Unread /></Stage>
       <Stage title='look="outline"'><Demo look="outline" names={["Log in", "Create account"]} /></Stage>
+      <Stage title='look="words" · the feed’s toolbar' on="app"><Demo look="words" names={["Your constellation", "Following"]} /></Stage>
       <Stage title="TabLinks · an admin area, scrolling sideways below lg" on="app">
         <State name="current and others" className="w-full">
           <TabLinks label="Demo pages" name="demo" scrolls className="w-full">

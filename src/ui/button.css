@@ -30,6 +30,7 @@
 .twc-btn--blue { --btn-bg: var(--color-sb-cobalt); --btn-bg-hover: color-mix(in srgb, var(--color-sb-cobalt) 86%, black); }
 .twc-btn--paper { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* for ink fields, so its ring is paper too */
 .twc-btn--on-cobalt { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-cobalt); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* its ring sits on cobalt, where ink is 2.1:1 */
+.twc-btn--butter { --btn-bg: var(--color-sb-band-butter); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--color-sb-butter); --ui-focus: var(--color-sb-paper); } /* the one bright pill on an ink card */
 .twc-btn--danger { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
 /* `outline-quiet` and `danger-quiet`, one per row of a long list: on a phone, words still 44px tall, underlined, with no
    pill (cobalt, or wine for danger); from 641px the pill. A confirm it opens keeps its pill. */

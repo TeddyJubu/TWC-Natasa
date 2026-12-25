@@ -16,6 +16,8 @@
 .ui-pill:disabled:not([aria-pressed="true"]) { opacity: var(--ui-disabled); }
 .ui-pill:disabled { cursor: not-allowed; }
 .ui-pill[aria-pressed="true"] { background: var(--ui-fill); color: var(--color-sb-paper); }
+/* Soft: a word on the page's ground with no edge; chosen, it is ink like every other. */
+.ui-pill--soft { --pill-bg: var(--color-sb-ground); min-height: 40px; padding: 0 18px; border-color: transparent; font: 500 14px/1.2 var(--font-sans); letter-spacing: 0; text-transform: none; }
 /* In a row the ink is the one mark sliding behind the words, and the chosen pill is clear over it. */
 .ui-picks > .ui-slide { border-radius: var(--ui-radius-control); background: var(--ui-fill); }
 .ui-picks[data-slide] > .ui-pill[aria-pressed="true"] { background: transparent; border-color: transparent; }
@@ -30,6 +32,16 @@
 .ui-picks--words > .ui-slide { top: calc(0.5lh + 1px); height: auto; translate: var(--slide-x) calc(var(--slide-y) + var(--slide-h) / 2); border-top: 1px solid currentColor; border-radius: 0; background: none; color: var(--color-sb-ink); }
 .ui-picks--words:not([data-slide]) > .ui-word:is([aria-pressed="true"], :has(> :checked)) { text-decoration: underline; text-underline-offset: 4px; }
 
+/* ---- Chips: plain words, the chosen one paper on a 34px ink pill inside its 44px target ---- */
+.ui-picks--chip { align-items: center; gap: 0 2px; font-size: 14px; }
+.ui-picks--chip > .ui-word { position: relative; isolation: isolate; padding: 0 14px; border-radius: var(--ui-radius-control); color: var(--color-sb-ink); }
+.ui-picks--chip > .ui-word:is([aria-pressed="true"], :has(> :checked)) { color: var(--color-sb-paper); }
+.ui-picks--chip > .ui-word::before { content: ""; position: absolute; inset: 5px 0; z-index: -1; border-radius: var(--ui-radius-control); }
+@media (hover: hover) { .ui-picks--chip > .ui-word:hover:not(:disabled, [aria-pressed="true"])::before { background: var(--ui-tint); } }
+.ui-picks--chip:not([data-slide]) > .ui-word:is([aria-pressed="true"], :has(> :checked))::before { background: var(--ui-fill); }
+.ui-picks--chip > .ui-slide { background: none; }
+.ui-picks--chip > .ui-slide::before { content: ""; position: absolute; inset: 5px 0; border-radius: var(--ui-radius-control); background: var(--ui-fill); }
+
 /* ---- A column of names over hairlines, an ink bar beside the chosen one ---- */
 .ui-picks--list { display: grid; gap: 0; border-top: 1px solid var(--color-sb-ink); }
 .ui-picks--list > .ui-word { justify-items: start; min-height: 39px; padding: 9px 0 9px 12px; border-bottom: 1px solid var(--color-sb-stone-rule); border-radius: 0; text-align: left; font-size: 14px; }
@@ -37,8 +49,9 @@
 .ui-picks--list:not([data-slide]) > .ui-word[aria-pressed="true"] { box-shadow: inset 2px 0 0 var(--color-sb-ink); }
 
 @media (max-width: 640px) {
-  .ui-pill--sm, .ui-pill--xs, .ui-picks--list > .ui-word { min-height: 44px; }
+  .ui-pill--sm, .ui-pill--xs, .ui-pill--soft, .ui-picks--list > .ui-word { min-height: 44px; }
   .ui-word { min-width: 44px; }
+  .ui-picks--chip > .ui-word { padding: 0 11px; }
   /* One line that runs out to the screen's edges and fades there, so a cut pill reads as more to slide to. */
   .ui-picks--scrolls {
     flex-wrap: nowrap; width: calc(100% + var(--twc-gut, 20px) * 2); max-width: none; margin-inline: calc(var(--twc-gut, 20px) * -1); padding: 4px var(--twc-gut, 20px); /* the line's width, never its pills': it scrolls, it doesn't push the page */
@@ -58,6 +71,8 @@
 /* Colours are the system's here, so the chosen one needs the system's own mark. */
 @media (forced-colors: active) {
   .ui-pill[aria-pressed="true"], .ui-picks[data-slide] > .ui-pill[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
-  .ui-picks:not(.ui-picks--words) > .ui-slide { background: Highlight; }
+  .ui-picks:not(.ui-picks--words, .ui-picks--chip) > .ui-slide { background: Highlight; }
+  .ui-picks--chip > .ui-slide { display: none; }
+  .ui-picks--chip > .ui-word[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 }

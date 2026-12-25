@@ -1,7 +1,6 @@
-// The members' newsfeed (DESIGN.md "Newsfeed"), the canvas's feed(): its page head, the composer and the posts, newest
-// first, with the side column in the canvas's order (her constellation, what's coming up, her channels in the rooms, and
-// for a Member what Business adds), then what only the site has: neighbors to meet, her pass, the house rule and Write
-// an article. Two tabs say whose posts: her constellation's or, inside it, only those of the members she follows
+// The members' newsfeed (DESIGN.md "Newsfeed"), a butter head, then three columns: her side on the left (her pass, her
+// channels in the rooms, her constellation's links and the house rule), the composer and the posts, newest first, and the
+// club's side on the right (what's coming up, neighbors to meet and, for a Member, what Business adds). Two tabs say whose posts: her constellation's or, inside it, only those of the members she follows
 // (`src/features/follows/`). /feed?post=<id>, a post's shared link, opens with that post first. Approved members and admins only.
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -46,9 +45,9 @@ export const Route = createFileRoute("/_authenticated/feed")({
 });
 
 const no4 = (n: number) => String(n).padStart(4, "0");
-/** Gatherings in the side column, the canvas's three. */
+/** Gatherings in the side column. */
 const COMING_UP = 3;
-/** Channels in the side column, the canvas's six. */
+/** Channels in the side column. */
 const CHANNELS_SHOWN = 6;
 /** The weekly question comes after this many posts, so the newest words lead the page. */
 const BEFORE_WEEKLY = 3;
@@ -117,7 +116,7 @@ function FeedPage() {
   const nobody = scope === "following" && follows.data?.length === 0;
   const list = (
     <>
-      <FilterPills label="Filter the feed" look="words" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
+      <FilterPills label="Filter the feed" look="chip" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
       {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
           so under the list (below), not as the whole read failing. */}
       <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
@@ -139,7 +138,7 @@ function FeedPage() {
       </QueryGate>
       {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
       {feed.hasNextPage ? (
-        <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
+        <ShowMore variant="primary" className="air-feed-more" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
       ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
     </>
   );
@@ -151,17 +150,18 @@ function FeedPage() {
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">
-          <section className="twc-phd">
+          <section className="twc-phd air-feed-head">
+            <h1>The feed<span aria-hidden>.</span></h1>
             <div>
-              <span className="twc-eyebrow">{home ?? "Members"}</span>
-              <h1>The <i>feed</i></h1>
               <p className="twc-lede">{lede}</p>
+              <p className="twc-eyebrow">{home ?? "Members"}</p>
+              {/* Its line is kept free until the feed has said, so nothing moves. */}
+              <p className="air-feed-week">{head && (head.week ? `${head.week} new this week` : "Quiet this week")}</p>
             </div>
           </section>
 
-          <section className="air-sec">
-          <div className="air-two">
-          <div className="min-w-0">
+          <section className="air-feed-cols">
+          <div className="air-feed-stream">
             {viewer.isError && !viewer.data ? (
               <LoadError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
@@ -176,10 +176,10 @@ function FeedPage() {
             ) : (
               <>
                 {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
-                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} />}
+                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} who={{ name, image: own?.avatarUrl }} />}
                 {canFollow ? (
                   <Tabs value={scope} onChange={setView} className="contents">
-                    <TabList label="Which posts" className="air-feed-scope">
+                    <TabList label="Which posts" look="words" className="air-feed-scope">
                       <Tab value="all">{viewer.data.admin ? "Every constellation" : "Your constellation"}</Tab>
                       <Tab value="following">Following</Tab>
                     </TabList>
@@ -192,27 +192,27 @@ function FeedPage() {
           </div>
 
           {member && (
-            <aside aria-label="Your constellation and what’s coming up" className="air-side air-feed-side">
-              <Section side title="Your constellation">
-                <p className="text-app-muted">{home ?? "Choose your neighborhood on your profile."}</p>
-                <p className="air-feed-go">
-                  {rooms && <TextLink look="tool" to="/rooms">Who’s online →</TextLink>}
-                  <TextLink look="tool" to="/directory">Who’s in the directory →</TextLink>
-                </p>
-              </Section>
-              <ComingUp userId={user.id} />
-              {rooms && <Channels />}
-              {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
-              <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
-              <FeedPass own={own} name={name} mine={head?.mine} />
-              <div className="air-feed-why">
-                <p>Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
-                {head && <p>{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
-                <p className="air-feed-go"><TextLink look="tool" to="/my-articles">Write an article →</TextLink></p>
+            <aside aria-label="Your constellation and what’s coming up" className="air-feed-side">
+              <div className="air-feed-rail">
+                <FeedPass own={own} name={name} mine={head?.mine} />
+                {rooms && <Channels />}
+                <Section side title="Your constellation">
+                  {!home && <p className="text-app-muted">Choose your neighborhood on your profile.</p>}
+                  <p className="air-feed-go">
+                    {rooms && <TextLink look="tool" to="/rooms">Who’s online</TextLink>}
+                    <TextLink look="tool" to="/directory">Who’s in the directory</TextLink>
+                    <TextLink look="tool" to="/my-articles">Write an article</TextLink>
+                  </p>
+                </Section>
+                <p className="air-feed-why">Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
+              </div>
+              <div className="air-feed-rail">
+                <ComingUp userId={user.id} />
+                <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
+                {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               </div>
             </aside>
           )}
-          </div>
           </section>
           <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
         </main>
@@ -222,9 +222,9 @@ function FeedPage() {
 }
 
 /** The composer, once the feed has said whom her posts reach; a member with no constellation is shown the way to one instead, above any draft she had started. */
-function Compose({ to, hood }: { to: Feed["to"] | undefined; hood: string | null }) {
+function Compose({ to, hood, who }: { to: Feed["to"] | undefined; hood: string | null; who: React.ComponentProps<typeof Composer>["who"] }) {
   return (
-    <Composer to={to} nowhere={<Notice className="text-sm">
+    <Composer to={to} who={who} nowhere={<Notice className="text-sm">
       {hood ? <p>Posts stay in the writer’s constellation, and {hood} isn’t in one of the five yet.</p>
         : <p>Posts stay in the writer’s constellation. <TextLink to="/account" hash="where">Choose your neighborhood</TextLink> to read and write yours.</p>}
     </Notice>} />
@@ -259,10 +259,10 @@ function Channels() {
 /** What Business adds for a Member, in the words of what the site does for it today. */
 function Upgrade() {
   return (
-    <section aria-labelledby="feed-upgrade" className="air-feed-up twc-c-cobalt">
-      <h2 id="feed-upgrade">Reach every <i>constellation</i></h2>
+    <section aria-labelledby="feed-upgrade" className="air-feed-up twc-c-ink">
+      <h2 id="feed-upgrade">Reach every constellation</h2>
       <p>Business members use the chat rooms of all five constellations, come first in search and post their own offers.</p>
-      <ButtonLink to="/membership" variant="on-cobalt" size="small">Upgrade to Business</ButtonLink>
+      <ButtonLink to="/membership" variant="butter">Upgrade to Business</ButtonLink>
     </section>
   );
 }
@@ -276,15 +276,13 @@ function FeedPass({ own, name, mine }: { own: ProfileData | null | undefined; na
   return (
     <section aria-label="Your member pass" className={cn("air-feed-pass", `pass--${p?.card_color ?? "mustard"}`)}>
       <p className="air-feed-pass-top"><b>Member card</b>{n != null && <span>No. {no4(n)}</span>}</p>
-      <div className="air-feed-pass-who">
-        <Avatar name={name} src={own?.avatarUrl} size="2xl" />
-        <div className="min-w-0"><p className="air-feed-pass-name">{name}</p>{caption && <p className="air-feed-pass-cap">{caption}</p>}</div>
-      </div>
-      <div aria-hidden className="air-feed-pass-perf" />
+      <Avatar name={name} src={own?.avatarUrl} size="3xl" />
+      <p className="air-feed-pass-name">{name}</p>
+      {caption && <p className="air-feed-pass-cap">{caption}</p>}
       {mine && (
         <dl className="air-feed-pass-tally">
-          <div><dt>Posts</dt><dd>{mine.posts}</dd></div>
-          <div><dt>Loves</dt><dd>{mine.loves}</dd></div>
+          <div><dt>{mine.posts === 1 ? "post" : "posts"}</dt><dd>{mine.posts}</dd></div>
+          <div><dt>{mine.loves === 1 ? "love" : "loves"}</dt><dd>{mine.loves}</dd></div>
         </dl>
       )}
     </section>
@@ -301,7 +299,7 @@ function Neighbors({ userId, hood, onOpen }: { userId: string; hood: string | nu
       <ul>
         {list.map((m) => (
           <li key={m.id}>
-            <OpenRow media={<Avatar name={m.name} src={m.image} size="sm" />} title={m.name} note={[m.role, m.area].filter(Boolean).join(" · ")}
+            <OpenRow media={<Avatar name={m.name} src={m.image} size="xl" />} title={m.name} note={[m.role, m.area].filter(Boolean).join(" · ")}
               aria-haspopup="dialog" onClick={() => onOpen(m)} />
           </li>
         ))}
@@ -318,7 +316,7 @@ function ComingUp({ userId }: { userId: string }) {
   const thisMonth = eventWhen(new Date().toISOString()).month;
   if (next.length === 0) return null;
   return (
-    <Section side title="Coming up">
+    <Section side title="Coming up" action={<p className="air-feed-go"><TextLink look="tool" to="/calendar">The calendar</TextLink></p>}>
       <ul className="air-evlist">
         {next.map((e) => {
           const when = eventWhen(e.starts_at);
@@ -339,7 +337,6 @@ function ComingUp({ userId }: { userId: string }) {
           );
         })}
       </ul>
-      <p className="air-feed-go"><TextLink look="tool" to="/calendar">The calendar →</TextLink></p>
     </Section>
   );
 }

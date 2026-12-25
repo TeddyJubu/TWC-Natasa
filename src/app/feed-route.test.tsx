@@ -72,13 +72,13 @@ describe("/feed", () => {
 
   it("is one h1 under her constellation, with no skipped headings, the week's count and her tally", () => {
     const { container } = renderWithQueries(<Page />, seed());
-    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed"]);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed."]);
     expect(headingSkips(container)).toEqual([]);
     expect(container.querySelector(".twc-phd .twc-eyebrow")!.textContent).toBe("Western Queens · Live");
     // A post stays in its writer's constellation (src/server/reach.ts); the composer names it.
     expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from your constellation.");
     expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
-    expect(within(screen.getByRole("complementary")).getByText("14 new this week")).toBeTruthy();
+    expect(within(container.querySelector<HTMLElement>(".twc-phd")!).getByText("14 new this week")).toBeTruthy();
     const pass = screen.getByRole("region", { name: "Your member pass" });
     expect(pass.className).toContain("pass--rose");
     expect(within(pass).getByText("No. 0011")).toBeTruthy();
@@ -587,7 +587,7 @@ describe("/feed", () => {
       renderWithQueries(<Page />, seed());
       for (const [name, id] of [[/^Offer from Yuna Park/, "p1"], [/^Ask from Rosa/, "p2"]] as const) {
         const button = within(post(name)).getByRole("button", { name: "Share" });
-        expect(button.textContent).toBe("Share ↗");
+        expect(button.textContent).toBe("Share");
         fireEvent.click(button);
         const links = (await screen.findAllByRole("link", { name: /^(Facebook|Email)/, hidden: true })).map((a) => decodeURIComponent(a.getAttribute("href")!));
         expect(links[0]).toContain(`${window.location.origin}/feed?post=${id}`);

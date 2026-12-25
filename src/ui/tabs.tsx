@@ -6,8 +6,8 @@ import { Tabs as Root, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
 import { moveAlong, useSlide } from "./slide";
 
-/** `pill` a switch in one ring; `outline` a pill each, on the public pages. */
-export type TabLook = "pill" | "outline";
+/** `pill` a switch in one ring; `outline` a pill each, on the public pages; `words` bold words over an ink line, for a feed's toolbar. */
+export type TabLook = "pill" | "outline" | "words";
 
 /** `className="contents"` lets the list and the panels take the page's own gaps. */
 export function Tabs<T extends string>({ value, onChange, className, children }: { value: T; onChange: (value: T) => void; className?: string; children: React.ReactNode }) {
@@ -28,7 +28,7 @@ export function TabList({ label, look = "pill", size, className, children }: { l
 /** One tab. `controls` names a panel that isn't a TabPanel: one form whose words change with the tab. `label` is its name in one piece when it holds a `Count`. */
 export function Tab({ value, id, controls, label, children }: { value: string; id?: string; controls?: string; label?: string; children: React.ReactNode }) {
   return (
-    <TabsTab value={value} id={id} aria-label={label} {...(controls && { "aria-controls": controls })} className="ui-tab"
+    <TabsTab value={value} id={id} aria-label={label} {...(controls && { "aria-controls": controls })} data-text={typeof children === "string" ? children : undefined} className="ui-tab"
       // Partly past the edge of a row that scrolls, it comes into view when chosen.
       onClick={(e: React.MouseEvent<HTMLElement>) => e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "center" })}>
       {children}

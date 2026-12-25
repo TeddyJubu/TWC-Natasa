@@ -25,9 +25,9 @@ const entry: Entry = {
         <State name="Like, on"><ActButton icon="heart" pressed count={4} aria-label="Like, 4">Like</ActButton></State>
         <State name="busy (on its way)"><ActButton icon="heart" pressed count={4} busy aria-label="Like, 4">Like</ActButton></State>
         <State name="disabled"><ActButton icon="heart" pressed={false} count={0} disabled aria-label="Like, 0">Like</ActButton></State>
-        <State name="Comment"><ActButton aria-label="Comment">Comment</ActButton></State>
-        <State name="Comment, 2"><ActButton count={2} aria-label="Comment, 2">Comment</ActButton></State>
-        <State name="Share"><ActButton>Share <span aria-hidden>↗</span></ActButton></State>
+        <State name="Comment"><ActButton icon="message-circle" aria-label="Comment">Comment</ActButton></State>
+        <State name="Comment, 2"><ActButton icon="message-circle" count={2} aria-label="Comment, 2">Comment</ActButton></State>
+        <State name="Share"><ActButton icon="share-2">Share</ActButton></State>
       </Stage>
       <Stage title="Press them" on="app">
         <State name="Like: pops, counts up"><LikeDemo /></State>
