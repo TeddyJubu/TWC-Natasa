@@ -69,7 +69,7 @@ export function readTrace(stdout: string): { liveMb: number; output: string } {
 export function shard(arg?: string): typeof GROUPS {
   if (arg === undefined) return GROUPS;
   const [, index, count] = (/^--shard=(\d+)\/(\d+)$/.exec(arg) ?? []).map(Number);
-  if (!index || !count || index > count) throw new Error(`lint: expected --shard=<n>/<of>, got ${arg}`);
+  if (!index || !count || index > count || count > GROUPS.length) throw new Error(`lint: expected --shard=<n>/<of>, got ${arg}`);
   return GROUPS.filter((_, i) => i % count === index - 1);
 }
 

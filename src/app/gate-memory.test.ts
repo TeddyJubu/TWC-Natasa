@@ -54,7 +54,7 @@ describe("the gate's typecheck fits its unit's memory", () => {
     expect(shard()).toEqual(GROUPS);
     const names = [...shard("--shard=1/2"), ...shard("--shard=2/2")].map(({ name }) => name);
     expect(names.sort()).toEqual(GROUPS.map(({ name }) => name).sort());
-    for (const bad of ["--shard=0/2", "--shard=3/2", "--shard=1", "src"]) expect(() => shard(bad), bad).toThrow("--shard=");
+    for (const bad of ["--shard=0/2", "--shard=3/2", "--shard=1", "--shard=1/99", "src"]) expect(() => shard(bad), bad).toThrow("--shard=");
   });
 
   it("reads the heap a full collection left live from V8's trace, and drops the trace from the output", () => {
