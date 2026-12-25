@@ -228,11 +228,13 @@ export function createEveLLM(): EveLLM {
               run.cursor = { ...run.cursor, line: run.cursor.line + 1 };
               // A progress record (it takes a line of its own): text on its way. Only this message's turn, as with the facts.
               const progress = record.progress;
-              if (progress?.type === "content.delta" && (!run.deliveryId || (run.turnId && turnOf(progress) === run.turnId))) {
+              // Only a part's first piece names its kind and its turn; the rest carry the part's id alone, so they are this turn's
+              // when their first piece was.
+              if (progress?.type === "content.delta") {
                 const { partId, kind, delta } = progress.data ?? {};
                 if (typeof partId === "string" && typeof delta === "string" && !finished.has(partId)) {
-                  if (kind === "text") drafts.set(partId, delta);
-                  else if (kind === undefined && drafts.has(partId)) drafts.set(partId, drafts.get(partId) + delta);
+                  if (kind === undefined) { if (drafts.has(partId)) drafts.set(partId, drafts.get(partId) + delta); }
+                  else if (kind === "text" && (!run.deliveryId || (run.turnId && turnOf(progress) === run.turnId))) drafts.set(partId, delta);
                   show();
                 }
               }

@@ -15,7 +15,7 @@ afterEach(() => {
 const encoder = new TextEncoder();
 const push = (turnId: string) => ({
   consumed: { facts: [{ type: "delivery.consumed", data: { deliveryId: "d1", turnId, parts: [] } }] },
-  delta: (piece: string, kind?: string) => ({ progress: { type: "content.delta", scope: { turnId }, data: { partId: "r.1", ...(kind ? { kind } : {}), delta: piece } } }),
+  delta: (piece: string, kind?: string) => ({ progress: { type: "content.delta", ...(kind ? { scope: { turnId } } : {}), data: { partId: "r.1", ...(kind ? { kind } : {}), delta: piece } } }),
   call: (label: string) => ({ facts: [{ type: "call.requested", scope: { turnId }, data: { callId: "c1", capability: { kind: "tool", name: "read", label }, input: {} } }] }),
   reply: (value: string) => ({ facts: [{ type: "content.completed", scope: { turnId }, data: { partId: "r.1", kind: "text", phase: "reply", value } }] }),
   settled: { facts: [{ type: "turn.settled", scope: { turnId }, data: { turnId, outcome: "completed" } }] },

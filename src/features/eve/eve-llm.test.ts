@@ -284,7 +284,8 @@ describe("Eve's chat client", () => {
     expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session"]);
   });
 describe("an answer as it arrives", () => {
-  const delta = (turnId: string, partId: string, piece: string, kind?: string): Line => ({ progress: { type: "content.delta", scope: { turnId, runId: "r" }, data: { partId, ...(kind ? { kind } : {}), delta: piece } } });
+  // As Eve sends them: only a part’s first piece carries its kind and scope.
+  const delta = (turnId: string, partId: string, piece: string, kind?: string): Line => ({ progress: { type: "content.delta", ...(kind ? { scope: { turnId, runId: "r" } } : {}), data: { partId, ...(kind ? { kind } : {}), delta: piece } } });
   const narration = (turnId: string, partId: string, value: string): Line => ({ facts: [{ type: "content.completed", scope: { turnId }, data: { partId, kind: "text", phase: "narration", value } }] });
   const reply = (turnId: string, partId: string, value: string): Line => ({ facts: [{ type: "content.completed", scope: { turnId }, data: { partId, kind: "text", phase: "reply", value } }] });
   const call = (turnId: string, callId: string, label?: string, extra: Record<string, unknown> = {}): Line => ({ facts: [{ type: "call.requested", scope: { turnId }, data: { callId, capability: { kind: "tool", name: "read", ...(label ? { label } : {}), ...extra }, input: {} } }] });
