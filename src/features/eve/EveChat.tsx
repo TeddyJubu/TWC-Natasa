@@ -1,6 +1,6 @@
 // Eve's chat panel: OpenUI's headless chat, answers rendered with the shadcn component library, and the confirm cards.
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatProvider, useThread, type Message } from "@openuidev/react-headless";
 import { BuiltinActionType, Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { ArrowUp, Square, X } from "lucide-react";
@@ -21,6 +21,8 @@ import { ProposalCard, type Proposal } from "./ProposalCard";
 import { DownloadCard } from "./DownloadCard";
 import type { DownloadOffer } from "./download-file";
 import { doneLine } from "./proposal-change";
+import { TodayBrief, type BriefView } from "./TodayBrief";
+import { todayBriefQuery } from "./today-query";
 import { putReplyDraft } from "../mail/drafts";
 import "./eve.css";
 
@@ -38,7 +40,8 @@ export type PendingUpload = { key: string; file?: File; kind?: EveUploadKind; na
 
 type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true; note?: string; proposalId?: string };
 
-const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
+// "What’s waiting on me today?" is the brief above them (TodayBrief), which needs no model call.
+const STARTERS = ["Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
 /** The newest changes to undo stand open; older ones fold away, so an hour's worth never buries the conversation. */
 const UNDOS_SHOWN = 3;
@@ -104,6 +107,9 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   const cancelMessage = useThread((s) => s.cancelMessage);
   const queryClient = useQueryClient();
   const { proposals, undos, downloads, refresh } = useProposals();
+  // The brief is read when the empty chat is opened (again), never on a timer, and without asking the model.
+  const brief = useQuery({ ...todayBriefQuery, refetchOnWindowFocus: false, refetchOnReconnect: false, ...(open && messages.length === 0 ? {} : { enabled: false }) });
+  const briefView: BriefView = brief.data ? { state: "ready", brief: brief.data } : brief.isError ? { state: "failed" } : { state: "loading" };
   const unsaved = useUnsavedWork();
   const [draft, setDraft] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -182,7 +188,8 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   }, [focusTo, notice, links, undos, proposals]);
   React.useEffect(() => {
     const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    // An empty chat stays at its top, where the brief starts.
+    if (el && (messages.length || proposals.length || downloads.length)) el.scrollTop = el.scrollHeight;
   }, [messages, proposals, downloads.length, isRunning]);
   useKeepPlace(log);
 
@@ -302,7 +309,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   return (
     <ChatView
       messages={messages} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} links={links} undos={undos}
-      downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
+      brief={briefView} onRetryBrief={() => void brief.refetch()} downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
       unsavedPage={unsaved ? window.location.pathname.replace(/\/$/, "") : null} onDismissLink={dismissLink}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
       pending={pending} onAddFiles={addFiles} onChooseKind={chooseKind} onRemovePending={(key) => { dropPending(key); input.current?.focus(); }}
@@ -316,6 +323,8 @@ export type ChatViewProps = {
   notice: ChatNotice | null; links?: ChatLink[]; undos: ChatUndo[];
   /** The download cards Eve made her, as the server lists them: Download fetches from the page's own download. */
   downloads?: DownloadOffer[]; onDismissDownload?: (offer: DownloadOffer) => void;
+  /** The "Today" brief the empty chat opens on (left out, none is drawn); `onRetryBrief` asks for it again. */
+  brief?: BriefView; onRetryBrief?: () => void;
   /** The open page's path while it has unsaved edits: a card for the record it edits warns. */
   unsavedPage?: string | null;
   draft: string; setDraft: (draft: string) => void;
@@ -327,7 +336,7 @@ export type ChatViewProps = {
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
+  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, brief, onRetryBrief, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
   pending = [], onAddFiles, onChooseKind, onRemovePending, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
 }: ChatViewProps) {
   const dragDepth = React.useRef(0);
@@ -370,6 +379,7 @@ export function ChatView({
         {visible.length === 0 && (
           <div className="flex flex-col gap-3">
             <p className="text-sm">Hi, I’m Eve. Ask me anything about the club, or tell me what to change.</p>
+            {brief && <TodayBrief view={brief} onAsk={onSend} onRetry={onRetryBrief} />}
             <div className="flex flex-col items-start gap-2">
               {STARTERS.map((starter) => (
                 <Button key={starter} variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => onSend(starter)}>{starter}</Button>

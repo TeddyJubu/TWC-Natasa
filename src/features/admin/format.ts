@@ -121,6 +121,13 @@ export const formatDateTime = (iso: string | null | undefined) =>
 export const formatDay = (day: string) =>
   new Date(`${day}T12:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 
+/** How long something has waited, from its calendar days: "Today", "1 day", "12 days", "3 weeks", "4 months". */
+export function waitedFor(days: number): string {
+  if (!(days > 0)) return "Today";
+  const [n, unit] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 // ---------- Neighborhoods: mirrors the checks in migration 0001 ----------
 export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
