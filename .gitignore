@@ -51,3 +51,8 @@ live-check-out/
 # The component workbench (scripts/component-lab.mjs)
 .lab-url
 .shots/
+
+# Environment files (security hygiene)
+.env
+.env.*
+!.env.example
