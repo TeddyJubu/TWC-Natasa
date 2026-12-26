@@ -9,6 +9,7 @@ import { fake } from "@/test/fake-fns";
 import { TODAY_BRIEF, TODAY_CAL_DOWN, TODAY_QUIET } from "@/showcase/admin-tools-fixtures";
 vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 import EveChat, { ChatView } from "./EveChat";
+import { setSiteNavigator } from "./site-nav";
 import { TodayBrief } from "./TodayBrief";
 import { askEve, type TodayBrief as Brief } from "./today";
 
@@ -74,6 +75,16 @@ describe("the brief as drawn", () => {
       "Draft a reply to Lena Marsh’s contact message (id msg-0002) for me to check.",
     ]);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("its links move with the app's router, so the chat stays open", () => {
+    const gone: string[] = [];
+    const drop = setSiteNavigator((path) => gone.push(path));
+    renderWithQueries(<TodayBrief view={{ state: "ready", brief: TODAY_BRIEF }} onAsk={() => {}} />);
+    fireEvent.click(screen.getByRole("link", { name: "Thursday supper" }));
+    fireEvent.click(screen.getByRole("link", { name: /See 3 more/ }));
+    drop();
+    expect(gone).toEqual(["/admin/events/evt-1", "/admin"]);
   });
 
   it("two people with one name get two different messages", () => {

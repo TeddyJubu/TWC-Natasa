@@ -23,6 +23,7 @@ const CATALOG = {
     op("list_stars_of_the_month", "read", "members", "List the Stars of the Month", "{}"),
     op("list_weekly_questions", "read", "members", "List the weekly Lexicon questions and how many answered", "{}"),
     op("list_weekly_answers", "read", "members", "List the answers to a week's question that members show", "{ week?: \"YYYY-MM-DD\" }"),
+    op("get_today_brief", "read", "today", "Show today's brief: what waits on the admin (the applications, messages, reviews, headshot and Zoom requests behind Home's counts, longest first), the events in the next 7 New York days with how many are going, and what went wrong (emails that failed, billing jobs that gave up, members past due)", "{}"),
     op("list_admin_activity", "read", "people", "List the admin activity log, newest first", "{ query?: string, pages?: 1-20 }"),
   ],
 };

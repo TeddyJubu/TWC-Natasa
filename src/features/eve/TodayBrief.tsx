@@ -4,7 +4,11 @@
 import * as React from "react";
 import { Button, Loading, TextAnchor, TextButton } from "@/ui";
 import { askEve, askLabel, briefIsEmpty, type BriefEvent, type BriefList, type BriefWaiting, type BriefWrong, type TodayBrief as Brief } from "./today";
+import { followSiteLink } from "./site-nav";
 import "./today.css";
+
+/** A link of the brief's: it moves with the router, as a link in an answer does, so the chat stays. */
+const PageLink = ({ href, ...props }: React.ComponentProps<typeof TextAnchor> & { href: string }) => <TextAnchor href={href} {...props} onClick={(event) => followSiteLink(event, href)} />;
 
 /** The brief as the chat holds it: on its way, not readable, or here. */
 export type BriefView = { state: "loading" } | { state: "failed" } | { state: "ready"; brief: Brief };
@@ -14,7 +18,7 @@ const going = (n: number | null) => (n === null ? "RSVPs elsewhere" : n === 0 ? 
 /** "See 3 more", to the page that has them all. */
 function More({ list, what }: { list: BriefList<unknown>; what: string }) {
   if (list.more <= 0) return null;
-  return <p className="eve-brief-more"><TextAnchor look="tool" href={list.rest}>{`See ${list.more} more`}<span className="sr-only"> {what}</span></TextAnchor></p>;
+  return <p className="eve-brief-more"><PageLink look="tool" href={list.rest}>{`See ${list.more} more`}<span className="sr-only"> {what}</span></PageLink></p>;
 }
 const Problem = ({ text }: { text?: string }) => (text ? <p className="eve-brief-note">{text}</p> : null);
 function Part({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
@@ -33,7 +37,7 @@ function WaitingRow({ item, onAsk }: { item: BriefWaiting; onAsk: (message: stri
       <div className="eve-brief-line">
         <span className="eve-brief-what">{[item.what, item.note].filter(Boolean).join(" · ")}</span>
         <span className="eve-brief-acts">
-          <TextAnchor look="tool" href={item.page}>Open<span className="sr-only"> {item.what.toLowerCase()} from {item.name}</span></TextAnchor>
+          <PageLink look="tool" href={item.page}>Open<span className="sr-only"> {item.what.toLowerCase()} from {item.name}</span></PageLink>
           <Button variant="outline" size="compact" aria-label={`${askLabel(item.kind)} for ${item.name}`} onClick={() => onAsk(askEve(item))}>{askLabel(item.kind)}</Button>
         </span>
       </div>
@@ -44,14 +48,14 @@ function WaitingRow({ item, onAsk }: { item: BriefWaiting; onAsk: (message: stri
 function EventRow({ item }: { item: BriefEvent }) {
   return (
     <li className="eve-brief-row">
-      <div className="eve-brief-line"><TextAnchor look="quiet" href={item.page} className="eve-brief-title">{item.title}</TextAnchor></div>
+      <div className="eve-brief-line"><PageLink look="quiet" href={item.page} className="eve-brief-title">{item.title}</PageLink></div>
       <div className="eve-brief-line"><span className="eve-brief-what">{item.day}, {item.time} · {going(item.going)}</span></div>
     </li>
   );
 }
 
 const WrongRow = ({ item }: { item: BriefWrong }) => (
-  <li className="eve-brief-row"><div className="eve-brief-line"><TextAnchor look="quiet" href={item.page}>{item.text}</TextAnchor></div></li>
+  <li className="eve-brief-row"><div className="eve-brief-line"><PageLink look="quiet" href={item.page}>{item.text}</PageLink></div></li>
 );
 
 /** The brief, or a quiet line while it comes or when it can't. The message field never waits on it. */
