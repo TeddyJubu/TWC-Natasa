@@ -1,10 +1,12 @@
 // The members' newsfeed (DESIGN.md "Newsfeed"), a butter head, then three columns: her side on the left (her pass, her
 // channels in the rooms, her constellation's links and the house rule), the composer and the posts, newest first, and the
-// club's side on the right (what's coming up, neighbors to meet and, for a Member, what Business adds). Two tabs say whose posts: her constellation's or, inside it, only those of the members she follows
-// (`src/features/follows/`). /feed?post=<id>, a post's shared link, opens with that post first. Approved members and admins only.
+// club's side on the right (what's coming up, what members talk about, neighbors to meet and, for a Member, what Business
+// adds). Tabs say whose posts: her constellation's; inside it, only those of the members she follows
+// (`src/features/follows/`); or the ones she saved. /feed?post=<id>, a post's shared link, opens with that post first;
+// ?q= is a search (words, or one #tag) and ?by= one member's posts, by her number. Approved members and admins only.
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { ring } from "@/app/layout/app-classes";
@@ -20,20 +22,28 @@ import { CONSTELLATIONS, conName } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
-import { feedPostQuery, feedQuery, type FeedPage as Feed, type FeedPost as Post } from "@/features/feed/queries";
+import { FeedDesk } from "@/features/feed/desk";
+import { useDesk } from "@/features/feed/desk-context";
+import { firstName } from "@/features/feed/format";
+import { freshen, useFollow, useMute } from "@/features/feed/mutations";
+import { feedNewsQuery, feedPostQuery, feedQuery, type FeedMember, type FeedPage as Feed, type FeedPost as Post } from "@/features/feed/queries";
 import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { followsQuery } from "@/features/follows/queries";
 import { areaOfPlace } from "@/features/applications/schema";
-import type { FeedFilter, FeedScope } from "@/features/feed/kinds";
+import { MAX_QUERY, type FeedFilter, type FeedScope } from "@/features/feed/kinds";
+import { errorMessage } from "@/features/account/helpers";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, Skeleton, Tab, TabList, TabPanel, Tabs, TextLink } from "@/ui";
+import { Avatar, Button, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, SearchField, Section, ShowMore, Skeleton, Tab, TabList, TabPanel, Tabs, TextButton, TextLink } from "@/ui";
 
-/** `post`: the post a shared link opens the feed with. */
-type Search = { post?: string };
+/** `post`: the post a shared link opens the feed with; `q`: what she searches for; `by`: one member's posts, by her number. */
+type Search = { post?: string; q?: string; by?: number };
+/** An address may spell a search of digits as a number, and a member's number as words. */
+const searchOf = (raw: unknown) => (typeof raw === "string" || typeof raw === "number" ? String(raw).trim().slice(0, MAX_QUERY) || undefined : undefined);
+const numberOf = (raw: unknown) => { const n = typeof raw === "string" && /^\d{1,7}$/.test(raw) ? Number(raw) : raw; return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined; };
 
 export const Route = createFileRoute("/_authenticated/feed")({
-  validateSearch: (raw: Record<string, unknown>): Search => ({ post: typeof raw.post === "string" && /^[\w-]{1,64}$/.test(raw.post) ? raw.post : undefined }),
+  validateSearch: (raw: Record<string, unknown>): Search => ({ post: typeof raw.post === "string" && /^[\w-]{1,64}$/.test(raw.post) ? raw.post : undefined, q: searchOf(raw.q), by: numberOf(raw.by) }),
   head: () => ({
     meta: [
       { title: "The feed — The Women’s Collective" },
@@ -49,6 +59,8 @@ const no4 = (n: number) => String(n).padStart(4, "0");
 const COMING_UP = 3;
 /** Channels in the side column. */
 const CHANNELS_SHOWN = 6;
+/** Pages that load by themselves as she nears the end; after them she asks for more, so the foot of the page can be reached. */
+const OPEN_PAGES = 3;
 /** The weekly question comes after this many posts, so the newest words lead the page. */
 const BEFORE_WEEKLY = 3;
 
@@ -63,7 +75,8 @@ function constellationLine(hood: string | null): string | undefined {
 
 function FeedPage() {
   const { user } = Route.useRouteContext();
-  const { post: sharedId } = Route.useSearch();
+  const { post: sharedId, q, by } = Route.useSearch();
+  const qc = useQueryClient();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
@@ -78,14 +91,17 @@ function FeedPage() {
   // Following (owner's decision, 2026-12-21) is a view inside her own constellation, for a member whose plan has it: the
   // members she can follow are the ones she can open. Anyone else (an admin with no membership, a Guest) has only the one view.
   const canFollow = viewer.data?.member === true && !viewer.data.locked?.follow && !!viewer.data.constellation;
-  const scope: FeedScope = canFollow ? view : "all";
+  // A search or one member's posts stands in place of the tabs; her tab is there when she comes back.
+  const narrowed = !!q || by !== undefined;
+  const scope: FeedScope = narrowed || (view === "following" && !canFollow) ? "all" : view;
   const follows = useQuery({ ...followsQuery, ...(canFollow ? {} : { enabled: false }) });
-  const feed = useInfiniteQuery({ ...feedQuery(filter, scope), enabled: member });
+  const feed = useInfiniteQuery({ ...feedQuery(filter, scope, { q, by }), enabled: member });
   const pages = feed.data?.pages ?? [];
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
   const shared = useQuery({ ...feedPostQuery(sharedId ?? ""), enabled: member && !!sharedId });
-  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} />;
+  const canPost = !viewer.data?.locked?.feedPosts;
+  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={canPost} />;
   // The shared post stands above the list, so the list leaves it out, once it is there.
   const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
   // A shared link lands on its post: scrolled into view and focused (its article takes the focus), once it has come.
@@ -107,16 +123,24 @@ function FeedPage() {
     had.current = sharedId;
   }, [sharedId]);
 
+  // Whom her posts reach is the same on every list: the last answer stands while another list loads.
+  const reaches = React.useRef<Feed["to"] | undefined>(undefined);
+  if (head) reaches.current = head.to;
+  const who = { name, image: own?.avatarUrl };
   // A post stays in its writer's constellation (src/server/reach.ts); an admin reads every one.
   const lede = `News, questions and offers from ${viewer.data?.admin ? "every" : "your"} constellation.`;
 
-  const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"]];
+  // A reported post waits for an admin: its filter is there while one does, and while she is on it.
+  const reported = head?.reported ?? 0;
+  const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"],
+    ...(viewer.data?.admin && (reported > 0 || filter === "reported") ? [["reported", `Reported · ${reported}`] as [FeedFilter, string]] : [])];
 
   /** Following nobody (or nobody she can still follow) says how to start; following some with nothing new says so. */
   const nobody = scope === "following" && follows.data?.length === 0;
   const list = (
     <>
-      <FilterPills label="Filter the feed" look="chip" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
+      {by === undefined && <FilterPills label="Filter the feed" look="chip" scrolls className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />}
+      {!narrowed && head && filter !== "reported" && scope !== "saved" && <NewPosts key={`${scope} ${filter}`} filter={filter} scope={scope} top={head.top ?? "0"} onShow={() => freshen(qc, feedQuery(filter, scope).queryKey)} />}
       {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
           so under the list (below), not as the whole read failing. */}
       <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
@@ -124,6 +148,12 @@ function FeedPage() {
           <Empty title="Follow members to see their posts here" action={<TextLink to="/directory">Find members in the directory</TextLink>}>
             Follow a member from her profile or her card, and what she posts in your constellation shows up here. Only you can see who you follow.
           </Empty>
+        ) : narrowed ? (
+          <Empty icon={q ? "search" : "newspaper"} title={q ? `Nothing found for “${q}”` : "No posts yet"}>{q ? "Try fewer words, a member’s name or a #tag." : undefined}</Empty>
+        ) : scope === "saved" ? (
+          <Empty icon="bookmark" title={filter === "all" ? "Nothing saved yet" : "No saved posts here"}>{filter === "all" ? "Press Save on a post to find it here later. Only you can see what you save." : "Try another filter."}</Empty>
+        ) : filter === "reported" ? (
+          <Empty icon="shield-check" title="Nothing reported">When a member reports a post, it waits for you here.</Empty>
         ) : (
           <Empty icon="newspaper" title={scope === "following" ? "No posts from the members you follow yet" : posts.length ? "No other posts here yet" : filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
             {scope === "following" ? (filter === "all" ? "Their new posts will show up here." : "Try another filter.")
@@ -132,11 +162,12 @@ function FeedPage() {
         ))}
         <div className="air-feed-list">
           {listed.slice(0, BEFORE_WEEKLY).map(draw)}
-          {scope === "all" && filter === "all" && <WeeklyFeedItem />}
+          {scope === "all" && filter === "all" && !narrowed && <WeeklyFeedItem />}
           {listed.slice(BEFORE_WEEKLY).map(draw)}
         </div>
       </QueryGate>
       {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
+      {feed.hasNextPage && pages.length < OPEN_PAGES && !feed.isFetchNextPageError && <Nearing onNear={() => { if (!feed.isFetching) void feed.fetchNextPage(); }} />}
       {feed.hasNextPage ? (
         <ShowMore variant="primary" className="air-feed-more" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
       ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
@@ -160,6 +191,7 @@ function FeedPage() {
             </div>
           </section>
 
+          <FeedDesk to={head?.to} who={who}>
           <section className="air-feed-cols">
           <div className="air-feed-stream">
             {viewer.isError && !viewer.data ? (
@@ -175,16 +207,23 @@ function FeedPage() {
               )
             ) : (
               <>
-                {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
-                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} who={{ name, image: own?.avatarUrl }} />}
-                {canFollow ? (
+                {sharedId && <SharedPost query={shared}>{(p) => <FeedPost key={p.id} post={p} canReply={canPost} whole />}</SharedPost>}
+                {/* Put away and not taken down while she searches: her draft is there when she comes back. */}
+                <div hidden={narrowed}>
+                  {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to ?? reaches.current} hood={hood} who={who} />}
+                </div>
+                {by !== undefined ? <MemberPosts by={by} member={head?.member} canFollow={canFollow} muted={head?.muted.some((m) => m.number === by) ?? false} />
+                  : <FindPosts q={q} />}
+                {!narrowed ? (
                   <Tabs value={scope} onChange={setView} className="contents">
                     <TabList label="Which posts" look="words" className="air-feed-scope">
                       <Tab value="all">{viewer.data.admin ? "Every constellation" : "Your constellation"}</Tab>
-                      <Tab value="following">Following</Tab>
+                      {canFollow && <Tab value="following">Following</Tab>}
+                      <Tab value="saved">Saved</Tab>
                     </TabList>
                     <TabPanel value="all">{scope === "all" && list}</TabPanel>
-                    <TabPanel value="following">{scope === "following" && list}</TabPanel>
+                    {canFollow && <TabPanel value="following">{scope === "following" && list}</TabPanel>}
+                    <TabPanel value="saved">{scope === "saved" && list}</TabPanel>
                   </Tabs>
                 ) : list}
               </>
@@ -208,12 +247,15 @@ function FeedPage() {
               </div>
               <div className="air-feed-rail">
                 <ComingUp userId={user.id} />
+                <TalkedAbout tags={head?.tags ?? []} />
                 <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
+                <Muted members={head?.muted ?? []} />
                 {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               </div>
             </aside>
           )}
           </section>
+          </FeedDesk>
           <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
         </main>
       </AirShell>
@@ -242,6 +284,131 @@ function SharedPost({ query, children }: { query: { data?: Post; isError: boolea
           : query.isError ? <LoadError message="We couldn’t load that post right now." onRetry={() => query.refetch()} />
             : <Skeleton shape="post" count={1} label="Loading the post…" />}
     </section>
+  );
+}
+
+/** The search above the list: words, a member's name or a #tag. It looks as she types, and is an address she can come back to. */
+function FindPosts({ q = "" }: { q?: string }) {
+  const navigate = Route.useNavigate();
+  const [text, setText] = React.useState(q);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const sent = React.useRef(q);
+  // Another search came from the page (a #tag she pressed, or Back): the box says it, and the focus goes to what was found.
+  React.useEffect(() => {
+    if (sent.current === q) return;
+    sent.current = q;
+    setText(q);
+    if (q) requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView?.({ block: "center" }); });
+  }, [q]);
+  const go = React.useCallback((next: string) => {
+    if (next === sent.current) return;
+    const replace = !!sent.current && !!next; // one step back, however many letters
+    sent.current = next;
+    void navigate({ to: "/feed", search: next ? { q: next } : {}, replace, resetScroll: false });
+  }, [navigate]);
+  React.useEffect(() => {
+    const t = setTimeout(() => go(text.trim()), text ? 350 : 0);
+    return () => clearTimeout(t);
+  }, [text, go]);
+  return (
+    <div className="air-feed-find" role="search">
+      <SearchField soft compact value={text} onValue={setText} maxLength={MAX_QUERY} aria-label="Search the feed" placeholder="Search the feed" onKeyDown={(e) => { if (e.key === "Enter") go(text.trim()); }} />
+      {q && <h2 ref={heading} tabIndex={-1}>{q.startsWith("#") ? `Posts with ${q}` : `Posts about “${q}”`}</h2>}
+    </div>
+  );
+}
+
+/** Whose posts these are, over them: her face and name, then Follow and Mute. */
+function MemberPosts({ by, member, canFollow, muted }: { by: number; member?: Feed["member"]; canFollow: boolean; muted: boolean }) {
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const follows = useQuery({ ...followsQuery, ...(canFollow ? {} : { enabled: false }) }).data;
+  const follow = useFollow(), mute = useMute(), desk = useDesk();
+  const there = !!member;
+  React.useEffect(() => { if (there) { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView?.({ block: "center" }); } }, [by, there]);
+  const failed = (error: Error) => desk.say(errorMessage(error));
+  const following = !!follows?.includes(by);
+  return (
+    <section aria-label="Whose posts these are" className="air-feed-by">
+      {member && <Avatar name={member.name} src={member.image} size="xl" />}
+      <div className="min-w-0 flex-1">
+        <h2 ref={heading} tabIndex={-1}>{member ? (member.you ? "Your posts" : member.name) : "Posts"}</h2>
+        {member && <p>{[member.line, member.area].filter(Boolean).join(" · ")}</p>}
+        <p className="air-feed-go"><TextLink look="tool" to="/feed">← Back to the feed</TextLink></p>
+      </div>
+      {member && !member.you && (
+        <div className="air-feed-by-act">
+          {canFollow && Array.isArray(follows) && <Button size="compact" variant={following ? "outline" : "primary"} busy={follow.isPending} onClick={() => follow.mutate({ member: by, on: !following }, { onError: failed })}>{following ? "Following" : "Follow"}<span className="sr-only"> {member.name}</span></Button>}
+          <Button size="compact" variant="outline" busy={mute.isPending} onClick={() => mute.mutate({ member: by, on: !muted }, { onError: failed })}>{muted ? "Unmute" : "Mute"}<span className="sr-only"> {member.name}</span></Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** "3 new posts", over the list once something has come since it was read. Pressing it shows them, from the top. */
+function NewPosts({ filter, scope, top, onShow }: { filter: FeedFilter; scope: FeedScope; top: string; onShow: () => Promise<unknown> }) {
+  const news = useQuery(feedNewsQuery(filter, scope, top)).data;
+  const [busy, setBusy] = React.useState(false);
+  const count = news?.count ?? 0;
+  const said = count > 20 ? "20+ new posts" : `${count} new ${count === 1 ? "post" : "posts"}`;
+  const show = async () => {
+    setBusy(true);
+    await onShow();
+    const first = document.querySelector<HTMLElement>(".air-feed-list article");
+    const quiet = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView?.({ block: "start", behavior: quiet ? "auto" : "smooth" });
+    setBusy(false);
+  };
+  return (
+    <div className="air-feed-new" role="status">
+      {count > 0 && <Button size="compact" busy={busy} busyLabel="Loading…" onClick={() => void show()}><Icon name="arrow-up" className="size-4" />{news.faces.length > 0 && <span className="air-feed-new-who">{news.faces.map((f) => <Avatar key={f.name} name={f.name} src={f.image} size="sm" />)}</span>}{said}</Button>}
+    </div>
+  );
+}
+
+/** Unseen, a little before the list's end: when it comes near the window the next page is asked for. */
+function Nearing({ onNear }: { onNear: () => void }) {
+  const mark = React.useRef<HTMLDivElement>(null);
+  const near = React.useRef(onNear);
+  near.current = onNear;
+  React.useEffect(() => {
+    if (!mark.current || typeof IntersectionObserver === "undefined") return undefined;
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) near.current(); }, { rootMargin: "600px 0px" });
+    watch.observe(mark.current);
+    return () => watch.disconnect();
+  });
+  return <div ref={mark} aria-hidden />;
+}
+
+/** The #tags this week's posts carry; each opens its posts. */
+function TalkedAbout({ tags }: { tags: Feed["tags"] }) {
+  if (tags.length === 0) return null;
+  return (
+    <Section side title="Talked about">
+      <ul className="air-feed-tags">
+        {tags.map((t) => <li key={t.tag}><Link to="/feed" search={{ q: `#${t.tag}` }} className={ring}><b>#{t.tag}</b><span>{t.posts} {t.posts === 1 ? "post" : "posts"} this week</span></Link></li>)}
+      </ul>
+    </Section>
+  );
+}
+
+/** Whom she has muted, with the way back. Only she sees it. */
+function Muted({ members }: { members: FeedMember[] }) {
+  const mute = useMute(), desk = useDesk();
+  if (members.length === 0) return null;
+  return (
+    <Section side title="Muted">
+      <ul className="air-feed-muted">
+        {members.map((m) => (
+          <li key={m.number}>
+            <Avatar name={m.name} src={m.image} size="md" /><span>{m.name}</span>
+            <TextButton look="tool" disabled={mute.isPending} aria-label={`Unmute ${m.name}`}
+              onClick={() => mute.mutate({ member: m.number, on: false }, { onSuccess: () => desk.say(`${firstName(m.name)}’s posts are back in your feed`, true), onError: (error) => desk.say(errorMessage(error)) })}>Unmute</TextButton>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 

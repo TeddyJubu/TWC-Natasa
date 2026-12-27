@@ -30,3 +30,6 @@ export const buttonClass = ({ variant = "primary", size = "md" }: ButtonLook = {
 export type TextLook = "inline" | "quiet" | "tool";
 const TEXT: Record<TextLook, string> = { inline: "twc-inlink", quiet: "twc-link", tool: "air-link twc-hit" };
 export const textLinkClass = (look: TextLook = "inline", className?: string) => cn(TEXT[look], className);
+
+/** ActButton's look alone, for a menu's or a popover's trigger in the same row; its words are `ActWords`. */
+export const actClass = ({ tight, small }: { tight?: boolean; small?: boolean } = {}, className?: string) => cn("ui-act", tight && "ui-act--tight", small && "ui-act--small", className);

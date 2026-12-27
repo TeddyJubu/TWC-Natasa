@@ -29,7 +29,16 @@
   20% { opacity: 1; translate: calc(var(--px) * 0.25) calc(var(--py) * 0.25); scale: 1; }
   100% { opacity: 0; translate: var(--px) var(--py); scale: 0.6; }
 }
-@media (max-width: 640px) { .ui-act { gap: 6px; font-size: 14px; } }
+@media (max-width: 640px) {
+  .ui-act { gap: 6px; font-size: 14px; }
+  .ui-act--tight { min-width: var(--ui-control-h); }
+  .ui-act--tight > svg { width: 20px; height: 20px; }
+  .ui-act--tight .ui-act__w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* Under a reply: smaller, and as tall as its line, with a finger's 44px round it. */
+.ui-act--small { gap: 5px; min-height: 28px; font-size: 13px; }
+.ui-act--small > svg { width: 15px; height: 15px; }
+.ui-act--small::after { content: ""; position: absolute; inset: -8px -4px; }
 @media (forced-colors: active) { .ui-act[aria-pressed="true"] > svg { color: Highlight; } }
 @media (prefers-reduced-motion: reduce) {
   .ui-act > svg { transition: none; }

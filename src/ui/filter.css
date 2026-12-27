@@ -59,7 +59,7 @@
     mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent);
   }
   .ui-picks--scrolls::-webkit-scrollbar { display: none; }
-  .ui-picks--scrolls > .ui-pill { flex: none; }
+  .ui-picks--scrolls > :is(.ui-pill, .ui-word) { flex: none; }
   .ui-picks--fills { display: grid; grid-auto-flow: column; }
   .ui-picks--fills:has(> .ui-pill:nth-child(4)) { grid: auto / 1fr 1fr; }
   .ui-picks--fills > .ui-pill { min-width: 0; padding-inline: 8px; }
