@@ -20,7 +20,7 @@ export type ActButtonProps = Omit<React.ComponentProps<"button">, "children" | "
   children: React.ReactNode;
 };
 
-/** The words in the page's colour, muted until the pointer or a press. 44px tall; `type` is "button". */
+/** The words in ink, 44px tall; `type` is "button". */
 export function ActButton({ icon, pressed, count, burst, busy, className, onClick, type = "button", children, ...rest }: ActButtonProps) {
   const [pop, setPop] = React.useState(0);
   React.useEffect(() => {

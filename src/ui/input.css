@@ -23,8 +23,14 @@ textarea.twc-input--soft.twc-input:not(.air-grow) { min-height: 104px; }
 /* A text box and its buttons in one frame: the frame has the soft edge and the ring, the box inside (`bare`) neither. */
 .ui-frame { border: 1px solid var(--color-sb-muted); border-radius: 8px; background: var(--color-sb-paper); transition: border-color var(--ui-dur-fast) var(--ui-ease); }
 .ui-frame:has(textarea:focus-visible) { border-color: var(--ui-focus); outline: 1px solid var(--ui-focus); }
-textarea.twc-input.twc-input--bare { padding: 0; border: 0; border-radius: 0; background: transparent; outline: none; }
+.ui-frame textarea.twc-input.twc-input--bare { padding: 0; border: 0; border-radius: 0; }
 @media (max-width: 640px) { .twc-input { font-size: 16px; } .twc-input--sm { min-height: var(--ui-control-h); } } /* iOS Safari zooms into a focused field under 16px */
+
+/* Bare: a box with no edge, ground or ring of its own. What it sits in is the field: `ui-frame` above, or a card (`ui-bare`),
+   which takes the ring while she types, and the wine edge when it needs fixing. */
+:is(input, textarea).twc-input.twc-input--bare { padding-inline: 0; border-color: transparent; background: transparent; outline: none; }
+.ui-bare:has(.twc-input--bare:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-bare:has(.twc-input--bare[aria-invalid="true"]) { --ui-focus: var(--field-bad, var(--color-sb-danger)); border-color: var(--color-sb-danger); }
 
 /* Stepper: the number between its two buttons, without the browser's own arrows. */
 .ui-stepper { display: inline-flex; align-items: center; gap: 4px; }
@@ -36,7 +42,7 @@ textarea.twc-input.twc-input--bare { padding: 0; border: 0; border-radius: 0; ba
 
 /* The ring lands on the field: it starts on its edge and steps 2px out. */
 .twc-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-@media (hover: hover) { .twc-input:hover:not(:disabled, :focus-visible, [readonly], [data-locked]) { background: color-mix(in srgb, var(--color-sb-ink) 3%, var(--color-sb-paper)); } }
+@media (hover: hover) { .twc-input:hover:not(:disabled, :focus-visible, [readonly], [data-locked], .twc-input--bare) { background: color-mix(in srgb, var(--color-sb-ink) 3%, var(--color-sb-paper)); } }
 .twc-input:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
 /* An answer she can read and copy but not change here. */
 .twc-input[data-locked] { background: var(--ui-tint); color: var(--color-sb-muted); }

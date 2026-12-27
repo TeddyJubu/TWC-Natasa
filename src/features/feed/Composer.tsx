@@ -1,12 +1,12 @@
-// The feed's composer (DESIGN.md "Newsfeed"), the canvas's: a label over a square field, then Photo (up to four, each
-// with an optional description, which becomes its alt text) and what kind of post it is as underlined words, and Post in
-// a small ink pill. No kind picked is a plain update. The words go as plain text.
+// The feed's composer (DESIGN.md "Newsfeed"), a white card with an ink edge: her face beside a label and an open
+// field, then Photo (up to four, each with an optional description, which becomes its alt text), what kind of post it is
+// as soft pills, and Post. No kind picked is a plain update. The words go as plain text.
 import * as React from "react";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { AVATAR_TYPES } from "@/features/members/mutations";
-import { Button, DoneNote, Field, FieldError, FileButton, FormAlert, Icon, IconButton, Img, Input, TextButton, Textarea } from "@/ui";
+import { Avatar, Button, DoneNote, Field, FieldError, FileButton, FilterPill, FormAlert, Icon, IconButton, Img, Input, Textarea } from "@/ui";
 import { KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
 import { photoProblem, preparePhoto, useCreatePost, type DraftPhoto } from "./mutations";
 
@@ -19,8 +19,8 @@ const PICKS = ["gathering", "ask", "offer"] as const satisfies readonly FeedKind
 
 /** `to`: whom her posts reach, as the feed's read says (`postsTo`, src/server/reach.ts); undefined until it has, null
  *  when they reach nobody. `nowhere` then says why and takes the composer's place, unless she has a draft in it: that
- *  stays under the line, with no Post, until her posts reach someone again. */
-export function Composer({ to, nowhere }: { to?: ConId | "everyone" | null; nowhere?: React.ReactNode }) {
+ *  stays under the line, with no Post, until her posts reach someone again. `who`: her face beside the field. */
+export function Composer({ to, nowhere, who }: { to?: ConId | "everyone" | null; nowhere?: React.ReactNode; who: { name: string; image?: string | null } }) {
   const create = useCreatePost();
   const [kind, setKind] = React.useState<FeedKind>("update");
   const [body, setBody] = React.useState("");
@@ -103,12 +103,15 @@ export function Composer({ to, nowhere }: { to?: ConId | "everyone" | null; nowh
   return (
     <>
     {held && nowhere}
-    <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose">
+    <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose ui-bare">
       <h2 id="compose-title" className="sr-only">Write a post</h2>
+      <div className="air-compose-in">
+      <Avatar name={who.name} src={who.image} size="post" />
       <Field id="compose-body" label={held ? "Your draft" : `Post to ${to === "everyone" ? "every member" : to ? conName(to) : "your constellation"}`}>
-        <Textarea ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
+        <Textarea bare ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
           aria-invalid={missing || undefined} aria-describedby={missing ? "compose-blank" : undefined} placeholder="Share news, ask a question, offer help…" />
       </Field>
+      </div>
       {/* Its line is kept free under the field, so nothing moves when it speaks. */}
       <div className="air-compose-err"><FieldError id="compose-blank">{missing && "Write something first"}</FieldError></div>
 
@@ -129,15 +132,15 @@ export function Composer({ to, nowhere }: { to?: ConId | "everyone" | null; nowh
       {error && <FormAlert>{error}</FormAlert>}
 
       <div className="air-compose-foot">
-        <FileButton link="tool" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
+        <FileButton link="quiet" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
           disabled={photos.length >= MAX_PHOTOS} busy={preparing > 0} busyLabel="Preparing…" />
         <div role="group" aria-label="What kind of post" className="air-kinds">
-          {PICKS.map((k) => <TextButton key={k} look="tool" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "update" : k)}>{KINDS[k].label}</TextButton>)}
+          {PICKS.map((k) => <FilterPill key={k} look="soft" pressed={kind === k} onClick={() => setKind(kind === k ? "update" : k)}>{KINDS[k].label}</FilterPill>)}
         </div>
         <div className="air-compose-post">
           <DoneNote show={posted}>Posted</DoneNote>
-          {/* Its busy words are a node, so the pill is as narrow as the canvas's at rest; it grows to the left, over nothing. */}
-          {!held && <Button type="submit" size="small" disabled={preparing > 0} busy={create.isPending} busyLabel={<>Posting…</>}>Post</Button>}
+          {/* Its busy words are a node, so the pill is as narrow as its word at rest; it grows to the left, over nothing. */}
+          {!held && <Button type="submit" disabled={preparing > 0} busy={create.isPending} busyLabel={<>Posting…</>}>Post</Button>}
         </div>
       </div>
     </form>
