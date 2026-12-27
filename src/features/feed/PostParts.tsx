@@ -48,7 +48,7 @@ export function PollView({ postId, poll }: { postId: string; poll: Poll }) {
           {poll.choices.map((choice, i) => {
             const share = total ? Math.round((votes[i] / total) * 100) : 0;
             return (
-              <li key={choice} data-top={(votes[i] === top && top > 0) || undefined} style={{ "--share": `${share}%` } as React.CSSProperties}>
+              <li key={choice} data-top={(votes[i] === top && top > 0) || undefined} ref={(el) => { el?.style.setProperty("--share", `${share}%`); }}>
                 <span className="air-poll-c">{choice}{poll.voted === i && <><Icon name="check" /><span className="sr-only"> (your vote)</span></>}</span>
                 <span className="air-poll-n">{share}%</span>
               </li>

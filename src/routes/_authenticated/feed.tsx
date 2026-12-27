@@ -34,7 +34,7 @@ import { areaOfPlace } from "@/features/applications/schema";
 import { MAX_QUERY, type FeedFilter, type FeedScope } from "@/features/feed/kinds";
 import { errorMessage } from "@/features/account/helpers";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, Button, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, SearchField, Section, ShowMore, Skeleton, Tab, TabList, TabPanel, Tabs, TextButton, TextLink } from "@/ui";
+import { Avatar, Button, ButtonLink, Changing, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, SearchField, Section, ShowMore, Skeleton, Tab, TabList, TabPanel, Tabs, TextButton, TextLink } from "@/ui";
 
 /** `post`: the post a shared link opens the feed with; `q`: what she searches for; `by`: one member's posts, by her number. */
 type Search = { post?: string; q?: string; by?: number };
@@ -350,7 +350,7 @@ function NewPosts({ filter, scope, top, onShow }: { filter: FeedFilter; scope: F
   const news = useQuery(feedNewsQuery(filter, scope, top)).data;
   const [busy, setBusy] = React.useState(false);
   const count = news?.count ?? 0;
-  const said = count > 20 ? "20+ new posts" : `${count} new ${count === 1 ? "post" : "posts"}`;
+  const said = <span><Changing value={count} roll>{count > 20 ? "20+" : count}</Changing> new {count === 1 ? "post" : "posts"}</span>;
   const show = async () => {
     setBusy(true);
     await onShow();

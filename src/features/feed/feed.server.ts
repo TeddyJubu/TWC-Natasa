@@ -299,6 +299,9 @@ function matching(db: DB, q: string): string[] {
   return rows.filter((r) => (tag ? tagsIn(r.body).includes(tag) : matchesSearch(q, [r.body, choices(r.poll), r.full_name, r.title, r.replies]))).map((r) => r.id);
 }
 
+/** A search reads every post, so each member may ask for so many a minute; more than anyone types or scrolls. */
+const searches = rateLimit(60, 60_000);
+
 /** How many of the week's tags the side names. */
 const TAGS_SHOWN = 5;
 
@@ -315,6 +318,7 @@ function listOf(c: Ctx, input: unknown): List & { member?: FeedMember & { you?: 
   if (filter === "reported") requireAdmin(c.db, c.actor);
   const scope = oneOf(options.scope ?? "all", FEED_SCOPES, "scope");
   const q = options.q == null ? "" : str(options.q, "search", MAX_QUERY).trim();
+  if (q && !searches(me.id)) throw new HttpError("That’s a lot of searches at once. Please try again in a minute.", 429);
   const by = options.by == null ? null : memberByNumber(c, options.by);
   if (options.by != null && !by) throw new AccessError("We couldn’t find that member in the directory.", 404);
   const hood = (c.db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;

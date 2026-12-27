@@ -364,12 +364,12 @@ a.air-msg-n:hover { text-decoration: underline; }
 
 /* ---- /feed (DESIGN.md "Newsfeed"): a butter head, then posts as colour cards between two side columns, all in the bold
    sans. The header takes the head's butter, its bell and avatar on white pills. ---- */
-.air[data-page="/feed"] { --feed-radius: 28px; --feed-in: 26px; }
-@media (max-width: 640px) { .air[data-page="/feed"] { --feed-radius: 22px; --feed-in: 20px; } }
-.air[data-page="/feed"] .air-top { background: var(--color-sb-band-butter); }
-.air[data-page="/feed"] :is(.air-bell, .air-me-btn) { background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-stone-rule); }
-.air[data-page="/feed"] .air-me-btn { padding: 2px 12px 2px 4px; }
-.air[data-page="/feed"] .air-bell:is(:hover, [aria-expanded="true"]) { background: var(--bl-air-tint); }
+.air:has(.air-feed-head) { --feed-radius: 28px; --feed-in: 26px; }
+@media (max-width: 640px) { .air:has(.air-feed-head) { --feed-radius: 22px; --feed-in: 20px; } }
+.air:has(.air-feed-head) .air-top { background: var(--color-sb-band-butter); }
+.air:has(.air-feed-head) :is(.air-bell, .air-me-btn) { background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-stone-rule); }
+.air:has(.air-feed-head) .air-me-btn { padding: 2px 12px 2px 4px; }
+.air:has(.air-feed-head) .air-bell:is(:hover, [aria-expanded="true"]) { background: var(--bl-air-tint); }
 .air .air-feed-head { grid-template-columns: minmax(0, 1fr) 320px; gap: 20px 32px; padding-block: 4px 30px; border-top: 0; background: var(--color-sb-band-butter); }
 .air .air-feed-head h1 { margin: 0 0 0 -0.04em; font: 900 clamp(76px, 10.3vw, 148px)/0.824 var(--font-sans); letter-spacing: -0.057em; text-transform: lowercase; }
 .air .air-feed-head > div { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; }
@@ -825,6 +825,7 @@ a.air-quote:hover { border-color: var(--color-sb-ink); }
   .air-entry .air-icon-btn--sm, .air-weeklyq .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
   /* The composer: Photo and Post on one line, the kinds on their own over them. A picked photo is a row, its
      description beside it. */
+  .air-compose-foot { reading-flow: flex-visual; } /* Tab goes as the eye does */
   .air-kinds { flex: 1 0 100%; order: -1; }
   .air-compose-photos { grid-template-columns: minmax(0, 1fr); }
   .air-compose-photos li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; }

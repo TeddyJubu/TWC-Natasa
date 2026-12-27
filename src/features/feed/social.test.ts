@@ -275,6 +275,12 @@ describe("finding posts", () => {
     expect(feed(as(DORA), {}).tags).toEqual([{ tag: "popup", posts: 1 }, { tag: "popupshop", posts: 1 }]);
     expect(feed(as(CORA), {}).tags).toEqual([]);
   });
+  it("lets a member search 60 times a minute, and still read her feed after", () => {
+    member(id("99"), "Lot Ofsearches", "Astoria");
+    for (let i = 0; i < 60; i++) feed(as(id("99")), { q: "x" });
+    expect(() => feed(as(id("99")), { q: "x" })).toThrow(/a lot of searches/);
+    expect(feed(as(id("99")), {}).posts).toEqual([]);
+  });
   it("gives one member's posts with what she passed on, and a 404 for a number the reader can't reach", () => {
     const a = post(ANA, "From Ana"); post(DORA, "From Dora"); post(BEA, "From Bea");
     repost(as(BEA), { postId: a, on: true });

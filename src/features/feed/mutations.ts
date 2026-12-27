@@ -3,6 +3,7 @@ import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
+import { viewerQuery } from "@/features/members/queries";
 import { setFollowFn } from "@/features/follows/fns";
 import { followsQuery } from "@/features/follows/queries";
 import { clearReportsFn, deletePostFn, deleteReplyFn, editPostFn, loveFn, loveReplyFn, muteFn, replyFn, reportPostFn, repostFn, savePostFn, voteFn } from "./fns";
@@ -168,7 +169,14 @@ export function useMute() {
   });
 }
 
-export const useReport = () => useMutation({ mutationFn: (v: { postId: string; reason: ReportReason }) => reportPostFn({ data: v }) });
+/** An admin who reports a post reads it as reported at once; nobody else is shown reports. */
+export function useReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { postId: string; reason: ReportReason }) => reportPostFn({ data: v }),
+    onSuccess: () => { if (qc.getQueryData(viewerQuery.queryKey)?.admin) void qc.invalidateQueries({ queryKey: ["feed"] }); },
+  });
+}
 
 /** An admin has looked: the post stays, its reports go. */
 export function useClearReports(postId: string) {

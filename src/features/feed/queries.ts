@@ -8,7 +8,8 @@ export type { FeedAuthor, FeedMember, FeedPage, FeedPhoto, FeedPost, FeedReply, 
 export type Narrowed = { q?: string; by?: number };
 const listKey = (filter: FeedFilter, scope: FeedScope, { q, by }: Narrowed) =>
   by ? ["member", by] : q ? ["search", q, filter] : scope === "all" ? [filter] : [scope, filter];
-const listInput = (filter: FeedFilter, scope: FeedScope, { q, by }: Narrowed) => ({ filter, ...(scope === "all" ? {} : { scope }), ...(q ? { q } : {}), ...(by ? { by } : {}) });
+// A member's own list has no filters over it, so the one chosen on the feed doesn't follow her there.
+const listInput = (filter: FeedFilter, scope: FeedScope, { q, by }: Narrowed) => ({ filter: by ? "all" as const : filter, ...(scope === "all" ? {} : { scope }), ...(q ? { q } : {}), ...(by ? { by } : {}) });
 
 /**
  * The feed, newest first, 20 posts a page; each filter caches its own pages (members and admins; the server checks).

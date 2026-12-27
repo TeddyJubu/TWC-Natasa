@@ -88,7 +88,7 @@ export function FeedPost({ post, canReply = true, whole }: { post: Post; canRepl
       {remove.isError && <FormAlert className="air-entry-alert">{errorMessage(remove.error)}</FormAlert>}
       {editing ? <EditPost post={post} onDone={doneEditing} /> : post.article ? (
         <div className="air-entry-art">
-          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-words air-entry-title", ring)}>{post.article.title}</Link>
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-words twc-hit air-entry-title", ring)}>{post.article.title}</Link>
           {post.article.excerpt && <p className="twc-words">{post.article.excerpt}</p>}
         </div>
       ) : post.body && <FeedText body={post.body} mentions={post.mentions} whole={whole} className="air-entry-b" />}

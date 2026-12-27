@@ -254,6 +254,14 @@ describe("/feed", () => {
       expect(words.textContent).toContain("<b>no</b> javascript:alert(1)");
     });
 
+    it("opens a member's posts whole, whatever filter the feed was on", async () => {
+      renderWithQueries(<Page />, seed());
+      fake.results = [page];
+      search.mockReturnValue({ by: 12 } as never);
+      fireEvent.click(screen.getByRole("button", { name: "Asks & offers" }));
+      await waitFor(() => expect(fake.calls.filter(([name]) => name === "feedFn").map(([, d]) => d)).toContainEqual({ filter: "all", by: 12, cursor: null }));
+    });
+
     it("reads a search from the address, and one member's posts by her number", async () => {
       search.mockReturnValue({ q: "#popup" } as never);
       fake.results = [{ ...page, posts: [more] }];
