@@ -13,7 +13,7 @@ const Post = ({ name, post, canReply }: { name: string; post: (typeof feedPosts)
 
 const entry: Entry = {
   id: "feed-post", name: "Feed post", group: "Members", source: "src/features/feed/FeedPost.tsx",
-  use: "One post on /feed: her face, the kind, her words (plain text) and photos (her description is the alt text), Like, Comment and Share, and the thread.",
+  use: "One post on /feed: her face, the kind, her words (plain text) and photos (her description is the alt text), Like, Comment, Repost, Save and Share, a poll or the post she quotes, the menu of the rest (edit, follow, mute, report, delete), and the thread.",
   render: () => (
     <Seeded data={[]}>
       <Stage title="Words, likes and kinds" on="app" className="flex-col">
@@ -21,6 +21,18 @@ const entry: Entry = {
         <Post name="an ask she liked" post={feedPosts.loved} />
         <Post name="her own (she may delete it)" post={feedPosts.own} />
         <Post name="an article" post={feedPosts.article} />
+      </Stage>
+      <Stage title="Passed on, quoted, tagged" on="app" className="flex-col">
+        <Post name="a link, a #tag and a member she names; reposted, saved, edited" post={feedPosts.tagged} />
+        <Post name="passed on by a member" post={feedPosts.reposted} />
+        <Post name="quoting another post" post={feedPosts.quoting} />
+        <Post name="the quoted post is gone" post={feedPosts.quoteGone} />
+        <Post name="reported, as an admin sees it" post={feedPosts.reported} />
+      </Stage>
+      <Stage title="Polls" on="app" className="flex-col">
+        <Post name="before she votes: no result yet" post={feedPosts.poll} />
+        <Post name="after her vote" post={feedPosts.pollVoted} />
+        <Post name="closed with no votes" post={feedPosts.pollClosed} />
       </Stage>
       <Stage title="Photos" on="app" className="flex-col">
         <Post name="one photo" post={feedPosts.onePhoto} />

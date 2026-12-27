@@ -9,8 +9,8 @@ import { TextButton } from "./link";
 
 /**
  * A section under a hairline ink rule: a serif title with its line and its action, then the body. `rows` puts the
- * children (or a list's items) on hairlines under a second rule; `rule` draws that rule alone. `side` is the tighter one
- * of a side column. `id` makes it a link's target.
+ * children (or a list's items) on hairlines under a second rule; `rule` draws that rule alone. `side` is the one of a
+ * side column: a bold sans title, no rules. `id` makes it a link's target.
  * `look` is for a section that is one of several under a `Chapter`, its title an h3: `part` has no rule of its own,
  * `card` is a white card with an ink edge, `stone` a stone one. They take an `eyebrow` over the title and, the cards, an
  * `icon` at the end of its line.

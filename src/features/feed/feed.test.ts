@@ -117,7 +117,8 @@ describe("posting", () => {
     run("update profiles set avatar_path = ? where id = ?", `${CARA}/avatar-1.png`, CARA);
     post(CARA, "Hello");
     // Cara is approved but not listed: members don't see her portrait (nor get a member page link); she and admins do.
-    expect(feed(as(BEA), {}).posts[0].author).toMatchObject({ image: undefined, slug: undefined });
+    const seen = feed(as(BEA), {}).posts[0].author;
+    expect([seen.image, seen.slug, seen.number]).toEqual([undefined, undefined, undefined]);
     expect(feed(as(CARA), {}).posts[0].author.image).toBe(`/media/avatars/${CARA}/avatar-1.png`);
     expect(feed(as(ADMIN), {}).posts[0].author.image).toBe(`/media/avatars/${CARA}/avatar-1.png`);
   });

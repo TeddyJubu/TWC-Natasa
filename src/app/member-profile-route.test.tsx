@@ -199,6 +199,13 @@ describe("/members/:slug page", () => {
     expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
   });
 
+  it("leads to her posts for a reader who shares her constellation, and for nobody else (2026-12-27)", () => {
+    const at = (constellation?: string) => { cleanup(); renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, constellation }]]); return screen.queryByRole("link", { name: "Posts" }); };
+    vi.spyOn(Route, "useLoaderData").mockReturnValue(page({ youBoth: [] }) as never);
+    expect(at("wq")!.getAttribute("href")).toBe(`/feed?by=${lexProfile.card.catalogueNumber}`);
+    expect(at("nb")).toBeNull();
+    expect(at()).toBeNull();
+  });
   it("offers Follow on another member's cover when she is in the reader's constellation (2026-12-21), after Ask for an introduction, never on her own page", () => {
     const seeded = (constellation: string, follows: number[] = []): [unknown[], unknown][] => [[["viewer"], { signedIn: true, member: true, admin: false, constellation }], [["follows"], follows]];
     const shown = (data: LexiconProfile, seed: [unknown[], unknown][]) => {
@@ -208,7 +215,7 @@ describe("/members/:slug page", () => {
     };
     fake.results = [[]];
     expect(lexProfile.card.constellation).toBe("wq");
-    expect(shown(page({ youBoth: [] }), seeded("wq"))).toEqual(["Ask for an introduction", `Follow ${lexProfile.card.name}`, "Book a coffee", expect.stringMatching(/Share/)]);
+    expect(shown(page({ youBoth: [] }), seeded("wq"))).toEqual(["Ask for an introduction", `Follow ${lexProfile.card.name}`, "Posts", "Book a coffee", expect.stringMatching(/Share/)]);
     cleanup();
     fake.results = [[]];
     expect(shown(page({ youBoth: [] }), seeded("wq", [lexProfile.card.catalogueNumber]))[1]).toBe(`Following ${lexProfile.card.name}. Press to stop following.`);

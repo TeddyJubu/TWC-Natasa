@@ -32,6 +32,15 @@
 .ui-tabs--outline > .ui-tab[aria-selected="true"] { color: var(--color-sb-paper); }
 @media (max-width: 374px) { .ui-tabs--outline > .ui-tab { flex: 1 1 auto; } } /* as wide as its words, so "Create account" keeps one line */
 
+/* ---- Words, the chosen one bold over an ink line. As wide as its bold self from the start (data-text). ---- */
+.ui-tabs--words { display: flex; flex-wrap: wrap; column-gap: 20px; font-size: 16px; }
+.ui-tabs--words > .ui-tab { display: inline-grid; align-content: center; justify-items: center; border-radius: 2px; color: var(--color-sb-muted); font-weight: 500; }
+.ui-tabs--words > .ui-tab::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: 700; pointer-events: none; }
+@media (hover: hover) { .ui-tabs--words > .ui-tab:hover { color: var(--color-sb-ink); } }
+.ui-tabs--words > .ui-tab[aria-selected="true"] { color: var(--color-sb-ink); font-weight: 700; }
+/* The line sits just under the word, not at the foot of its 44px target; until the row has measured itself the tab draws it. */
+.ui-tabs--words > .ui-slide, .ui-tabs--words:not([data-slide]) > .ui-tab[aria-selected="true"] { background: linear-gradient(var(--color-sb-ink), var(--color-sb-ink)) 0 calc(100% - 6px) / 100% 2px no-repeat; }
+
 /* ---- Links over a hairline, an ink line under the current one ---- */
 .ui-tablinks { border-bottom: 1px solid var(--color-sb-stone-rule); }
 .ui-tabs--line { display: flex; flex-wrap: wrap; column-gap: 20px; margin-bottom: -1px; font-size: 14px; }
@@ -65,6 +74,7 @@
 @media (prefers-reduced-motion: reduce) { .ui-tab { transition: none; } }
 @media (forced-colors: active) {
   :is(.ui-tabs--pill, .ui-tabs--outline) > .ui-slide { display: none; }
+  .ui-tabs--words > .ui-slide { display: none; }
   .ui-tabs:not(.ui-tabs--line) > .ui-tab[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 }

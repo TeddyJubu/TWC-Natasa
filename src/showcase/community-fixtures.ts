@@ -25,7 +25,7 @@ const priyaS: FeedAuthor = { name: "Priya Shah", line: "Bookkeeper", area: "West
 const odette: FeedAuthor = { name: "Odette Lane", line: "", area: "North Brooklyn" };
 
 const post = (p: Partial<FeedPost> & Pick<FeedPost, "id" | "body" | "author">): FeedPost => ({
-  kind: "update", createdAt: hoursAgo(3), photos: [], replies: [], canDelete: false, loves: 0, loved: false, lovedBy: [], ...p,
+  kind: "update", createdAt: hoursAgo(3), photos: [], replies: [], canDelete: false, loves: 0, loved: false, lovedBy: [], reposts: 0, reposted: false, saved: false, mine: false, ...p,
 });
 
 /** One post in each state a member meets: words only, liked, with photos (one to four), with a folded thread, her own (she may
@@ -39,13 +39,21 @@ export const feedPosts = {
   thread: post({
     id: "p6", kind: "ask", body: "Looking for a bookkeeper who understands small studios. Recommendations?", author: odette, loves: 1,
     replies: [
-      { id: "r1", author: priyaS, body: "I’d be glad to help, send me a note!", createdAt: hoursAgo(2), canDelete: false },
-      { id: "r2", author: ines, body: "Priya did my books last year. Can’t recommend her enough.", createdAt: hoursAgo(1.5), canDelete: true },
-      { id: "r3", author: marisol, body: "Seconding Priya.", createdAt: hoursAgo(1), canDelete: false },
+      { id: "r1", author: priyaS, body: "I’d be glad to help, send me a note!", createdAt: hoursAgo(2), canDelete: false, loves: 0, loved: false },
+      { id: "r2", author: ines, body: "Priya did my books last year. Can’t recommend her enough.", createdAt: hoursAgo(1.5), canDelete: true, loves: 0, loved: false },
+      { id: "r3", author: marisol, body: "Seconding Priya.", createdAt: hoursAgo(1), canDelete: false, loves: 0, loved: false },
     ],
   }),
   own: post({ id: "p7", body: "Kiln is free on Thursday evenings if anyone needs it.", author: ines, canDelete: true, createdAt: hoursAgo(26) }),
   article: post({ id: "p8", body: "", author: priyaS, article: { slug: "what-a-pop-up-taught-me", title: "What a pop-up taught me about pricing", excerpt: "Three weekends, one folding table, and the number I should have charged from the start." } }),
+  tagged: post({ id: "p10", body: "Thank you @Priya Shah for the numbers. Stalls are open at https://example.com/market #SpringMarket", author: ines, mentions: [{ name: "Priya Shah", slug: "priya-shah-31" }], loves: 6, reposts: 2, reposted: true, saved: true, edited: true }),
+  reposted: post({ id: "p11", kind: "offer", body: "Two chairs free in our studio on Fridays.", author: marisol, reposts: 1, repostedBy: { name: "Odette Lane" } }),
+  quoting: post({ id: "p12", body: "This is how I found my studio mate.", author: priyaS, quote: { id: "p11", kind: "offer", body: "Two chairs free in our studio on Fridays.", createdAt: hoursAgo(20), author: marisol, photos: [] } }),
+  quoteGone: post({ id: "p13", body: "Still thinking about this one.", author: odette, quote: null }),
+  poll: post({ id: "p14", kind: "ask", body: "When should the next supper club be?", author: ines, poll: { choices: ["Thursday", "Friday", "Sunday"], closes: hoursAgo(-30), closed: false, total: 12, voted: null } }),
+  pollVoted: post({ id: "p15", kind: "ask", body: "When should the next supper club be?", author: ines, poll: { choices: ["Thursday", "Friday", "Sunday"], closes: hoursAgo(-30), closed: false, total: 13, voted: 1, votes: [4, 7, 2] } }),
+  pollClosed: post({ id: "p16", body: "Which poster?", author: marisol, poll: { choices: ["The blue one", "The one with the oranges"], closes: hoursAgo(5), closed: true, total: 0, voted: null, votes: [0, 0] } }),
+  reported: post({ id: "p17", body: "LAST CHANCE to join my course!!", author: marisol, canDelete: true, reports: { count: 2, reasons: ["A cold sales pitch or spam"] } }),
   brokenPhoto: post({ id: "p9", body: "Window display, finished at last.", author: marisol, photos: [{ url: "/media/feed/missing.jpg", alt: "The finished shop window, full of dried flowers" }] }),
 } satisfies Record<string, FeedPost>;
 

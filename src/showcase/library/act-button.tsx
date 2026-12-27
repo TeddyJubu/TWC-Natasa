@@ -25,9 +25,18 @@ const entry: Entry = {
         <State name="Like, on"><ActButton icon="heart" pressed count={4} aria-label="Like, 4">Like</ActButton></State>
         <State name="busy (on its way)"><ActButton icon="heart" pressed count={4} busy aria-label="Like, 4">Like</ActButton></State>
         <State name="disabled"><ActButton icon="heart" pressed={false} count={0} disabled aria-label="Like, 0">Like</ActButton></State>
-        <State name="Comment"><ActButton aria-label="Comment">Comment</ActButton></State>
-        <State name="Comment, 2"><ActButton count={2} aria-label="Comment, 2">Comment</ActButton></State>
-        <State name="Share"><ActButton>Share <span aria-hidden>↗</span></ActButton></State>
+        <State name="Comment"><ActButton icon="message-circle" aria-label="Comment">Comment</ActButton></State>
+        <State name="Comment, 2"><ActButton icon="message-circle" count={2} aria-label="Comment, 2">Comment</ActButton></State>
+        <State name="Share"><ActButton icon="share-2">Share</ActButton></State>
+      </Stage>
+      <Stage title="tight: five on one line (on a phone the words go and the icons share its width). small: under a reply" on="app">
+        <State name="tight" className="w-full max-w-[560px] items-stretch"><div className="flex w-full justify-between">
+          <ActButton tight icon="heart" pressed count={4} aria-label="Like, 4">Like</ActButton>
+          <ActButton tight icon="message-circle" aria-label="Comment">Comment</ActButton>
+          <ActButton tight icon="repeat-2" count={2} aria-label="Repost, 2">Repost</ActButton>
+          <ActButton tight icon="bookmark" pressed={false}>Save</ActButton>
+        </div></State>
+        <State name="small"><ActButton small icon="heart" pressed={false} aria-label="Like the reply">Like</ActButton></State>
       </Stage>
       <Stage title="Press them" on="app">
         <State name="Like: pops, counts up"><LikeDemo /></State>

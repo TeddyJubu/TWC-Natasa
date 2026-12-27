@@ -43,7 +43,7 @@ const POSTS = [
   {
     id: "p2", kind: "ask", body: "Who makes bud vases?", createdAt: new Date().toISOString(), author: author("Rosa"),
     photos: [], loves: 0, loved: false, lovedBy: [],
-    replies: [{ id: "r1", author: author("Claire"), body: "Tagging Rosa", createdAt: new Date().toISOString(), canDelete: false }], canDelete: true,
+    replies: [{ id: "r1", author: author("Claire"), body: "Tagging Rosa", createdAt: new Date().toISOString(), canDelete: false }], canDelete: true, mine: true,
   },
 ];
 const page = { posts: POSTS, next: null, neighborhood: "Astoria", to: "wq", week: 14, mine: { posts: 12, loves: 31 } };
@@ -72,13 +72,13 @@ describe("/feed", () => {
 
   it("is one h1 under her constellation, with no skipped headings, the week's count and her tally", () => {
     const { container } = renderWithQueries(<Page />, seed());
-    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed"]);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed."]);
     expect(headingSkips(container)).toEqual([]);
     expect(container.querySelector(".twc-phd .twc-eyebrow")!.textContent).toBe("Western Queens · Live");
     // A post stays in its writer's constellation (src/server/reach.ts); the composer names it.
     expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from your constellation.");
     expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
-    expect(within(screen.getByRole("complementary")).getByText("14 new this week")).toBeTruthy();
+    expect(within(container.querySelector<HTMLElement>(".twc-phd")!).getByText("14 new this week")).toBeTruthy();
     const pass = screen.getByRole("region", { name: "Your member pass" });
     expect(pass.className).toContain("pass--rose");
     expect(within(pass).getByText("No. 0011")).toBeTruthy();
@@ -103,6 +103,178 @@ describe("/feed", () => {
     expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
   });
 
+  /** Opens a post's "…" menu and gives what is in it. */
+  const menuOf = async (name: RegExp) => {
+    fireEvent.click(within(post(name)).getByRole("button", { name: /^More for / }));
+    return (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+  };
+  const choose = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
+
+  it("offers Delete on her own post's menu and Report on another member's", async () => {
+    renderWithQueries(<Page />, seed());
+    expect(await menuOf(/^Ask from Rosa/)).toEqual(["Delete post"]);
+    cleanup();
+    renderWithQueries(<Page />, seed());
+    expect(await menuOf(/^Offer from Yuna Park/)).toEqual(["Report post"]);
+  });
+
+  describe("what a post can do besides a like and a comment (migration 0093)", () => {
+    const more = { ...POSTS[0]!, reposts: 2, reposted: false, saved: false, mine: false, author: { ...POSTS[0]!.author, number: 12 } };
+    const mineToo = { ...POSTS[1]!, kind: "update", body: "Mine", reposts: 0, reposted: false, saved: false, mine: true, author: { ...POSTS[1]!.author, number: 11 }, editUntil: new Date(Date.now() + 60_000).toISOString() };
+    const list = (posts: object[], extra: object = {}, viewer?: object): [unknown[], unknown][] =>
+      [...seed(viewer as never).filter(([k]) => k[0] !== "feed"), [["feed", "all"], { pages: [{ ...page, posts, ...extra }], pageParams: [null] }]];
+
+    it("reposts from the menu, says so, and counts it", async () => {
+      renderWithQueries(<Page />, list([more]));
+      fireEvent.click(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Repost, 2" }));
+      fake.results = [{ reposts: 3, reposted: true }];
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Repost" }));
+      expect(await screen.findByText("Reposted to your constellation")).toBeTruthy();
+      expect(fake.calls).toContainEqual(["repostFn", { postId: "p1", on: true }]);
+      expect(await within(post(/^Offer from Yuna/)).findByRole("button", { name: "Reposted, 3" })).toBeTruthy();
+    });
+
+    it("says who passed a post on", () => {
+      renderWithQueries(<Page />, list([{ ...more, repostedBy: { name: "Claire Dubois" } }]));
+      expect(within(post(/^Offer from Yuna/)).getByText("Claire Dubois reposted")).toBeTruthy();
+    });
+
+    it("quotes a post with her own words in a dialog", async () => {
+      renderWithQueries(<Page />, list([more]));
+      fireEvent.click(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Repost, 2" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Quote" }));
+      const dialog = await screen.findByRole("dialog", { name: "Quote this post" });
+      expect(within(dialog).getByText("Wholesale is open again.")).toBeTruthy();
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Go and see" } });
+      fake.results = [{ id: "q" }, { ...page, posts: [more] }];
+      fireEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const sent = fake.calls.find(([name]) => name === "/api/feed")![1] as FormData;
+      expect([sent.get("body"), sent.get("quote")]).toEqual(["Go and see", "p1"]);
+    });
+
+    it("asks before a half-written quote is dropped", async () => {
+      confirm.mockReset().mockReturnValueOnce(false).mockReturnValueOnce(true);
+      renderWithQueries(<Page />, list([more]));
+      fireEvent.click(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Repost, 2" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Quote" }));
+      const dialog = await screen.findByRole("dialog", { name: "Quote this post" });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Go and" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect((within(screen.getByRole("dialog")).getByRole("textbox") as HTMLTextAreaElement).value).toBe("Go and");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("draws the quoted post as one link, and says when it is gone", () => {
+      renderWithQueries(<Page />, list([{ ...mineToo, quote: more }, { ...more, id: "p3", body: "Other", quote: null }]));
+      expect(within(post(/^Update from Rosa/)).getByRole("link", { name: /^The post it quotes, from Yuna Park/ })).toBeTruthy();
+      expect(within(post(/^Offer from Yuna/)).getByText("The quoted post isn’t here any more.")).toBeTruthy();
+    });
+
+    it("saves a post", async () => {
+      renderWithQueries(<Page />, list([more]));
+      fake.results = [{ saved: true }];
+      fireEvent.click(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Save" }).getAttribute("aria-pressed")).toBe("true"));
+      expect(fake.calls).toContainEqual(["savePostFn", { postId: "p1", on: true }]);
+    });
+
+    it("keeps a poll's result back until she votes, then shows it with her choice", async () => {
+      const poll = { choices: ["Bread", "Cake"], closes: new Date(Date.now() + 86_400_000).toISOString(), closed: false, total: 3, voted: null };
+      renderWithQueries(<Page />, list([{ ...more, poll }]));
+      const box = within(post(/^Offer from Yuna/)).getByRole("group", { name: "Poll" });
+      expect(box.textContent).not.toContain("%");
+      fake.results = [{ ...poll, total: 4, voted: 1, votes: [3, 1] }];
+      fireEvent.click(within(box).getByRole("button", { name: "Cake" }));
+      expect(await within(box).findByText("75%")).toBeTruthy();
+      expect(within(box).queryByRole("button")).toBeNull();
+      expect(within(box).getAllByRole("listitem")[1]!.textContent).toBe("Cake (your vote)25%");
+      expect(fake.calls).toContainEqual(["voteFn", { postId: "p1", choice: 1 }]);
+    });
+
+    it("posts a poll, and asks for two choices first", async () => {
+      renderWithQueries(<Page />, seed());
+      fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Which one?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Poll" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Choice 1" }), { target: { value: "Bread" } });
+      fireEvent.click(screen.getByRole("button", { name: "Post" }));
+      expect(await screen.findByText("A poll needs at least 2 choices.")).toBeTruthy();
+      fireEvent.change(screen.getByRole("textbox", { name: "Choice 2" }), { target: { value: "Cake" } });
+      fake.results = [{ id: "n" }, page];
+      fireEvent.click(screen.getByRole("button", { name: "Post" }));
+      await waitFor(() => expect(fake.calls.some(([name]) => name === "/api/feed")).toBe(true));
+      const sent = fake.calls.find(([name]) => name === "/api/feed")![1] as FormData;
+      expect(JSON.parse(sent.get("poll") as string)).toEqual({ choices: ["Bread", "Cake"], days: 1 });
+    });
+
+    it("edits her own post in its place", async () => {
+      renderWithQueries(<Page />, list([mineToo]));
+      await menuOf(/^Update from Rosa/);
+      choose("Edit post");
+      const mine = post(/^Update from Rosa/);
+      const box = await within(mine).findByRole("textbox", { name: "Your post" });
+      fireEvent.change(box, { target: { value: "Mine, better" } });
+      fake.results = [{ ...mineToo, body: "Mine, better", edited: true }];
+      fireEvent.click(within(box.closest("form")!).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(post(/^Update from Rosa/).textContent).toContain("· Edited"));
+      expect(within(post(/^Update from Rosa/)).queryByRole("textbox", { name: "Your post" })).toBeNull();
+      expect(within(post(/^Update from Rosa/)).getByText("Mine, better")).toBeTruthy();
+      expect(fake.calls.find(([name]) => name === "editPostFn")![1]).toMatchObject({ id: "p2", body: "Mine, better" });
+    });
+
+    it("mutes a member and offers to undo it beside the feed", async () => {
+      renderWithQueries(<Page />, list([more], { muted: [{ number: 40, name: "Dana Lee", line: "", area: "" }] }));
+      expect(screen.getAllByText("Dana Lee").length).toBeGreaterThan(0);
+      await menuOf(/^Offer from Yuna/);
+      fake.results = [{ muted: true }, { ...page, posts: [] }];
+      choose("Mute Yuna");
+      await waitFor(() => expect(fake.calls).toContainEqual(["muteFn", { member: 12, on: true }]));
+      expect(await screen.findByText(/^Yuna is muted\./)).toBeTruthy();
+    });
+
+    it("reports a post with a reason", async () => {
+      renderWithQueries(<Page />, list([more]));
+      await menuOf(/^Offer from Yuna/);
+      choose("Report post");
+      const dialog = await screen.findByRole("dialog", { name: "Report this post" });
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Unkind, or aimed at someone" }));
+      fake.results = [{ reported: true }];
+      fireEvent.click(within(dialog).getByRole("button", { name: "Send report" }));
+      expect(await screen.findByText("Thank you. The club will take a look.")).toBeTruthy();
+      expect(fake.calls).toContainEqual(["reportPostFn", { postId: "p1", reason: "unkind" }]);
+    });
+
+    it("draws tags, addresses and named members as links, and nothing else", () => {
+      renderWithQueries(<Page />, list([{ ...more, body: "Hi @Rosa Diaz #PopUp https://a.example/x <b>no</b> javascript:alert(1)", mentions: [{ name: "Rosa Diaz", slug: "rosa-diaz-11" }] }]));
+      const words = post(/^Offer from Yuna/).querySelector(".air-entry-b")!;
+      expect(within(words as HTMLElement).getAllByRole("link").map((a) => a.textContent!.replace(/ \(.*\)$/, ""))).toEqual(["@Rosa Diaz", "#PopUp", "a.example/x"]);
+      expect(words.querySelector("b")).toBeNull();
+      expect(words.textContent).toContain("<b>no</b> javascript:alert(1)");
+    });
+
+    it("opens a member's posts whole, whatever filter the feed was on", async () => {
+      renderWithQueries(<Page />, seed());
+      fake.results = [page];
+      search.mockReturnValue({ by: 12 } as never);
+      fireEvent.click(screen.getByRole("button", { name: "Asks & offers" }));
+      await waitFor(() => expect(fake.calls.filter(([name]) => name === "feedFn").map(([, d]) => d)).toContainEqual({ filter: "all", by: 12, cursor: null }));
+    });
+
+    it("reads a search from the address, and one member's posts by her number", async () => {
+      search.mockReturnValue({ q: "#popup" } as never);
+      fake.results = [{ ...page, posts: [more] }];
+      renderWithQueries(<Page />, seed());
+      await waitFor(() => expect(fake.calls.find(([name]) => name === "feedFn")![1]).toMatchObject({ q: "#popup" }));
+      cleanup(); fake.reset();
+      search.mockReturnValue({ by: 12 } as never);
+      fake.results = [{ ...page, posts: [more], member: { number: 12, name: "Yuna Park", line: "Baker", area: "Western Queens" } }];
+      renderWithQueries(<Page />, seed());
+      await waitFor(() => expect(fake.calls.find(([name]) => name === "feedFn")![1]).toMatchObject({ by: 12 }));
+    });
+  });
+
   it("shows each post's kind, words, photo, author link and who loved it", () => {
     renderWithQueries(<Page />, seed());
     const offer = post(/^Offer from Yuna Park/);
@@ -110,8 +282,6 @@ describe("/feed", () => {
     expect(within(offer).getByRole("img", { name: "Loaves on a shelf" })).toBeTruthy();
     expect(within(offer).getByRole("link", { name: "Yuna Park" }).getAttribute("href")).toBe("/members/yuna-park-12");
     expect(within(offer).getByText("Lucía Ferreira, Aiko Tanaka and 21 others liked this")).toBeTruthy();
-    expect(within(offer).queryByRole("button", { name: "Delete this post" })).toBeNull();
-    expect(within(post(/^Ask from Rosa/)).getByRole("button", { name: "Delete this post" })).toBeTruthy();
   });
 
   it("loves a post at once and sends it", async () => {
@@ -358,10 +528,10 @@ describe("/feed", () => {
     const tab = (name: string) => screen.getByRole("tab", { name });
     const followingPosts = [{ ...POSTS[0]!, id: "f1", body: "From someone I follow." }];
 
-    it("sits beside her constellation's posts, as two tabs with the posts in the panel", () => {
+    it("sits beside her constellation's posts, as tabs with the posts in the panel", () => {
       renderWithQueries(<Page />, withFollows([]));
       const list = screen.getByRole("tablist", { name: "Which posts" });
-      expect(within(list).getAllByRole("tab").map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["Your constellation", "true"], ["Following", "false"]]);
+      expect(within(list).getAllByRole("tab").map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["Your constellation", "true"], ["Following", "false"], ["Saved", "false"]]);
       const panel = screen.getByRole("tabpanel");
       expect(tab("Your constellation").getAttribute("aria-controls")).toBe(panel.id);
       expect(within(panel).getByRole("group", { name: "Filter the feed" })).toBeTruthy();
@@ -378,7 +548,8 @@ describe("/feed", () => {
       ]) {
         cleanup();
         renderWithQueries(<Page />, withFollows(undefined, viewer));
-        expect(screen.queryByRole("tablist")).toBeNull();
+        expect(screen.queryByRole("tab", { name: "Following" })).toBeNull();
+        expect(tab("Saved")).toBeTruthy(); // saving a post is every reader's
         expect(screen.getByRole("group", { name: "Filter the feed" })).toBeTruthy(); // the one view, as before
       }
       expect(fake.calls.filter(([name]) => name === "followsFn")).toEqual([]);
@@ -517,12 +688,13 @@ describe("/feed", () => {
     renderWithQueries(<Page />, seed());
     fake.results = [undefined, page]; // the delete, then the feed's refetch
     confirm.mockReset().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    const del = within(post(/^Ask from Rosa/)).getByRole("button", { name: "Delete this post" });
-    fireEvent.click(del);
+    const del = async () => { await menuOf(/^Ask from Rosa/); choose("Delete post"); };
+    await del();
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     await act(async () => {});
     expect(fake.calls.some(([name]) => name === "deletePostFn")).toBe(false);
-    fireEvent.click(del);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await del();
     await waitFor(() => expect(fake.calls).toContainEqual(["deletePostFn", { id: "p2" }]));
     // Her button went with the post, so focus moves to a neighbouring post rather than the page.
     await waitFor(() => expect(document.activeElement?.tagName).toBe("ARTICLE"));
@@ -587,7 +759,7 @@ describe("/feed", () => {
       renderWithQueries(<Page />, seed());
       for (const [name, id] of [[/^Offer from Yuna Park/, "p1"], [/^Ask from Rosa/, "p2"]] as const) {
         const button = within(post(name)).getByRole("button", { name: "Share" });
-        expect(button.textContent).toBe("Share ↗");
+        expect(button.textContent).toBe("Share");
         fireEvent.click(button);
         const links = (await screen.findAllByRole("link", { name: /^(Facebook|Email)/, hidden: true })).map((a) => decodeURIComponent(a.getAttribute("href")!));
         expect(links[0]).toContain(`${window.location.origin}/feed?post=${id}`);

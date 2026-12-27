@@ -30,7 +30,7 @@ import { LeadForm } from "@/features/leads/LeadForm";
 import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
-import { Breadcrumb } from "@/ui";
+import { Breadcrumb, ButtonLink } from "@/ui";
 
 /**
  * /members/:slug ("rosa-diaz-12"): her Lexicon page (Nataša's spec §3), members-only (owner decision, 2026-11-24). The
@@ -127,6 +127,8 @@ function MemberPage() {
           actions={(
             <>
               {!profile.own && <FollowButton member={{ ...member, constellation: card.constellation }} />}
+              {/* What she posted and passed on: posts stay in their writer's constellation, so only for one who shares it. */}
+              {viewer?.constellation && viewer.constellation === card.constellation && <ButtonLink variant="outline" size="compact" to="/feed" search={{ by: card.catalogueNumber }}>Posts</ButtonLink>}
               {!profile.own && !locked?.bookCoffee && <BookCoffeeButton member={member} />}
               {/* Share comes with Member (plans.ts); the locks are the reader's own tier, an admin's never. */}
               {!locked?.share && <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />}

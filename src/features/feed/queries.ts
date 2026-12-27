@@ -1,20 +1,44 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { feedFn, feedPostFn } from "./fns";
+import { feedFn, feedNewsFn, feedPostFn, mentionableFn } from "./fns";
 import type { FeedFilter, FeedScope } from "./kinds";
 
-export type { FeedAuthor, FeedPage, FeedPhoto, FeedPost, FeedReply, PostLoves } from "./feed.server";
+export type { FeedAuthor, FeedMember, FeedPage, FeedPhoto, FeedPost, FeedReply, Poll, PostLoves, QuotedPost } from "./feed.server";
+
+/** Whose posts beside the two tabs' own: what she searches for (`q`), or one member's, by her number (`by`). */
+export type Narrowed = { q?: string; by?: number };
+const listKey = (filter: FeedFilter, scope: FeedScope, { q, by }: Narrowed) =>
+  by ? ["member", by] : q ? ["search", q, filter] : scope === "all" ? [filter] : [scope, filter];
+// A member's own list has no filters over it, so the one chosen on the feed doesn't follow her there.
+const listInput = (filter: FeedFilter, scope: FeedScope, { q, by }: Narrowed) => ({ filter: by ? "all" as const : filter, ...(scope === "all" ? {} : { scope }), ...(q ? { q } : {}), ...(by ? { by } : {}) });
 
 /**
  * The feed, newest first, 20 posts a page; each filter caches its own pages (members and admins; the server checks).
- * `scope` "following" is the Following tab: only the members she follows, in pages of their own under `["feed", "following"]`.
+ * `scope` "following" is the Following tab, only the members she follows, and "saved" the posts she saved: pages of their
+ * own under `["feed", scope]`, as a search's are under `["feed", "search"]` and a member's under `["feed", "member"]`.
  */
-export const feedQuery = (filter: FeedFilter, scope: FeedScope = "all") =>
+export const feedQuery = (filter: FeedFilter, scope: FeedScope = "all", narrowed: Narrowed = {}) =>
   infiniteQueryOptions({
-    queryKey: scope === "all" ? ["feed", filter] : ["feed", scope, filter],
-    queryFn: ({ pageParam }) => feedFn({ data: { filter, cursor: pageParam, ...(scope === "all" ? {} : { scope }) } }),
+    queryKey: ["feed", ...listKey(filter, scope, narrowed)],
+    queryFn: ({ pageParam }) => feedFn({ data: { ...listInput(filter, scope, narrowed), cursor: pageParam } }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,
   });
 
+/** How often an open feed asks whether something new has come. Not while its tab is hidden (React Query's own rule). */
+export const NEWS_EVERY_MS = 45_000;
+/** What has come into the list since it was read, asked after a while and never at once: the list has just said. */
+export const feedNewsQuery = (filter: FeedFilter, scope: FeedScope, top: string) => queryOptions({
+  queryKey: ["feed-new", ...listKey(filter, scope, {}), top],
+  queryFn: () => feedNewsFn({ data: { ...listInput(filter, scope, {}), top } }),
+  initialData: { count: 0, faces: [] as { name: string; image?: string }[] },
+  staleTime: NEWS_EVERY_MS,
+  refetchInterval: NEWS_EVERY_MS,
+});
+
 /** The one post a shared link opens the feed with (/feed?post=<id>), by the feed's own rules; a 404 when it is gone. */
 export const feedPostQuery = (id: string) => queryOptions({ queryKey: ["feed-post", id], queryFn: () => feedPostFn({ data: { id } }) });
+
+/** Whom she may name with @: her own posts' readers, or those of the post she replies under. */
+export const mentionableQuery = (postId?: string) => queryOptions({
+  queryKey: ["feed-people", postId ?? "mine"], queryFn: () => mentionableFn({ data: postId ? { postId } : {} }), staleTime: 5 * 60_000,
+});

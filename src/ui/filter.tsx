@@ -9,14 +9,16 @@ import { moveAlong, useSlide } from "./slide";
 export type PillSize = "md" | "sm" | "xs";
 export type FilterPillProps = Omit<React.ComponentProps<"button">, "aria-pressed"> & {
   pressed: boolean; size?: PillSize;
+  /** `soft`: a sentence-case word on the page's ground, no edge (a composer's kinds). */
+  look?: "soft";
   /** How many it would show, after its label. */
   count?: number;
 };
 
 /** One pill that is on or off: a lone answer, or one in a grid of its own. A row of them is FilterPills. */
-export function FilterPill({ pressed, size = "md", count, className, type = "button", children, ...rest }: FilterPillProps) {
+export function FilterPill({ pressed, size = "md", look, count, className, type = "button", children, ...rest }: FilterPillProps) {
   return (
-    <button {...rest} type={type} aria-pressed={pressed} className={cn("ui-pill", size !== "md" && `ui-pill--${size}`, className)}>
+    <button {...rest} type={type} aria-pressed={pressed} className={cn("ui-pill", size !== "md" && `ui-pill--${size}`, look && `ui-pill--${look}`, className)}>
       {children}{count !== undefined && <span className="ui-pill__n"><Changing value={count} roll>{count}</Changing></span>}
     </button>
   );
@@ -27,8 +29,9 @@ export type FilterPillsProps<T> = {
   /** What is being chosen, for a screen reader; or `labelledBy`, the id of words on the page that say it. */
   label?: string; labelledBy?: string;
   options: readonly FilterOption<T>[]; value: T; onChange: (value: T) => void;
-  /** `pill`; `words` for a switch in a line of text, the chosen word underlined; `list` for a column of names with a bar. */
-  look?: "pill" | "words" | "list";
+  /** `pill`; `words` for a switch in a line of text, the chosen word underlined; `list` for a column of names with a bar;
+   *  `chip` for plain words, the chosen one paper on a small ink pill. */
+  look?: "pill" | "words" | "list" | "chip";
   size?: PillSize;
   /** `words` only: a middle dot between the words. */
   dots?: boolean;
