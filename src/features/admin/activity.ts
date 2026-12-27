@@ -127,6 +127,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
     case "article.removed": return `removed an article by ${person(d.author)}`;
     case "feed.post_removed": return `deleted a newsfeed post by ${person(d.author)}`;
+    case "feed.reports_cleared": return "kept a newsfeed post that members had reported";
     case "feed.reply_removed": return `deleted a newsfeed reply by ${person(d.author)}`;
     case "room.message_removed": return `removed a chat message by ${person(d.author)}`;
     case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;

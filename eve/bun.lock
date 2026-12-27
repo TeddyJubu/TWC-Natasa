@@ -5,6 +5,7 @@
     "": {
       "name": "twc-eve",
       "dependencies": {
+        "@ai-sdk/fireworks": "3.0.104",
         "@openuidev/lang-core": "1.2.0",
         "ai": "7.1.0",
         "eve": "1.7.0",
@@ -13,7 +14,11 @@
     },
   },
   "packages": {
+    "@ai-sdk/fireworks": ["@ai-sdk/fireworks@3.0.104", "", { "dependencies": { "@ai-sdk/openai-compatible": "3.0.100", "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-hFRFTXRWGXohvtiTKL7uv+pHeXJguq9d87eeindYXQ46I2h4+s1iZmXRM8Gw0ctnvFGKx5o9fYG/mFCdkUsPPg=="],
+
     "@ai-sdk/gateway": ["@ai-sdk/gateway@4.0.162", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88", "@vercel/oidc": "3.2.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-sc3uGTL44wH06gV2MmfyAS0C6XCx1zQVSNsRXNkkbkztGf5exIdazxhAW0qmZLgEoDz0KP+n3PM+1O1jCCCCdA=="],
+
+    "@ai-sdk/openai-compatible": ["@ai-sdk/openai-compatible@3.0.100", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-cPZRe2sRVGM3l6Zhq3D71ye6dpv8EFR86gruEDisVWHPV+Y7BSRZtThXUQURCnqtPvT+qJhjd+cIiZ1Yu2pMlg=="],
 
     "@ai-sdk/provider": ["@ai-sdk/provider@4.0.40", "", { "dependencies": { "json-schema": "^0.4.0" } }, "sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA=="],
 

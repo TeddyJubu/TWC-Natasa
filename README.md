@@ -310,7 +310,7 @@ Layout on the VPS:
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, ADMIN_EMAILS, CAL_*, GOOGLE_*, BEEHIIV_*,
                                  GMAIL_* (when admin Mail is on), EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
-/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
+/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, FIREWORKS_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
 /etc/twc-natasa/backup.key       the age key the off-site copies are encrypted with (root:root, 600; never backed up)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
@@ -914,7 +914,7 @@ To turn it on, as root:
 3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
    *Undo:* `userdel twc-eve`.
 4. **The secret.** Generate one (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`,
-   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
+   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `FIREWORKS_API_KEY`.
    *Undo:* remove both.
 5. **Files and unit.** `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
    then `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now twc-eve.service && systemctl restart twc-natasa.service`.
@@ -926,7 +926,7 @@ To turn it on, as root:
 `eve/evals/club/` checks that Eve answers from the app's reads and says so when the app doesn't record something:
 one eval per kind of answer, with every tool stubbed with records shaped like the app's reads, so no app and no
 member data are involved. They call the real model, so they are not part of CI. To run them on a developer machine:
-export the Anthropic key in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
+export `FIREWORKS_API_KEY` in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
 `eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
 the server runs, every request still needs the app's token.
 
@@ -1016,7 +1016,7 @@ Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path 
 (besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
 it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
 group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers.
+Messages and the records Eve reads go to Fireworks (DeepSeek V4.1 Flash 1214) to generate answers.
 
 **Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`) and enabled (an Eve
 turned off with `systemctl disable --now twc-eve.service` stays off), a deploy whose commit changes `eve/` rebuilds it
@@ -1355,13 +1355,13 @@ running app keeps the list it started with, and would give the role back at her 
 result); a branch is checked through its pull request only, so the main job, "typecheck, lint, test, build", runs once per
 head. What GitHub requires on `main` is the `twc-check` status, which `twc-ship` gives a commit after the same steps
 pass on the VPS (`docs/agents/deploy.md`), so this workflow is the second look, not the gate: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
+`bun install --frozen-lockfile`, then typecheck, build and the built-server suite. Lint runs beside it on two runners ("lint"), the unit suite on three ("unit tests"), and so do the browser specs, in four parts ("browser pass"). A second job, "eve
 typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
-"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+"tests on a slow server", runs `bun run test:slow`, split over four runners, beside the required job (SYE-92): the unit suite with every faked
 server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
 read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
 the live app. A fourth job,
@@ -1392,7 +1392,7 @@ Policy violation, and a self-check proves the watch sees a blocked inline script
 checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
 `scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
 `https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
-It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
+It runs last in `bun run check` and in CI jobs of its own, never in the server's deploy, which has no browser.
 
 The member flows (`e2e/member-flows.spec.ts`, SYE-85) run in the same step on their own build and stand-in Cal, with the
 demo community seeded into the scratch database by the preview's own seed (`src/server/demo-seed.ts`, given a one-pixel

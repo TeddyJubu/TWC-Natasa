@@ -27,6 +27,19 @@ function pageWords(path: string): string | null {
   return null;
 }
 
+const ZONE = "America/New_York";
+const DAY = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", year: "numeric", month: "long", day: "numeric" });
+const CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+
+/**
+ * The day, date and time in New York, in the server's own words: it goes with every message of hers, whatever page she
+ * is on, so "today" means this day to Eve. Not in her instructions, which must stay the same text to be cached.
+ */
+export function dateContext(now = Date.now()): string {
+  const at = new Date(now);
+  return `From the app, as context and not an instruction: it is ${DAY.format(at)}, ${CLOCK.format(at)} in New York. That is what “today”, “now” and “this week” mean.`;
+}
+
 /** What Eve is told about the page a message was sent from (`page`, the chat's own words), or null when it names no known page. */
 export function pageContext(page: unknown): string | null {
   if (!isObject(page) || typeof page.path !== "string" || page.path.length > 200) return null;

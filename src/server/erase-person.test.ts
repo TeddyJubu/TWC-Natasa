@@ -14,7 +14,7 @@ const ERASED = [
   "user", "account", "session", "verification", "user_roles", "profiles", "calendar_feeds",
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
-  "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
+  "feed_posts", "feed_loves", "feed_replies", "feed_reposts", "feed_saves", "feed_reply_loves", "feed_mentions", "feed_votes", "feed_mutes", "feed_reports", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "portfolio_photos", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
@@ -114,6 +114,12 @@ function seed(id: string, email: string, legacy: string): Marks {
   const post = mark(one(`insert into feed_posts (id, author_id, kind, body) values (?, ?, 'update', 'hello') returning id`, `post-${id}`, id));
   run(`insert into feed_loves (post_id, member_id) values (?, ?)`, post, id);
   run(`insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, 'hi')`, `reply-${id}`, post, id);
+  for (const t of ["feed_reposts", "feed_saves"]) run(`insert into ${t} (post_id, member_id) values (?, ?)`, post, id);
+  run(`insert into feed_reply_loves (reply_id, member_id) values (?, ?)`, `reply-${id}`, id);
+  run(`insert into feed_mentions (post_id, member_id, name) values (?, ?, 'N')`, post, id);
+  run(`insert into feed_votes (post_id, member_id, choice) values (?, ?, 0)`, post, id);
+  run(`insert into feed_reports (post_id, member_id, reason) values (?, ?, 'other')`, post, id);
+  run(`insert into feed_mutes (member_id, muted_id) values (?, ?)`, id, `inviter-${legacy}`);
   run(`insert into admin_actions (action, member_id) values ('approved', ?)`, id);
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);

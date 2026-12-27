@@ -43,6 +43,10 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   ]),
   "features/rooms/rooms.server.ts#deleteMessage": "Removing a member's chat-room message: the owner has not decided yet whether Eve moderates the rooms; an admin removes one on /rooms.",
   "features/feed/feed.server.ts#reply": "Replying in the newsfeed as the admin: the owner has not decided yet whether Eve writes there; she removes posts and replies with delete_post and delete_reply.",
+  "features/feed/social.server.ts#clearReports": "Keeping a reported post up: the owner has not decided yet whether Eve reads reports; an admin decides under Reported on /feed, and Eve can remove a post with delete_post.",
+  ...each("The admin's own view of the feed: the count behind \"new posts\", and one post drawn again after she changed it; Eve reads the feed with her own read of it (catalog.server.ts).", [
+    "features/feed/feed.server.ts#feedNews", "features/feed/feed.server.ts#drawPost",
+  ]),
   ...each("The admin's own bell, notification and push settings: the owner has not decided yet whether Eve reads them.", [
     "features/notifications/bell.server.ts#bellView", "features/notifications/bell.server.ts#markBellRead",
     "features/notifications/prefs.server.ts#notificationsView", "features/notifications/push.server.ts#pushView",

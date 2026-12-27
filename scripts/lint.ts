@@ -65,11 +65,19 @@ export function readTrace(stdout: string): { liveMb: number; output: string } {
   return { liveMb: Math.round(liveMb), output };
 }
 
-function main(): number {
+/** The groups a run takes: all of them, or with `--shard=1/2` every second one from the first (CI's lint job). */
+export function shard(arg?: string): typeof GROUPS {
+  if (arg === undefined) return GROUPS;
+  const [, index, count] = (/^--shard=(\d+)\/(\d+)$/.exec(arg) ?? []).map(Number);
+  if (!index || !count || index > count || count > GROUPS.length) throw new Error(`lint: expected --shard=<n>/<of>, got ${arg}`);
+  return GROUPS.filter((_, i) => i % count === index - 1);
+}
+
+function main(groups: typeof GROUPS): number {
   const dir = mkdtempSync(join(tmpdir(), "twc-lint-"));
   let failed = false;
   try {
-    for (const [i, group] of GROUPS.entries()) {
+    for (const [i, group] of groups.entries()) {
       const rssFile = join(dir, String(i));
       const started = Date.now();
       const run = spawnSync(process.execPath, [
@@ -98,4 +106,4 @@ function main(): number {
 }
 
 // Run as a script (any separator, any link in its path), never when a test imports it.
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(shard(process.argv[2]));

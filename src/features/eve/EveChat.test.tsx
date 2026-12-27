@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderWithQueries } from "@/test/dom";
 import { holdUnsavedWork } from "@/app/layout/unsaved-work";
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 import EveChat from "./EveChat";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 
@@ -55,6 +56,8 @@ function serve(decided: Record<string, unknown>, after: unknown[] = [], first: u
   const sent: { url: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/eve-proposals" && (!init || init.method !== "POST")) return Response.json({ proposals: waiting, undos });
+    // The chat asks which conversation the server kept for her on opening (eve-restore.ts): none here.
+    if (url === "/api/eve/v1/latest") return Response.json({ sessionId: null });
     sent.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
     if (url === "/api/eve-proposals") { waiting = after; undos = decided.undo ? [...undos, UNDO] : undos; return Response.json(decided); }
     return new Response("{}", { status: 503 });
@@ -126,7 +129,7 @@ describe("what the server still lets her undo", () => {
   it("an answer that arrives late never brings back what a newer one took away", async () => {
     const answers: ((value: Response) => void)[] = [];
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve); })));
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/eve/v1/latest" ? Promise.resolve(Response.json({ sessionId: null })) : new Promise<Response>((resolve) => { answers.push(resolve); })));
     renderWithQueries(<EveChat onClose={() => {}} />);
     vi.advanceTimersByTime(2_600);
     vi.useRealTimers();

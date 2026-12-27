@@ -27,14 +27,16 @@ without them.
   - **OpenFreeMap** — the `/account` map and the members' `/directory` map load tiles from `tiles.openfreemap.org`, which sees the
     member's IP.
   - The VPS host (the database and uploads live on it) and the Better Auth session cookie.
-  - **Anthropic** — the model behind Eve, the admin assistant: what an admin asks and the club records Eve reads to
-    answer (members' names, addresses, applications and the like) go to Anthropic's API (owner's answer, 2026-12-05:
-    acceptable, and the policy says so). The intended behaviour (audit A-37): Eve requests deletion of its copy of a
-    conversation when it ends, a day after its last message, and the app ends any conversation 30 days old. Whether
-    the server's store actually deletes is checked after deploy (README "Limits and retention"); confirm it before the
-    policy states it as fact. Anthropic's own retention is Anthropic's.
-    The Lexicon's AI parts (SYE-94, `docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`) send members' own words to
-    Anthropic too, but only while the server's `AI_HELPER` is on (off, nothing is sent): "Help me write it" sends the
+  - **Fireworks AI** — runs the model behind Eve, the admin assistant (DeepSeek V4.1 Flash 1214, an open model; owner,
+    2026-12-25, in place of Anthropic): what an admin asks and the club records Eve reads to answer (members' names,
+    addresses, applications and the like) go to Fireworks' API, not to DeepSeek. The policy must name Fireworks. The
+    intended behaviour (audit A-37): Eve requests deletion of its copy of a conversation when it ends, a day after its
+    last message, and the app ends any conversation 30 days old. Whether the server's store actually deletes is
+    checked after deploy (README "Limits and retention"); confirm it before the policy states it as fact. Fireworks
+    says it doesn't log or store prompts or answers for open models unless the customer opts in (docs.fireworks.ai,
+    data handling, read 2026-12-25); it doesn't say there where its default endpoint runs, and offers a US-only one.
+  - **Anthropic** — the Lexicon's AI parts (SYE-94, `docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`) send members' own words to
+    Anthropic, but only while the server's `AI_HELPER` is on (off, nothing is sent): "Help me write it" sends the
     notes a member typed for her own draft, at her request; each "You both" sentence sends the facts two members share
     (e.g. "grew up in Serbia"), drawn from both members' Lexicon answers. The profile's owner isn't asked, though only
     facts her tab settings already show that reader are sent. No name, email, phone or address is sent. The policy

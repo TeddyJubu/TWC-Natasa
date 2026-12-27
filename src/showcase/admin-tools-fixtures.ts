@@ -7,6 +7,7 @@ import { says } from "@/features/automations/story";
 import type { Automation, AutomationRun, AutomationSummary, RunsPage } from "@/features/automations/types";
 import { automationOptionsQuery, automationQuery, automationRunsQuery, automationsQuery } from "@/features/automations/queries";
 import type { Proposal } from "@/features/eve/ProposalCard";
+import type { BriefWaiting, TodayBrief } from "@/features/eve/today";
 import type { ChatLink, ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
 import type { Seed } from "./Seeded";
 
@@ -137,6 +138,44 @@ export const EVE_TALK: ChatMessage[] = [
   said("u2", "user", "Move Thursday’s supper to 7pm."),
   said("e2", "assistant", "Here’s the change. Nothing happens until you confirm it."),
 ];
+
+/** The "Today" brief, as Eve's empty chat draws it: five of eight waiting, three events, two things that went wrong. All invented. */
+const waits = (kind: BriefWaiting["kind"], id: string, name: string, what: string, noun: string, note: string, waited: string, page: string): BriefWaiting => ({ kind, id, name, what, noun, note, waited, page });
+export const TODAY_BRIEF: TodayBrief = {
+  waiting: {
+    items: [
+      waits("applications", "app-0001", "Priya Anand", "Application", "application", "", "3 weeks", "/admin/applications"),
+      waits("inbox", "msg-0002", "Lena Marsh", "Contact message", "contact message", "", "12 days", "/admin/inbox"),
+      waits("bookings", "book-0003", "Dana Whitfield", "Headshot request", "headshot request", "for Tue, Dec 29", "5 days", "/admin/bookings"),
+      waits("zoom", "zoom-0004", "Mei Okafor", "Zoom host", "Zoom host request", "for January 2027", "2 days", "/admin/zoom"),
+      waits("reviews", "rev-0005", "Sofia Reyes", "Member review", "member review", "", "Today", "/admin/reviews"),
+    ],
+    more: 3, rest: "/admin",
+  },
+  coming: {
+    items: [
+      { uid: "evt-1", title: "Thursday supper", day: "Tomorrow", time: "6:30 PM", going: 18, page: "/admin/events/evt-1" },
+      { uid: "evt-2", title: "Founders’ coffee", day: "Sat, Dec 28", time: "10:00 AM", going: 0, page: "/admin/events/evt-2" },
+      { uid: "evt-3", title: "Studio open house, on Luma", day: "Fri, Jan 1", time: "5:00 PM", going: null, page: "/admin/events/evt-3" },
+    ],
+    more: 0, rest: "/admin/events",
+  },
+  wrong: {
+    items: [
+      { text: "2 emails couldn’t be delivered in the last day", page: "/admin/activity?q=gave%20up%20sending" },
+      { text: "Lena Marsh’s payment is overdue", page: "/admin/members" },
+    ],
+    more: 0, rest: "/admin/activity",
+  },
+};
+/** Nothing waits, nothing is coming and nothing went wrong. */
+export const TODAY_QUIET: TodayBrief = {
+  waiting: { items: [], more: 0, rest: "/admin" }, coming: { items: [], more: 0, rest: "/admin/events" }, wrong: { items: [], more: 0, rest: "/admin/activity" },
+};
+/** The calendar couldn't be read: its part says so, and the rest stands. */
+export const TODAY_CAL_DOWN: TodayBrief = {
+  ...TODAY_BRIEF, coming: { items: [], more: 0, rest: "/admin/events", problem: "Events couldn’t be read just now." }, wrong: TODAY_QUIET.wrong,
+};
 
 export const PROPOSAL: Proposal = {
   id: "p1", label: "Change the start time", area: "Events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z",

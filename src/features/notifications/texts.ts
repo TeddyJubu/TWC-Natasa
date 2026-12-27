@@ -15,6 +15,18 @@ export const replyMail = (base: string, first: string, replier: string, lookingF
   text: body(hi(first), "", `${replier} replied to your ${lookingFor ? "Looking for" : "post"} on the feed.`, "", `Read it on the feed: ${base}${path}`),
 });
 
+/** feed.mention: a member named her with @ in a post or a reply. */
+export const mentionMail = (base: string, first: string, writer: string, path: string): Mail => ({
+  subject: `${writer} mentioned you on the feed`,
+  text: body(hi(first), "", `${writer} mentioned you in a post on the feed.`, "", `Read it on the feed: ${base}${path}`),
+});
+
+/** admin.feed_report: a member asked the admins to look at a post. */
+export const adminReportMail = (base: string, path: string): Mail => ({
+  subject: "A member reported a post on the feed",
+  text: body("A member asked you to look at a post on the feed.", "", "It stays up until you decide. The post says why it was reported, and never by whom.", "", `Open the post: ${base}${path}`),
+});
+
 /** guestbook.waiting: a note waits for her yes before it shows on her page. */
 export const guestbookWaitingMail = (base: string, first: string, writer: string): Mail => ({
   subject: "A note for your Guestbook",

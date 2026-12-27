@@ -92,8 +92,8 @@ describe("while NOTIFY_NEW is off (until the owner approves the wording)", () =>
   it("marks every new kind new, so the switch covers each", () => {
     const fresh = (Object.keys(KINDS) as Kind[]).filter(isNew);
     expect(fresh.sort()).toEqual([
-      "admin.form_answer", "admin.guest_accepted", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
-      "event.guest_accepted", "event.reminder", "feed.love", "feed.reply", "guestbook.approved", "guestbook.waiting", "headshot.decided",
+      "admin.feed_report", "admin.form_answer", "admin.guest_accepted", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
+      "event.guest_accepted", "event.reminder", "feed.love", "feed.mention", "feed.quote", "feed.reply", "feed.reply_love", "feed.repost", "guestbook.approved", "guestbook.waiting", "headshot.decided",
     ]);
   });
 });

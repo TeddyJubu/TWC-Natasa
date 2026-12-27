@@ -51,7 +51,7 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
   payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations, refunds and donation thank-yous.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
   messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
     aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
-  replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
+  replies: { label: "Replies", about: "Replies, loves, reposts and mentions on the feed, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
   events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to, and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that answer are always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer, your headshot request and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that Zoom answer are always emailed." },
   community: { label: "Community", about: "This week’s Lexicon question, the Monday email and the club’s welcome and follow-up emails.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
@@ -59,11 +59,11 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
   admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers, requests to host a Zoom and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, requests to host a Zoom, headshot requests and guests accepting an invitation." },
   admin_messages: { label: "Messages", about: "Contact messages, partnership inquiries, event ideas and offers to host.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
-    aboutWithNew: "Contact messages, partnership inquiries, event ideas, offers to host and answers to the club’s forms." },
+    aboutWithNew: "Contact messages, partnership inquiries, event ideas, offers to host, answers to the club’s forms and posts members report." },
   admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, and a payment job that gave up (on the bell)." },
-  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
-    aboutWithNew: "Gmail disconnected. Emails that couldn’t be sent are in the morning summary." },
+  admin_system: { label: "System", about: "Gmail disconnected, or Eve not answering.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
+    aboutWithNew: "Gmail disconnected, or Eve not answering. Emails that couldn’t be sent are in the morning summary." },
   admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false, push: null },
 };
 
@@ -123,9 +123,15 @@ export const KINDS = {
   "admin.event_host": { group: "admin_messages", bell: "Someone offered to host an event.", link: "/admin/inbox" },
   "admin.money": { group: "admin_money", bell: "A payment needs an admin. The club inbox has the details.", link: "/admin/activity" },
   "admin.system": { group: "admin_system", bell: "Something on the site needs an admin.", link: "/admin/activity" },
+  // Eve's model or service failed (eve-alert.server.ts): at most one in six hours, whatever the number of failures.
+  "admin.eve_down": { group: "admin_system", bell: "Eve isn’t answering. Check her model key and its credit.", link: "/admin" },
   // New with TWCN-19's PR 3, sent only while NOTIFY_NEW is "on" (the owner approves their wording first: texts.ts).
   "feed.reply": { group: "replies", new: true, bell: "Someone replied to your post.", link: "/feed" },
   "feed.love": { group: "replies", new: true, email: false, bell: "Someone loved your post.", link: "/feed" },
+  "feed.mention": { group: "replies", new: true, bell: "Someone mentioned you on the feed.", link: "/feed" },
+  "feed.repost": { group: "replies", new: true, email: false, bell: "Someone reposted your post.", link: "/feed" },
+  "feed.quote": { group: "replies", new: true, email: false, bell: "Someone quoted your post.", link: "/feed" },
+  "feed.reply_love": { group: "replies", new: true, email: false, bell: "Someone loved your reply.", link: "/feed" },
   "guestbook.waiting": { group: "messages", new: true, bell: "A member left a note in your Guestbook. It waits for your yes.", link: "/account#guestbook" },
   "guestbook.approved": { group: "replies", new: true, bell: "Your Guestbook note was approved.", link: "/directory" },
   "event.reminder": { group: "events", new: true, bell: "An event you’re going to is tomorrow.", link: "/account#events" },
@@ -136,6 +142,7 @@ export const KINDS = {
   "admin.headshot": { group: "admin_decisions", new: true, bell: "A headshot request came in.", link: "/admin/bookings" },
   "admin.guest_accepted": { group: "admin_decisions", new: true, bell: "A guest accepted a member’s invitation.", link: "/admin/guests" },
   "admin.form_answer": { group: "admin_messages", new: true, bell: "A form has a new answer.", link: "/admin/forms" },
+  "admin.feed_report": { group: "admin_messages", new: true, bell: "A member reported a post on the feed.", link: "/feed" },
   "admin.job_failed": { group: "admin_money", new: true, email: false, bell: "A payment job gave up. Admin activity has it.", link: "/admin/activity" },
   "admin.summary": { group: "admin_summary", new: true },
 } as const satisfies Record<string, {

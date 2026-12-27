@@ -10,6 +10,7 @@
     "start": "eve start --host 127.0.0.1 --port 8790"
   },
   "dependencies": {
+    "@ai-sdk/fireworks": "3.0.104",
     "@openuidev/lang-core": "1.2.0",
     "ai": "7.1.0",
     "eve": "1.7.0",

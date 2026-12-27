@@ -12,9 +12,10 @@ import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { BATCH_OPERATION } from "./batch.server";
+import { alertEveDown, watchForFailure } from "./eve-alert.server";
 import type { EveOperation, Outcome, Undo } from "./define.server";
 import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
-import { pageContext, recordPage } from "./page-context";
+import { dateContext, pageContext, recordPage } from "./page-context";
 import { doneLine } from "./proposal-change";
 import { uploadContext } from "./uploads.server";
 
@@ -581,6 +582,23 @@ export async function toolRequest(db: DB, request: Request): Promise<Response> {
   });
 }
 
+/** How long Eve keeps a conversation without a message before it ends it (`sessionTimeoutMs` in eve/agent). */
+export const SESSION_IDLE_MS = 24 * 3_600_000;
+
+/**
+ * The admin's own newest conversation, if Eve can still be holding it: what the chat asks for after a reload (eve-restore.ts).
+ * A narrow read: ids only, never a message. `eve_sessions` knows when a conversation began, not when it was last used, so the
+ * idle life is read from the day counts (`eve_usage`): a conversation with no message of hers in the last 24 hours is none.
+ * The chat then reads the conversation itself from Eve's stream, through this proxy and its ownership check, and drops it
+ * if its last line is older than a day.
+ */
+export function latestSession(db: DB, actorId: string, now = Date.now()): string | null {
+  const row = db.prepare("select session_id, created_at from eve_sessions where actor_id = ? order by created_at desc, rowid desc limit 1").get(actorId) as { session_id: string; created_at: string } | undefined;
+  if (!row || now - Date.parse(row.created_at) > SESSION_MAX_AGE_MS) return null;
+  const active = db.prepare("select 1 as one from eve_usage where actor_id = ? and day >= ? and messages > 0 limit 1").get(actorId, dayOf(now - SESSION_IDLE_MS));
+  return active ? row.session_id : null;
+}
+
 const SESSION_PATH = /^v1\/session(?:\/([\w-]{1,128})(?:\/(stream|cancel|end))?)?$/;
 
 /** The admin's browser to the Eve service: admin-only, one conversation per owner, and only the chat routes. */
@@ -589,6 +607,10 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
     const me = requireAdmin(c.db, c.actor);
     const secret = eveSecret();
     if (!secret) return refusal(new HttpError("Eve isn’t set up yet.", 503));
+    if (path === "v1/latest") {
+      if (request.method !== "GET") throw new AccessError("Not found.", 404);
+      return Response.json({ sessionId: latestSession(c.db, me.id) }, { headers: { "cache-control": "no-store, no-transform" } });
+    }
     const match = SESSION_PATH.exec(path);
     if (!match) throw new AccessError("Not found.", 404);
     const [, sessionId, action] = match;
@@ -616,12 +638,12 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
         let sent: unknown = null;
         try { sent = JSON.parse(body); } catch { sent = null; }
         if (isObject(sent)) {
-          // The page she is on goes as Eve's context for this one turn, in the server's words (pageContext): the chat's
-          // own `page` never reaches Eve, nor does a context the browser wrote itself.
+          // The day and the page she is on go as Eve's context for this one turn, in the server's words (dateContext,
+          // pageContext): the chat's own `page` never reaches Eve, nor does a context the browser wrote itself.
           const { note: named, page, uploads: attached, clientContext: _hers, ...rest } = sent;
           note = named === undefined ? null : takeNote(me.id, named, Date.now());
           const context = note === null && typeof rest.message === "string" && rest.message
-            ? [pageContext(page), uploadContext(me.id, attached)].filter(Boolean).join("\n") || null
+            ? [dateContext(), pageContext(page), uploadContext(me.id, attached)].filter(Boolean).join("\n")
             : null;
           body = JSON.stringify({ ...rest, ...(note === null ? {} : { message: note }), ...(context ? { clientContext: context } : {}) });
         }
@@ -646,7 +668,12 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
     // Given back only when Eve refused it, or never answered and the admin didn't stop it: a stopped request may
     // still have reached Eve, so its message stays counted.
     if (counted && (upstream ? !upstream.ok : !request.signal.aborted)) uncountMessage(c.db, me.id, counted);
+    // Eve can't be reached, or answers with a server error: told to the admins once (eve-alert.server.ts). Not an admin who
+    // gave up waiting, and not Eve's own refusals (a 4xx).
+    if (upstream ? upstream.status >= 500 : !request.signal.aborted) alertEveDown(c.db);
     if (!upstream) return refusal(new HttpError("Eve isn’t answering right now.", 502));
+    // An ended conversation is not the admin's latest any more (a 409 says it was no longer active): the chat starts empty.
+    if (action === "end" && sessionId && (upstream.ok || upstream.status === 409)) c.db.prepare("delete from eve_sessions where session_id = ? and actor_id = ?").run(sessionId, me.id);
     const started = upstream.headers.get("x-eve-session-id")?.trim();
     let text: string | null = null;
     let created = started;
@@ -660,7 +687,11 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(text ?? upstream.body, { status: upstream.status, headers });
+    // A stream is read on the side for a turn that ends in a model error (alertEveDown), passed on as it comes. Not a replay
+    // of the whole conversation (`follow=false`), which holds failures that are old news.
+    const stream = action === "stream" && upstream.ok && upstream.body && new URLSearchParams(search).get("follow") !== "false"
+      ? watchForFailure(upstream.body, () => alertEveDown(c.db)) : upstream.body;
+    return new Response(text ?? stream, { status: upstream.status, headers });
   } catch (error) {
     return refusal(error);
   }

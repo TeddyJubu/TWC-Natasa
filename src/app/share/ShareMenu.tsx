@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "@/index";
-import { ActButton, Button, Icon, Popover, PopoverPanel, PopoverTrigger, Tick, buttonClass, menuRowClass, moveAlong } from "@/ui";
+import { ActButton, ActWords, Button, Icon, Popover, PopoverPanel, PopoverTrigger, Tick, actClass, buttonClass, menuRowClass, moveAlong } from "@/ui";
 import { SHARE_WORDS, canShareNatively, shareTargets, shareUrl, type ShareKind } from "./share-link";
 
 export interface ShareMenuProps {
@@ -10,10 +10,12 @@ export interface ShareMenuProps {
   path: string;
   /** `act` is the quiet word in a post's row (Like, Comment, Share); `button` is the outlined pill on a page. */
   look?: "act" | "button";
+  /** On a phone, its icon alone (a post's row of five). */
+  tight?: boolean;
   className?: string;
 }
 
-const lookClass = (look: "act" | "button", className?: string) => (look === "act" ? cn("ui-act", className) : buttonClass({ variant: "outline", size: "caps" }, className));
+const lookClass = (look: "act" | "button", className?: string, tight?: boolean) => (look === "act" ? actClass({ tight }, className) : buttonClass({ variant: "outline", size: "caps" }, className));
 
 /**
  * Share for a post or an article that is published (a draft is given none): a button that opens a small menu of ways to
@@ -23,13 +25,13 @@ const lookClass = (look: "act" | "button", className?: string) => (look === "act
  * still asks for sign-in; the menu says so in one line.
  * @example <ShareMenu kind="post" path={`/feed?post=${post.id}`} look="act" />
  */
-export function ShareMenu({ kind, path, look = "act", className }: ShareMenuProps) {
+export function ShareMenu({ kind, path, look = "act", tight, className }: ShareMenuProps) {
   const [open, setOpen] = React.useState(false);
   // After the first paint, so the server's HTML and the browser's agree: a share sheet is the browser's to say.
   const [native, setNative] = React.useState(false);
   React.useEffect(() => setNative(canShareNatively()), []);
   const words = SHARE_WORDS[kind];
-  const label = <>Share <span aria-hidden>↗</span></>;
+  const label = look === "act" ? "Share" : <>Share <span aria-hidden>↗</span></>;
 
   const sheet = async () => {
     try {
@@ -40,25 +42,27 @@ export function ShareMenu({ kind, path, look = "act", className }: ShareMenuProp
     }
   };
 
-  return (
+  const menu = (
     <Popover open={open} onOpenChange={setOpen}>
       {native ? (
         <>
           {look === "act"
-            ? <ActButton className={className} onClick={() => void sheet()}>{label}</ActButton>
+            ? <ActButton icon="share-2" tight={tight} className={className} onClick={() => void sheet()}>{label}</ActButton>
             : <Button variant="outline" size="caps" className={className} onClick={() => void sheet()}>{label}</Button>}
           <PopoverTrigger aria-label="More ways to share" className={lookClass(look, "min-w-11 justify-center")}>
             <Icon name="chevron-down" className="size-4" />
           </PopoverTrigger>
         </>
       ) : (
-        <PopoverTrigger className={lookClass(look, className)}>{label}</PopoverTrigger>
+        <PopoverTrigger className={lookClass(look, className, tight)}>{look === "act" ? <><Icon name="share-2" /><ActWords>{label}</ActWords></> : <span>{label}</span>}</PopoverTrigger>
       )}
       <PopoverPanel look="soft" align="start" className="w-[min(300px,calc(100vw-24px))]">
         <Ways kind={kind} path={path} />
       </PopoverPanel>
     </Popover>
   );
+  // In a post's row the two buttons are one item, so they never part over a line.
+  return look === "act" ? <span className="inline-flex">{menu}</span> : menu;
 }
 
 /** A row's mark: the web ones say they leave the site, mail and text say which app takes over. */

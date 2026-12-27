@@ -23,6 +23,7 @@ const CATALOG = {
     op("list_stars_of_the_month", "read", "members", "List the Stars of the Month", "{}"),
     op("list_weekly_questions", "read", "members", "List the weekly Lexicon questions and how many answered", "{}"),
     op("list_weekly_answers", "read", "members", "List the answers to a week's question that members show", "{ week?: \"YYYY-MM-DD\" }"),
+    op("get_today_brief", "read", "today", "Show today's brief: what waits on the admin (the applications, messages, reviews, headshot and Zoom requests behind Home's counts, longest first), the events in the next 7 New York days with how many are going, and what went wrong (emails that failed, billing jobs that gave up, members past due)", "{}"),
     op("list_admin_activity", "read", "people", "List the admin activity log, newest first", "{ query?: string, pages?: 1-20 }"),
   ],
 };
@@ -32,13 +33,20 @@ export const CHRISTMAS = {
   location: "The loft, Greenpoint", visibility: "public", access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", atDoor: true },
 };
 
-/** A stub per read the eval names, plus the catalogue, the member list and a proposal that waits for the admin. */
+/** The most tool calls one answer needs here: a model that repeats a lookup it already has fails its eval. */
+export const MOST_CALLS = 8;
+
+/**
+ * A stub per read the eval names, plus the catalogue, the member list and a proposal that waits for the admin. Any other
+ * read fails as it does when the app is down, so no call leaves the eval and a retry storm shows in the call count.
+ */
 type Json = Extract<ToolStubOutcome, { response: unknown }>["response"];
 export function clubStubs(reads: Record<string, Json>): ToolStub[] {
   return [
     { id: "catalog", tool: "list_capabilities", outcome: { response: CATALOG } },
     { id: "members", tool: "read_club_data", match: { operation: { const: "list_members" } }, outcome: { response: { data: [ROSA] } } },
     ...Object.entries(reads).map(([operation, data]) => ({ id: operation, tool: "read_club_data", match: { operation: { const: operation } }, outcome: { response: { data } } })),
+    { id: "other-reads", tool: "read_club_data", outcome: { throw: { message: "The app answered 503." } } },
     { id: "propose", tool: "propose_change", outcome: { response: { proposalId: "p1", status: "waiting_for_admin" } } },
   ];
 }

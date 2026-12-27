@@ -1,5 +1,5 @@
-// The weekly Lexicon question (Nataša's spec §5.3, task SYE-55) as members meet it: on the feed, one item at the top
-// of "All posts" with her answer and the answers she may see; on /account, its own card. She answers in one tap (the
+// The weekly Lexicon question (Nataša's spec §5.3, task SYE-55) as members meet it: on the feed, one cobalt card
+// among "All posts" with her answer and the answers she may see; on /account, its own card. She answers in one tap (the
 // admin's choices) or a short line, and may change or take back her answer until the week ends.
 import * as React from "react";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -14,7 +14,7 @@ import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
-import { Avatar, Button, Checkbox, FilterPills, Flag, FormAlert, Icon, IconButton, LineField, LoadError, QueryGate, Section, TextButton, TextLink } from "@/ui";
+import { Button, Checkbox, FilterPills, FormAlert, Icon, IconButton, LineField, LoadError, QueryGate, Section, TextButton, TextLink } from "@/ui";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
@@ -25,15 +25,8 @@ export function WeeklyFeedItem() {
   const q = query.data;
   if (!q) return answer.isError || unsent ? <Removed words={unsent || answer.variables?.answer} pressed={answer.isError} /> : null;
   return (
-    <article className="air-entry" aria-labelledby="weekly-q">
-      <header className="air-entry-h">
-        <Avatar name=""><Icon name="circle-help" /></Avatar>
-        <div className="air-entry-who">
-          <p className="air-entry-name">The weekly question</p>
-          <p className="air-entry-meta">{weekLabel(q.week)}</p>
-        </div>
-        <Flag>This week</Flag>
-      </header>
+    <article className="air-weeklyq" aria-labelledby="weekly-q">
+      <header><b>The weekly question</b><span>{weekLabel(q.week)}</span></header>
       <Answer q={q} answer={answer} onUnsent={setUnsent} headingId="weekly-q" heading="h2" />
       <Answers q={q} />
     </article>
@@ -133,21 +126,22 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
     answer.mutate({ week: q.week, answer: value, revision }, { onError: () => { begun.current = undefined; } });
   };
   const tab = tabLabel(q.tab);
+  const feed = H === "h2"; // the feed's cobalt card sets it larger: a white pill with Answer inside, full-size choices
 
   return (
-    <div ref={box} tabIndex={-1} className="air-weekly flex flex-col gap-3 outline-none">
-      <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
+    <div ref={box} tabIndex={-1} className={cn("flex flex-col outline-none", feed ? "gap-4" : "gap-3")}>
+      <H id={headingId} className={feed ? "air-weeklyq-q" : "font-serif text-[26px]/[1.15]"}>{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
         <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
       ) : oneTap ? (
-        <FilterPills labelledBy={headingId} size="sm" value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
+        <FilterPills labelledBy={headingId} size={feed ? "md" : "sm"} value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
           options={q.choices.map((c) => ({ value: c, label: c, disabled: !q.canAnswer && q.mine !== c }))} />
       ) : editing ? (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !answer.isPending) send(draft); }}>
-          <LineField ref={field} id={fieldId} aria-label="Your answer" className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
+        <form className={feed ? "air-weeklyq-in ui-bare" : "flex flex-wrap items-end gap-2"} onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !answer.isPending) send(draft); }}>
+          <LineField bare={feed} ref={field} id={fieldId} aria-label="Your answer" className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
             onValue={(v) => { if (!unsent) begun.current = q.revision; setDraft(v); }} placeholder="A short answer" autoComplete="off" />
-          <Button type="submit" size="compact" disabled={!draft.trim()} busy={answer.isPending} busyLabel="Saving…">Answer</Button>
-          {q.mine !== null && <Button variant="outline" size="compact" onClick={() => { stay(); setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
+          <Button type="submit" size={feed ? "md" : "compact"} disabled={!draft.trim()} busy={answer.isPending} busyLabel="Saving…">Answer</Button>
+          {q.mine !== null && <Button variant="outline" size={feed ? "md" : "compact"} onClick={() => { stay(); setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
         </form>
       ) : (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -173,7 +167,7 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
 function Answers({ q }: { q: WeeklyQuestion }) {
   if (!q.answers.length) return <p className="mt-3 text-[13px]/[1.5] text-app-muted">No answers you can see yet.</p>;
   return (
-    <ul aria-label="Members’ answers" className="mt-4 flex flex-col gap-3">
+    <ul aria-label="Members’ answers" className="air-weeklyq-a">
       {q.answers.map((a) => <AnswerRow key={a.slug} week={q.week} a={a} />)}
     </ul>
   );
@@ -186,12 +180,11 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
     remove.mutate({ week, slug: a.slug });
   }
   return (
-    <li className="flex items-start gap-3">
-      <Avatar name={a.name} src={a.image} />
+    <li>
       <div className="min-w-0 flex-1">
+        <p className="air-entry-b">{a.answer}</p>
         <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link>
         {a.area && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.area}</span>}
-        <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <FormAlert className="mt-2">{errorMessage(remove.error)}</FormAlert>}
       </div>
       {a.removable && (

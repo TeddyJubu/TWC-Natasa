@@ -11,6 +11,7 @@ const uploads = vi.hoisted(() => ({
 }));
 vi.mock("./uploads-client", async (orig) => ({ ...(await orig<object>()), prepareUpload: uploads.prepareUpload, sendUpload: uploads.sendUpload }));
 
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 import EveChat from "./EveChat";
 
 const png = (name = "picture.png") => new File(["x"], name, { type: "image/png" });
