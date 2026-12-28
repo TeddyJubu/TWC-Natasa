@@ -10,7 +10,7 @@ import { tx } from "@/server/db";
 import { erasePerson } from "@/server/erase-person";
 import {
   automationOptions, automationRuns, createAutomation, deleteAutomation, duplicateAutomation, enrollMembers, getAutomation, listAutomations, memberChoices,
-  AUTOMATION_CHANGED, SWITCHED_CHANGED, GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
+  AUTOMATION_CHANGED, SWITCHED_CHANGED, GRAPH_MAX_JSON, previewAutomationEmail, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
 } from "./automations.server";
 import { advanceRuns, APPROVED_SUBJECT, eventTopicOf, startAutomations, startRuns, stopAutomations, topicOf } from "./engine.server";
 import type { Graph } from "./graph";
@@ -89,7 +89,7 @@ describe("the admin's functions", () => {
       ["setAutomationStatus", (c) => setAutomationStatus(c, { id: aid, on: true })], ["duplicateAutomation", (c) => duplicateAutomation(c, { id: aid })],
       ["deleteAutomation", (c) => deleteAutomation(c, { id: aid })], ["automationRuns", (c) => automationRuns(c, { id: aid })], ["stopRun", (c) => stopRun(c, { runId: "r" })],
       ["memberChoices", (c) => memberChoices(c, { q: "Cy" })], ["enrollMembers", (c) => enrollMembers(c, { id: aid, memberIds: [CY] })],
-      ["sendTestEmail", (c) => sendTestEmail(c, { subject: "S", body: "B" })],
+      ["sendTestEmail", (c) => sendTestEmail(c, { subject: "S", body: "B" })], ["previewAutomationEmail", (c) => previewAutomationEmail(c, { subject: "S", body: "B" })],
     ];
     for (const [name, call] of calls) {
       for (const [who, c, status] of [["visitor", as(null), 401], ["pending", as(PEN), 403], ["member", as(CY), 403]] as const) {
@@ -587,6 +587,37 @@ describe("manual enrolment and the member picker", () => {
     vi.runOnlyPendingTimers();
     expect(runsOf(aid)[0]).toMatchObject({ node_id: "w" });
     expect(mails().map((m) => m.subject)).toEqual(["Welcome, Cy"]);
+  });
+});
+
+describe("the builder's preview of an email", () => {
+  it("draws it in the mail's own layout for the reader's constellation, and sends and keeps nothing", () => {
+    const { html } = previewAutomationEmail(admin(), { subject: "Add a photo, so members know it’s you", body: "Hi {{first_name}},\n\nSee you soon.\n\nAdd my photo: {{account_link}}\n\nThe Women’s Collective", hood: "wq" });
+    expect(html).toContain("Nº2");
+    expect(html).toContain('src="/email/seal-western-queens.png"');
+    expect(html).toContain("art-your-photo.png");
+    expect(html).not.toContain("https://club.test/email/");
+    expect(html).toContain("Hi Maya,");
+    expect(html).toContain("https://club.test/account");
+    expect(html.match(/The Women’s <i>Collective<\/i>/g)).toHaveLength(1);
+    expect(mails()).toEqual([]);
+    expect(audit("automation.test_sent")).toEqual([]);
+  });
+
+  it("gives a reader with no single constellation the black banner, ignores an unknown one, and takes the picture its step chose", () => {
+    const none = previewAutomationEmail(admin(), { subject: "Welcome", body: "Hi {{first_name}},\n\nHello.", art: "map-three" }).html;
+    expect(none).not.toMatch(/seal-/);
+    expect(none).toContain("art-map-three.png");
+    expect(previewAutomationEmail(admin(), { subject: "Welcome", body: "x", hood: "zz" }).html).not.toMatch(/seal-/);
+  });
+
+  it("shows the design's placeholder lines for an empty subject and empty words, and refuses an unknown tag", () => {
+    const { html } = previewAutomationEmail(admin(), { subject: "  ", body: "" });
+    expect(html).toContain("[Your headline]");
+    expect(html).toContain("[Your message]");
+    expect(html).toContain("Hi Maya,");
+    expect(() => previewAutomationEmail(admin(), { subject: "Hi {{nick}}", body: "x" })).toThrow(expect.objectContaining({ status: 400, code: "UNKNOWN_TAG" }));
+    expect(() => previewAutomationEmail(admin(), { subject: "S", body: "x".repeat(5001) })).toThrow(expect.objectContaining({ status: 400 }));
   });
 });
 

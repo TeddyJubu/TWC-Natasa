@@ -7,7 +7,7 @@
 // inline styles. The pictures are remote (`public/email/` at APP_URL), a decision of the design, unlike every other mail.
 import { appUrl } from "./config";
 import { ARTS, HOODS, HOOD_NEIGHBORHOOD, headlineOf, type ArtKey } from "./email-hoods";
-import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block } from "@/features/notifications/email-text";
+import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block, type Line } from "@/features/notifications/email-text";
 import type { Look } from "./email-layout";
 
 const INK = "#151414";
@@ -47,10 +47,54 @@ function withoutSignOff(blocks: Block[]): Block[] {
   return rest.length ? [...blocks.slice(0, -1), { kind: "para", lines: rest }] : blocks.slice(0, -1);
 }
 
-function bodyRows(blocks: Block[], look: Look): string {
+/** The three small pictures beside a numbered list's first three steps (the design's `symbol-*.png`), in order. */
+export const STEP_SYMBOLS = ["symbol-star.png", "symbol-constellation.png", "symbol-star-map.png"] as const;
+const STEP = /^(\d{1,2})\.\s+(\S.*)$/;
+/** A paragraph that is a numbered list ("1. …", "2. …": two to nine lines, counting up from 1): its lines without their numbers, else null. */
+function stepsOf(lines: Line[]): string[] | null {
+  if (lines.length < 2 || lines.length > 9) return null;
+  const steps: string[] = [];
+  for (const l of lines) {
+    const m = l.kind === "text" ? STEP.exec(l.text.trim()) : null;
+    if (!m || Number(m[1]) !== steps.length + 1) return null;
+    steps.push(m[2]!);
+  }
+  return steps;
+}
+/** A step's opening phrase, up to its first full stop or comma, is drawn bold (as the design's welcome does); a step without a short one is not. */
+const LEAD = /^([^.,:;]{3,70}?[.,])(\s+[\s\S]*)?$/;
+function stepRows(steps: string[], img: (file: string) => string): string {
+  const rule = `1px solid ${INK}`;
+  const rows = steps.map((text, i) => {
+    const m = LEAD.exec(text);
+    const words = m ? `<b>${inline(m[1]!)}</b>${inline(m[2] ?? "")}` : inline(text);
+    const last = i === steps.length - 1;
+    const edge = `border-top:${rule};${last ? `border-bottom:${rule};` : ""}padding:18px 0;`;
+    const symbol = STEP_SYMBOLS[i];
+    return `<tr><td width="44" valign="top" style="${edge}font-family:${SERIF};font-size:30px;line-height:27px;color:${INK}">${i + 1}</td><td valign="top" style="${edge}padding-right:12px"><p style="${WRAP}margin:0;font-family:${SANS};font-size:17px;line-height:1.5;color:${INK}">${words}</p></td><td width="52" valign="top" style="${edge}">${symbol ? `<img src="${esc(img(symbol))}" width="52" height="52" alt="" border="0" style="display:block;border:0">` : ""}</td></tr>`;
+  });
+  return row("px", "left", "24px 40px 0", `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows.join("")}</table>`);
+}
+/** The last words of a letter that has said its piece: one short sentence on a line of its own is drawn large and italic ("We’re so glad you’re here."). */
+const CLOSING_MAX = 48;
+function closingLine(blocks: Block[]): string | null {
+  const last = blocks.at(-1);
+  if (blocks.length < 4 || last?.kind !== "para" || last.lines.length !== 1) return null;
+  const only = last.lines[0]!;
+  if (only.kind !== "text") return null;
+  const text = only.text.trim();
+  return text.length <= CLOSING_MAX && /[A-Za-z].*[.!]$/.test(text) && !/https?:\/\//.test(text) && !FACT.test(text) ? text : null;
+}
+
+function bodyRows(blocks: Block[], look: Look, img: (file: string) => string): string {
   const primary = buttonOf(blocks, look.button);
+  const closing = closingLine(blocks);
   const rows: string[] = [];
   for (const b of blocks) {
+    if (closing && b === blocks.at(-1)) {
+      rows.push(row("px", "left", "40px 40px 0", `<p style="${WRAP}margin:0;font-family:${SERIF};font-style:italic;font-size:34px;line-height:1.1;color:${INK}">${esc(closing)}</p>`));
+      continue;
+    }
     if (b.kind === "section") {
       rows.push(row("px", "left", "28px 40px 0", `<h2 style="${WRAP}margin:0;font-family:${SERIF};font-weight:400;font-size:26px;line-height:1.2;color:${INK}">${esc(b.title)}</h2>`));
       continue;
@@ -61,6 +105,11 @@ function bodyRows(blocks: Block[], look: Look): string {
         return `<li style="margin:0 0 8px">${m ? link(m.url, esc(m.label), WRAP) : inline(item)}</li>`;
       }).join("");
       rows.push(row("px", "left", "16px 40px 0", `<ul style="${P};padding:0 0 0 20px">${items}</ul>`));
+      continue;
+    }
+    const steps = stepsOf(b.lines);
+    if (steps) {
+      rows.push(stepRows(steps, img));
       continue;
     }
     let text: string[] = [];
@@ -137,7 +186,7 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
 ${band}
 <tr><td class="px" align="left" style="padding:40px 40px 30px"><h1 class="h1" style="${WRAP}margin:0;font-family:${SERIF};font-weight:400;font-size:${headline.length > 40 ? 66 : 76}px;line-height:.98;letter-spacing:-.02em;color:${INK}">${headline}</h1>${under ? `<p style="margin:10px 0 0;font-family:${SERIF};font-style:italic;font-size:27px;line-height:1.25;color:${INK}">${esc(under)}</p>` : ""}</td></tr>
 ${picture}
-${bodyRows(withoutSignOff(blocks), look)}
+${bodyRows(withoutSignOff(blocks), look, img)}
 ${row("px", "center", "44px 40px 0", `<img src="${esc(img("star-divider.png"))}" width="220" height="30" alt="" border="0" style="display:block;border:0;margin:0 auto">`)}
 ${seal}
 ${row("px", "center", "22px 40px 40px", `<p style="margin:0;font-family:${SERIF};font-size:26px;line-height:1.1;letter-spacing:-.01em;color:${INK}">The Women’s <i>Collective</i></p>`)}

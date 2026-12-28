@@ -1,11 +1,11 @@
 // Email automations on the client: the admin's list, one automation, its runs and the builder's pickers, and every
 // write (requireAdmin on the server, automations.server.ts). The answers are typed by types.ts, the contract.
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
 import type { ArtKey } from "./art";
 import {
   automationOptionsFn, automationRunsFn, createAutomationFn, deleteAutomationFn, duplicateAutomationFn, enrollMembersFn, getAutomationFn,
-  listAutomationsFn, memberChoicesFn, saveAutomationFn, sendTestEmailFn, setAutomationStatusFn, stopRunFn,
+  listAutomationsFn, memberChoicesFn, saveAutomationFn, previewAutomationEmailFn, sendTestEmailFn, setAutomationStatusFn, stopRunFn,
 } from "./fns";
 import type { Graph } from "./graph";
 import type { Automation, AutomationOptions, AutomationSummary, MemberChoice, RunsPage } from "./types";
@@ -121,3 +121,11 @@ export function useEnrollMembers(automationId: string) {
 
 /** Sends one email as drawn to the admin herself. */
 export const useSendTestEmail = () => useMutation({ mutationFn: (data: { subject: string; body: string; art?: ArtKey }) => sendTestEmailFn({ data }) });
+
+/** The email as drawn in the mail's own layout, for the builder's preview; the old picture stays up while the next one is asked for. */
+export const useEmailLayout = (email: { subject: string; body: string; art?: ArtKey; hood?: string }) =>
+  useQuery({
+    queryKey: ["admin", "automation-email-layout", email],
+    queryFn: () => previewAutomationEmailFn({ data: email }) as Promise<{ html: string }>,
+    placeholderData: keepPreviousData, staleTime: 5 * 60_000, retry: false,
+  });
