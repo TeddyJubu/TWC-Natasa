@@ -54,6 +54,15 @@ describe("POST /v1/conversations", () => {
     expect((await member(s, a).list()).body.conversations).toEqual([]);
   });
 
+  it("is in both lists, still empty, once the other one has opened it too", async () => {
+    const a = member(s, account("a")), b = member(s, account("b"));
+    const id = (await a.open(b.id)).body.id;
+    expect((await b.list()).body.conversations).toEqual([]);
+    expect((await b.open(a.id)).body.id).toBe(id);
+    expect((await b.list()).body.conversations.map((c) => c.id)).toEqual([id]);
+    expect((await a.list()).body.conversations.map((c) => c.id)).toEqual([id]);
+  });
+
   it("is shown in the list only to who opened it until a message is sent", async () => {
     const { a, b, id } = await pair();
     expect((await a.list()).body.conversations.map((c) => c.id)).toEqual([id]);

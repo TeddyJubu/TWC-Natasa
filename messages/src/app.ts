@@ -16,7 +16,7 @@ export type ServiceOptions = {
   pool: DbPool;
   /** An unpooled connection for LISTEN (Neon's transaction pooler can't hold one). Without it `pool` listens too. */
   listenPool?: ListenPool;
-  /** MESSAGES_SECRET: at least 32 characters. */
+  /** The key shared with the site (MESSAGES_SECRET), at least 32 characters. */
   secret: string;
   /** Exact origins that may call from a browser. No wildcard, no credentials. */
   allowedOrigins: string[];
@@ -311,7 +311,7 @@ export function createService(options: ServiceOptions): Service {
       run: async () => json({ notices: await store.dueNotices(ctx, NOTICE_AFTER_SECONDS) }),
     },
     {
-      method: "POST", path: /^\/internal\/notices\/ack$/, kind: "site",
+      method: "POST", path: /^\/internal\/notices\/ack$/, kind: "site", limit: BIG_BODY_LIMIT, // 500 notices' ids are about 60 KB
       run: async ({ body }) => {
         const { ids } = await body();
         if (!Array.isArray(ids) || ids.length > 500) return refuse("INVALID");

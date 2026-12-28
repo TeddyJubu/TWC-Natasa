@@ -71,6 +71,12 @@ describe("GET /internal/notices and its ack", () => {
     expect(await due()).toEqual([]);
   });
 
+  it("takes an ack for as many notices as it gives out at once (500)", async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => Buffer.from(JSON.stringify([crypto.randomUUID(), `${"x".repeat(32)}${i}`, 1_700_000_000_000 + i])).toString("base64url"));
+    expect(JSON.stringify({ ids }).length).toBeGreaterThan(16 * 1024);
+    expect((await site(s).ack(ids)).status).toBe(200);
+  });
+
   it("does not suppress the next spell when she read before the ack came", async () => {
     const a = member(s, account("a")), b = member(s, account("b"));
     const id = (await a.open(b.id)).body.id;

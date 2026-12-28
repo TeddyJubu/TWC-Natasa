@@ -1,5 +1,5 @@
 // The site's side of private messages (docs/agents/messages.md, "The site's side"): who may use them and what the page may
-// ask, each against a small stand-in for the service (src/test/fake-messages.ts). Off, nothing is asked or answered.
+// ask, each against a small stand-in for the service (src/test/fake-messages-service.ts). Off, nothing is asked or answered.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +9,11 @@ import type { Ctx } from "@/server/context.server";
 import { canRetry, Refusal } from "@/app/refusal";
 import { publicError } from "@/server/request";
 import { viewer } from "@/features/auth/viewer.server";
-import { SECRET, startFakeMessages, type FakeService } from "@/test/fake-messages";
+import { SECRET, startFakeMessages, type FakeService } from "@/test/fake-messages-service";
 import { callService, SERVICE_TIMEOUT_MS } from "./service.server";
-import { FORMER, forgetLimits, forgetPartners, grant, MAX_IDS, people, report, reportText, REPORT_TOPIC, requireMessages, search, session, unread } from "./messages.server";
+import { FORMER, forgetLimits, forgetPartners, grant, MAX_IDS, people, report, reportText, requireMessages, search, session, unread } from "./messages.server";
 import { sign, verify } from "./token";
+import { REPORT_TOPIC } from "@/features/contact/inbox-kinds";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 // Nia, Noor (Business) and Wren (Western Queens) are members, Gia is on the guest tier, Ada is an admin with no membership,
@@ -255,10 +256,22 @@ describe("reporting a message", () => {
     expect(ring()).toEqual([{ kind: "admin.contact", link: "/admin/inbox", ref: alert!.topic }]);
   });
 
-  it("keeps the inbox's 5,000 characters, cutting the quoted words and never the head", () => {
-    const text = reportText("Nia", "Noor", 12, "why", "x\n".repeat(2000));
+  it("gives the team the whole message however many lines it has, last and as it came", () => {
+    const sent = `hi${"\n".repeat(1900)}the part that matters`;
+    const text = reportText("N".repeat(120), "W".repeat(120), 12, "y".repeat(500), sent);
     expect(text.length).toBeLessThanOrEqual(5000);
-    expect(text.startsWith("Reported by: Nia\nWritten by: Noor (member 12)\n\nWhy: why\n\nThe message:\n> x")).toBe(true);
+    expect(text.endsWith(`The message:\n${sent}`)).toBe(true);
+    expect(reportText("Nia", "Noor", 12, "why", "x").startsWith("Reported by: Nia\nWritten by: Noor (member 12)\n\nWhy: why\n\nThe message:\nx")).toBe(true);
+  });
+
+  it("reaches the Inbox page whole, and Eve without its words or the reason", async () => {
+    await report(as(NIA), { messageId: 7, why: "Frightening, my reason in full." });
+    const { adminInbox } = await import("@/features/admin/admin.server");
+    const { EVE_OPERATIONS } = await import("@/features/eve/catalog.server");
+    expect(JSON.stringify(adminInbox(as(ADA)))).toContain("private sentence");
+    const seen = JSON.stringify(await EVE_OPERATIONS.list_inbox!.run(as(ADA), {}));
+    expect(seen).toContain("A member reported a private message.");
+    for (const secret of ["private sentence", "Rose Street", "Frightening", "Noor"]) expect(seen, secret).not.toContain(secret);
   });
 
   it("answers a message she didn't receive, one that is gone or her own, and one that doesn't exist, alike", async () => {

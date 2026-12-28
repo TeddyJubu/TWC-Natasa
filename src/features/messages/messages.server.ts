@@ -13,6 +13,7 @@ import { areaNames, readsMember, reachOf } from "@/server/reach";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, blank, isObject, str } from "@/server/validate";
 import { avatarRule, author, type AuthorRow } from "@/features/feed/feed.server";
+import { REPORT_TOPIC } from "@/features/contact/inbox-kinds";
 import { tierHas } from "@/features/membership/plans";
 import { callService, serviceDown, siteCall, type ServiceAnswer } from "./service.server";
 import { sign } from "./token";
@@ -181,16 +182,13 @@ export function grant(c: Ctx, input: unknown): { grant: string } {
 
 // ---------- report ----------
 
-/** The topic the inbox shows a reported message under; `contact` is the kind, so no migration and the admin's Inbox reads it as it does a contact message. */
-export const REPORT_TOPIC = "Reported message";
 
 type Reporter = { name: string; email: string };
 
 /** The inbox row's words: who reported, who wrote, why, and the words as she received them, within the inbox's 5,000 characters. */
 export function reportText(reporter: string, writer: string, writerNumber: number | null, why: string, words: string): string {
-  const head = [`Reported by: ${reporter}`, `Written by: ${writer}${writerNumber ? ` (member ${writerNumber})` : ""}`, "", `Why: ${why}`, "", "The message:"].join("\n");
-  const quoted = words.split("\n").map((l) => `> ${l}`).join("\n");
-  return `${head}\n${quoted}`.slice(0, 5000);
+  // Her words last and just as they came, so nothing after them can be mistaken for the team's, and all of them fit (2,000 characters at most).
+  return [`Reported by: ${reporter}`, `Written by: ${writer}${writerNumber ? ` (member ${writerNumber})` : ""}`, "", `Why: ${why}`, "", "The message:", words].join("\n").slice(0, 5000);
 }
 
 /**

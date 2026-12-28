@@ -104,7 +104,7 @@ function mustBeOpen(rel: Relation): void {
 
 export async function listConversations(ctx: Ctx, me: string): Promise<Conversation[]> {
   const r = await ctx.pool.query(
-    `${CONVERSATION} AND (c.opened_by = $1 OR EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = c.id)) ORDER BY c.updated_at DESC, c.id LIMIT ${LIST_LIMIT}`,
+    `${CONVERSATION} AND (c.opened_by = $1 OR c.opened_both OR EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = c.id)) ORDER BY c.updated_at DESC, c.id LIMIT ${LIST_LIMIT}`,
     [me],
   );
   return r.rows.map((row) => toConversation(row, me));
@@ -133,7 +133,10 @@ export async function openConversation(ctx: Ctx, me: string, other: string): Pro
   return withTx(ctx.pool, async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`open:${me}`]);
     const found = await tx.query("SELECT id FROM conversations WHERE a = $1 AND b = $2", [a, b]);
-    if (found.rows[0]) return { conversation: await viewOf(tx, me, String(found.rows[0].id)), created: false };
+    if (found.rows[0]) {
+      await openedToo(tx, me, String(found.rows[0].id));
+      return { conversation: await viewOf(tx, me, String(found.rows[0].id)), created: false };
+    }
     mustBeOpen(await relation(tx, me, other));
     await tx.query("DELETE FROM opens WHERE account = $1 AND at < $2", [me, iso(now - 2 * DAY)]);
     const count = await tx.query("SELECT count(*) AS n FROM opens WHERE account = $1 AND at > $2", [me, iso(now - DAY)]);
@@ -148,9 +151,15 @@ export async function openConversation(ctx: Ctx, me: string, other: string): Pro
     } else {
       // The other member began it at the same moment: this is hers too.
       id = String((await tx.query("SELECT id FROM conversations WHERE a = $1 AND b = $2", [a, b])).rows[0]?.id);
+      await openedToo(tx, me, id);
     }
     return { conversation: await viewOf(tx, me, id), created };
   });
+}
+
+/** She has asked for a conversation the other one opened: from here an empty one is in her list too. */
+async function openedToo(db: Queryable, me: string, id: string): Promise<void> {
+  await db.query("UPDATE conversations SET opened_both = true WHERE id = $1 AND opened_by <> $2 AND NOT opened_both", [id, me]);
 }
 
 export async function getConversation(ctx: Ctx, me: string, id: string): Promise<Conversation> {

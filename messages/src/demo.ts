@@ -11,10 +11,10 @@ export type DemoPerson = { id: string; /** The catalogue number a grant is asked
 
 export const DEMO_PEOPLE: readonly DemoPerson[] = [
   { id: "demo-1", number: 1, name: "Maya Okonkwo", area: "North Brooklyn" },
-  { id: "demo-2", number: 2, name: "Daniel Reyes-Park", area: "Williamsburg & Queens" },
-  { id: "demo-3", number: 3, name: "Priya Venkataraman", area: "South Brooklyn" },
-  { id: "demo-4", number: 4, name: "Tomás Whitfield", area: "Uptown" },
-  { id: "demo-5", number: 5, name: "Amara Lindqvist", area: "Downtown" },
+  { id: "demo-2", number: 2, name: "Daniel Reyes-Park", area: "Western Queens" },
+  { id: "demo-3", number: 3, name: "Priya Venkataraman", area: "Brownstone Brooklyn" },
+  { id: "demo-4", number: 4, name: "Tomás Whitfield", area: "Uptown Manhattan" },
+  { id: "demo-5", number: 5, name: "Amara Lindqvist", area: "Downtown Manhattan" },
   { id: "demo-6", number: 6, name: "Jules Abernathy-Cho", area: "North Brooklyn" },
 ];
 

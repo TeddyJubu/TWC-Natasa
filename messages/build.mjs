@@ -60,6 +60,15 @@ writeFileSync(
   `${JSON.stringify({
     version: 3,
     routes: [
+      // The demo's page and its files: their own scripts only, never framed elsewhere, kept out of search.
+      {
+        src: "^/.*$",
+        headers: {
+          "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex",
+        },
+        continue: true,
+      },
       // Files first (the demo's page), then the service's addresses; the path reaches the function unchanged.
       { handle: "filesystem" },
       { src: "^/(?:v1|internal|demo|socket\\.io)(?:/.*)?$", dest: "/api/server" },

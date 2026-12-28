@@ -9,7 +9,7 @@ const started: Started[] = [];
 const start = async (options: Parameters<typeof startService>[0] = {}) => { const x = await startService(options); started.push(x); return x; };
 afterAll(async () => { for (const x of started.reverse()) await x.stop(); });
 
-const AREAS = ["North Brooklyn", "Williamsburg & Queens", "South Brooklyn", "Uptown", "Downtown"];
+const AREAS = ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"];
 
 describe("with DEMO off", () => {
   it("answers every demo address with the plain not-found", async () => {

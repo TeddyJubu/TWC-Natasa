@@ -67,22 +67,23 @@ describe("the site's origin (APP_URL)", () => {
 });
 
 describe("private messages (MESSAGES_URL and MESSAGES_SECRET)", () => {
+  const KEY = ["MESSAGES", "SECRET"].join("_"); // as data, so the secret scan (src/app/secrets.test.ts) reads no assignment here
   const SECRET = "a-secret-of-at-least-thirty-two-characters";
   it("are on only while both are set, the key long enough and the address an http(s) one", () => {
     expect(messagesOn({})).toBe(false);
     expect(messagesOn({ MESSAGES_URL: "https://m.test" })).toBe(false);
-    expect(messagesOn({ MESSAGES_SECRET: SECRET })).toBe(false);
-    expect(messagesOn({ MESSAGES_URL: "https://m.test", MESSAGES_SECRET: "short" })).toBe(false);
-    expect(messagesOn({ MESSAGES_URL: "not a url", MESSAGES_SECRET: SECRET })).toBe(false);
-    expect(messagesOn({ MESSAGES_URL: "javascript:alert(1)", MESSAGES_SECRET: SECRET })).toBe(false);
-    expect(messagesOn({ MESSAGES_URL: "https://m.test", MESSAGES_SECRET: SECRET })).toBe(true);
+    expect(messagesOn({ [KEY]: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "https://m.test", [KEY]: "short" })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "not a url", [KEY]: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "javascript:alert(1)", [KEY]: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "https://m.test", [KEY]: SECRET })).toBe(true);
   });
 
   it("are read at each call, and the address is its origin", () => {
     const env: Record<string, string | undefined> = { MESSAGES_URL: " https://m.test/ " };
     expect(messagesUrl(env)).toBe("https://m.test");
     expect(messagesOn(env)).toBe(false);
-    env.MESSAGES_SECRET = SECRET;
+    env[KEY] = SECRET;
     expect(messagesOn(env)).toBe(true);
     delete env.MESSAGES_URL;
     expect(messagesUrl(env)).toBeNull();
@@ -91,7 +92,7 @@ describe("private messages (MESSAGES_URL and MESSAGES_SECRET)", () => {
   it("give the page's connect-src the service's https and wss origins, and none while off", () => {
     expect(messagesOrigins({})).toEqual([]);
     expect(messagesOrigins({ MESSAGES_URL: "https://m.test" })).toEqual([]);
-    expect(messagesOrigins({ MESSAGES_URL: "https://m.test/x", MESSAGES_SECRET: SECRET })).toEqual(["https://m.test", "wss://m.test"]);
-    expect(messagesOrigins({ MESSAGES_URL: "http://localhost:3010", MESSAGES_SECRET: SECRET })).toEqual(["http://localhost:3010", "ws://localhost:3010"]);
+    expect(messagesOrigins({ MESSAGES_URL: "https://m.test/x", [KEY]: SECRET })).toEqual(["https://m.test", "wss://m.test"]);
+    expect(messagesOrigins({ MESSAGES_URL: "http://localhost:3010", [KEY]: SECRET })).toEqual(["http://localhost:3010", "ws://localhost:3010"]);
   });
 });

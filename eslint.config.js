@@ -85,6 +85,18 @@ export default tseslint.config(
     files: ["scripts/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"],
     languageOptions: { parserOptions: { project: ["./tsconfig.scripts.json"], tsconfigRootDir: import.meta.dirname } },
   },
+  // The messages demo is a small Vite app of its own (`messages/demo/tsconfig*.json`, checked with tsc): read without type information, since a
+  // fourth and fifth program would go over this run's memory, so the three promise rules that need types are off here.
+  {
+    files: ["messages/demo/**/*.{ts,tsx}"],
+    languageOptions: { parserOptions: { project: null, projectService: false } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "off",
+      "@typescript-eslint/no-misused-promises": "off",
+      "@typescript-eslint/await-thenable": "off",
+      "react-refresh/only-export-components": "off",
+    },
+  },
   // OpenUI's defineComponent takes each React component as a `component` property, which this rule can't recognise.
   {
     files: ["src/features/eve/genui/**/*.{ts,tsx}"],

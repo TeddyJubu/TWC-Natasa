@@ -52,6 +52,7 @@ export type RefusalCode = "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "INVAL
 /** A body as it is stored: trimmed, 1 to MAX_BODY characters, no control characters but line breaks and tabs; null when it can't be. */
 export function cleanBody(v: unknown): string | null {
   if (typeof v !== "string") return null;
+  // eslint-disable-next-line no-control-regex -- taking control characters out is the point
   const body = v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
   return body.length > 0 && body.length <= MAX_BODY ? body : null;
 }

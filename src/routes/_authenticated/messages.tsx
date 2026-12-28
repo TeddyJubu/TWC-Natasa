@@ -4,14 +4,18 @@
 // says neither that she may use messages nor that her plan lacks them. `?c=` is a conversation's id and `?to=` a member's
 // catalogue number to begin one with (a profile's Send a message).
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { MessagesPage } from "@/features/messages/MessagesPage";
+import { keys } from "@/features/messages/messages-controller";
+import { messagesUnreadQuery } from "@/features/messages/queries";
 import { siteMessages } from "@/features/messages/site-client";
+import type { Conversation } from "@/features/messages/wire";
 import { LoadError, Loading, Notice } from "@/ui";
 
 type Search = { c?: string; to?: number };
@@ -52,6 +56,11 @@ function MessagesRoute() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const locked = viewer.data?.locked?.directMessages;
+  // The nav's count follows her own list while this page is open: read here, it goes at once, not at its next minute.
+  const qc = useQueryClient();
+  const list = useQuery<Conversation[]>({ queryKey: keys.list, enabled: false }).data;
+  const unread = list?.filter((x) => x.unread > 0).length;
+  React.useEffect(() => { if (unread !== undefined) qc.setQueryData(messagesUnreadQuery.queryKey, unread); }, [qc, unread]);
   const open = (id: string | null) => void navigate({ search: { c: id ?? undefined, to: undefined }, replace: true, resetScroll: false });
 
   return (

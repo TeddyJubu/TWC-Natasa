@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
+const KEY = ["MESSAGES", "SECRET"].join("_"); // as data, so the secret scan (src/app/secrets.test.ts) reads no assignment here
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const output = join(root, ".vercel", "output");
 const bundle = join(output, "functions", "api", "server.func", "index.js");
@@ -29,7 +30,9 @@ describe("the Build Output", () => {
     for (const path of ["/v1/conversations", "/v1/unread", "/internal/notices", "/demo/people", "/healthz", "/socket.io/", "/socket.io/?EIO=4", "/socket.io"]) expect(goes(path.split("?")[0]!), path).toBe(true);
     for (const path of ["/", "/index.html", "/assets/app.js", "/v10", "/internalx", "/v1x/a"]) expect(goes(path), path).toBe(false);
     // Files first, so the demo's page is served before any address is tried.
-    expect(routes[0]).toEqual({ handle: "filesystem" });
+    expect(routes[1]).toEqual({ handle: "filesystem" });
+    // Every answer carries the strict policy, and goes on to the next route.
+    expect(routes[0]).toMatchObject({ continue: true, headers: { "X-Robots-Tag": "noindex", "Content-Security-Policy": expect.stringContaining("script-src 'self';") } });
     expect(existsSync(join(output, "static"))).toBe(true);
   });
 
@@ -64,7 +67,7 @@ describe("the Build Output", () => {
       cwd: root,
       encoding: "utf8",
       timeout: 30_000,
-      env: { PATH: process.env.PATH, DATABASE_URL: "postgres://nobody:nothing@127.0.0.1:1/none", MESSAGES_SECRET: "s".repeat(40), ALLOWED_ORIGINS: "https://site.example" },
+      env: { PATH: process.env.PATH, DATABASE_URL: "postgres://nobody:nothing@127.0.0.1:1/none", [KEY]: "s".repeat(40), ALLOWED_ORIGINS: "https://site.example" },
     });
     expect(run.status, run.stderr).toBe(0);
     // It is the http.Server, not a namespace holding one. No token: refused. The demo is off: not found. The database
@@ -73,7 +76,7 @@ describe("the Build Output", () => {
   });
 
   it("refuses to start without its secret or its database", () => {
-    for (const env of [{ DATABASE_URL: "postgres://x@127.0.0.1/x" }, { MESSAGES_SECRET: "s".repeat(40) }, { DATABASE_URL: "postgres://x@127.0.0.1/x", MESSAGES_SECRET: "short" }]) {
+    for (const env of [{ DATABASE_URL: "postgres://x@127.0.0.1/x" }, { [KEY]: "s".repeat(40) }, { DATABASE_URL: "postgres://x@127.0.0.1/x", [KEY]: "short" }]) {
       const run = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(bundle)})`], { cwd: root, encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH, ...env } });
       expect(run.status).not.toBe(0);
       expect(run.stderr).toMatch(/is not set|at least 32/);

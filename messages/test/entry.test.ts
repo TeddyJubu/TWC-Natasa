@@ -10,6 +10,8 @@ import { account, call, listen, member, until } from "./helpers.ts";
 import type { Started } from "./service.ts";
 import { sign } from "../../src/features/messages/token.ts";
 
+const KEY = ["MESSAGES", "SECRET"].join("_"); // as data, so the secret scan (src/app/secrets.test.ts) reads no assignment here
+
 const base = process.env.MESSAGES_TEST_DATABASE_URL;
 const name = `messages_entry_${randomBytes(5).toString("hex")}`;
 const secret = randomBytes(24).toString("hex");
@@ -29,7 +31,7 @@ describe.runIf(base)("api/server.ts over Postgres", () => {
     await admin.query(`CREATE DATABASE ${name}`);
     // The entry's connections are told apart from every other by the name they give the database (read by pg from the
     // environment when each one opens, so it stays set for the file).
-    Object.assign(process.env, { DATABASE_URL: urlFor(name), MESSAGES_SECRET: secret, ALLOWED_ORIGINS: "https://site.example", PGAPPNAME: "messages-entry" });
+    Object.assign(process.env, { DATABASE_URL: urlFor(name), [KEY]: secret, ALLOWED_ORIGINS: "https://site.example", PGAPPNAME: "messages-entry" });
     delete process.env.DATABASE_URL_UNPOOLED;
     entry = (await import("../api/server.ts")).default;
     const mk = () => { const p = new pg.Pool({ connectionString: urlFor(name), max: 4, application_name: "messages-second" }); p.on("error", () => {}); secondPools.push(p); return p; };

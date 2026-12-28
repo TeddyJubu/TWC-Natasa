@@ -1,6 +1,6 @@
 // The worker that keeps the site and the messages service in step (docs/agents/messages.md, "The site's side"): the
 // inactive list, the unread notices told once and acknowledged, the hourly comparison and the guard rails that keep a mistake
-// from erasing everyone, and the erasure that follows an account's deletion. Against src/test/fake-messages.ts.
+// from erasing everyone, and the erasure that follows an account's deletion. Against src/test/fake-messages-service.ts.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { afterAccountDelete } from "@/server/account-delete";
 import { erasePerson } from "@/server/erase-person";
 import { removeMember } from "@/features/admin/remove.server";
 import { setEmailChoice } from "@/server/notify";
-import { SECRET, startFakeMessages, type FakeService } from "@/test/fake-messages";
+import { SECRET, startFakeMessages, type FakeService } from "@/test/fake-messages-service";
 import { eraseAtService } from "./erase.server";
 import { COMPARE_EVERY_MS, goneFor, inactiveOf, serviceIds, startMessagesSync, stopMessagesSync, syncOnce, tellNotices } from "./sync.server";
 import { messageTopic } from "./notices";

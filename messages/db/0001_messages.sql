@@ -7,6 +7,8 @@ CREATE TABLE conversations (
   a text COLLATE "C" NOT NULL,
   b text COLLATE "C" NOT NULL,
   opened_by text NOT NULL,
+  -- The other one has begun it too, before a word was written: an empty conversation is shown only to who opened it.
+  opened_both boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   -- The newest message's time, else when it was opened: the list's order.
   updated_at timestamptz NOT NULL,

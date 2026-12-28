@@ -54,3 +54,5 @@ live-check-out/
 
 # The messages service's Vercel Build Output (bun run messages:build)
 .vercel/
+# The messages demo, built (bun run messages:demo)
+messages/demo/dist
