@@ -39,7 +39,8 @@ import { useDecisions } from "./use-decisions";
 import { useNarrowerThan } from "./use-room";
 
 const NOT_SIGNED_UP = "not_signed_up";
-const MEMBER_FILTER: Option[] = [...STATUS_FILTER, { value: NOT_SIGNED_UP, label: "Not signed up yet" }];
+const DRAFT = "draft";
+const MEMBER_FILTER: Option[] = [...STATUS_FILTER, { value: DRAFT, label: "Draft account" }, { value: NOT_SIGNED_UP, label: "Not signed up yet" }];
 const NO_HOOD = " none"; // names are saved trimmed, so this is never one
 /** The card width the members table needs for its seven columns at their narrowest (measured: 927px). The admin page's
  *  reading width holds 936px at most, so the table shows on a wide window and stacked rows on anything narrower. */
@@ -75,7 +76,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const memberCon = (m: { id: string; neighborhood: string | null }) => conOfMember(m.neighborhood, appFor.get(m.id)?.answers.area);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
-  const list = all.filter((m) => (!status || m.status === status)
+  const list = all.filter((m) => (!status || ("draft" in m && m.draft ? DRAFT : m.status) === status)
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
     && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
@@ -215,7 +216,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
   const name = member.full_name || "Unnamed member";
   return (
     <MemberEntry
-      narrow={narrow} name={name} status={<StatusChip status={member.status} />} neighborhood={member.neighborhood ?? null}
+      narrow={narrow} name={name} status={member.draft ? <Chip>Draft account</Chip> : <StatusChip status={member.status} />} neighborhood={member.neighborhood ?? null}
       listed={member.directory_visible} catalogue={member.catalogue_number}
       email={<>
         {member.email ? <MailTo email={member.email} /> : "—"}
@@ -224,7 +225,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
       actions={(
         // Stacked, her buttons share one wrapping line; a link still open takes its own, with its date and Revoke.
         <div className={narrow ? "flex flex-wrap items-center gap-2 *:max-w-full max-sm:[&_button]:px-3" : "flex flex-col items-start gap-2"}>
-          <Decisions
+          {member.draft ? <p className={meta}>Private until its owner accepts it by signing in.</p> : <Decisions
             current={member.status}
             options={reviewOptions(member.status)}
             subject={name}
@@ -232,7 +233,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
             declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null, ...(member.status === "approved" && { memberId: member.id }) }}
             welcomeTo={decideOn?.email}
             onDecide={(status, was, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, was, sendDeclineEmail })}
-          />
+          />}
           {!narrow && <DecisionMails {...mails} />}
           {member.status === "approved" && <ReviewLink narrow={narrow} memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink narrow={narrow} purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}

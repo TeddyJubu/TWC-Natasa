@@ -9,13 +9,14 @@ import { grantListedAdmin } from "./admin-emails";
 import { getDb, type DB } from "./db";
 import { appUrl } from "./email";
 import { notifyNow } from "./notify";
-import { resetText, verificationText } from "./auth-texts";
+import { acceptDraftText, resetText, verificationText } from "./auth-texts";
 import { clearFailures, release, reserve } from "./ceilings";
 import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
 import { claimForAccount } from "@/features/members/claim";
+import { acceptDraftByGoogle, isDraft } from "@/features/members/draft-accounts";
 import { settleWaitingPhotos } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";
 
@@ -82,6 +83,9 @@ export function createAuth(db: DB) {
   const context = (): Promise<Late> => auth.$context;
   // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
   const confirmedByReset = new WeakMap<Request, string>();
+  const sendDraftLink = async (email: string): Promise<void> => {
+    await auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset-password" } });
+  };
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -126,7 +130,17 @@ export function createAuth(db: DB) {
         if (request) confirmedByReset.set(request, user.id);
       },
       sendResetPassword: async ({ user, url }) => {
-        void notifyNow({ kind: "account.reset_password", to: user.email, subject: "Reset your password", text: resetText(url) });
+        const draft = isDraft(db, user.id);
+        void notifyNow({
+          kind: "account.reset_password", to: user.email,
+          subject: draft ? "Your Women’s Collective account is ready" : "Reset your password", text: draft ? acceptDraftText(url) : resetText(url),
+        });
+      },
+      // Signing up with an address that has an account answers as for a new one and sends nothing. A draft account
+      // (draft-accounts.ts) is hers to accept, so its owner gets the link to choose a password; the one typed at this
+      // sign-up is dropped, since nobody proved whose it is.
+      onExistingUserSignUp: async ({ user }) => {
+        if (isDraft(db, user.id)) await sendDraftLink(user.email);
       },
     },
     emailVerification: {
@@ -135,6 +149,8 @@ export function createAuth(db: DB) {
       autoSignInAfterVerification: true,
       // Verifying flips user.emailVerified; the user_verified trigger (0001_init.sql) then links applications.
       sendVerificationEmail: async ({ user, token }) => {
+        // A draft has no password for /confirm-email to ask for: "send it again" sends its own link again.
+        if (isDraft(db, user.id)) return sendDraftLink(user.email);
         void notifyNow({ kind: "account.confirm_email", to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
       },
       // Only with the account's password (confirm-email.ts); a bare link verifies nothing.
@@ -150,9 +166,15 @@ export function createAuth(db: DB) {
     //   before a row is written, so nothing is left for a later mailbox proof to be taken over; `requireEmailVerification`
     //   also refuses a session for a row whose own address isn't confirmed);
     // - Google links to an existing row only when that row's address is confirmed here (`requireLocalEmailVerified`)
-    //   and Google verified it too; no `trustedProviders`, so a provider's word alone never skips either check.
+    //   and Google verified it too; no `trustedProviders`, so a provider's word alone never skips either check;
+    // - a draft account (draft-accounts.ts) is accepted by an address Google verified: it has no password a stranger
+    //   could have set, so it is confirmed just before Better Auth looks the row up, and then links as any other.
     account: { accountLinking: { enabled: true, requireLocalEmailVerified: true } },
-    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret, requireEmailVerification: true } } : {},
+    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret, requireEmailVerification: true,
+      mapProfileToUser: (profile) => {
+        if (profile.email_verified === true) acceptDraftByGoogle(db, profile.email);
+        return {};
+      } } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
     // imported member's record (claimed and approved on verification, 0004), her Cal RSVPs and waitlist places and the
     // newsletter, so a new address needs its own design first. She asks the club instead (Account settings says so).

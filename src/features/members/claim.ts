@@ -12,7 +12,7 @@ export type Claim = {
 const NOTHING: Claim = { applications: 0, imported: 0, became: null };
 
 /** Blank profile fields from her newest unclaimed imported record, and the oldest member-since: what user_verified (0004) fills. */
-const FILL_FROM_IMPORT = `update profiles set
+export const FILL_FROM_IMPORT = `update profiles set
     business = coalesce(nullif(business, ''), (select business from legacy_members where user_id is null and email = :email order by member_since desc, legacy_id limit 1), ''),
     role_title = coalesce(nullif(role_title, ''), (select role_title from legacy_members where user_id is null and email = :email order by member_since desc, legacy_id limit 1), ''),
     website = coalesce(nullif(website, ''), (select website from legacy_members where user_id is null and email = :email order by member_since desc, legacy_id limit 1), ''),

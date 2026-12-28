@@ -5,7 +5,7 @@
 // note, logged action or recorded admin action (a decision, a neighborhood correction) on her, no portrait (only an
 // admin can have put it there, since an unconfirmed account can't sign in), no application linked
 // to her (an admin can approve an unverified account directly, which makes it approved, and approving is never undone
-// here). Guest waitlist places and outbox mail for the same address stay: the address was never proved hers. Deleting the user takes her profile, sessions and credentials with
+// here), and not a draft account the club made for her (draft_accounts, 0095), which waits for her as long as it takes. Guest waitlist places and outbox mail for the same address stay: the address was never proved hers. Deleting the user takes her profile, sessions and credentials with
 // it (the foreign keys); her applications and imported record stay, keyed by her address for the next account.
 import { logAudit } from "./audit-log.ts";
 import { tx, type DB } from "./db.ts";
@@ -22,7 +22,8 @@ const PURGEABLE = `
     and not exists (select 1 from admin_notes n where n.member_id = u.id)
     and not exists (select 1 from logged_actions l where l.member_id = u.id)
     and not exists (select 1 from admin_actions x where x.member_id = u.id)
-    and not exists (select 1 from applications a where a.user_id = u.id)`;
+    and not exists (select 1 from applications a where a.user_id = u.id)
+    and not exists (select 1 from draft_accounts d where d.user_id = u.id)`;
 
 /** Removes the accounts the rule names, in one transaction, and records how many (never who) in audit_log. */
 export function purgeUnverified(db: DB, now = Date.now()): number {

@@ -99,7 +99,7 @@ describe("list_members", () => {
   it("gives exactly the fields it names, her standing and constellation among them, and get_member the rest", () => {
     const [row] = read("list_members", { tier: "business" });
     expect(row).toEqual({
-      id: ROSA, full_name: "Rosa Member", email: "rosa@x.test", application_email: "a-rosa@x.test", status: "approved", tier: "business", tier_source: "payment", founding_cohort: null, nonprofit_verified_at: null,
+      id: ROSA, full_name: "Rosa Member", email: "rosa@x.test", application_email: "a-rosa@x.test", status: "approved", draft_account: false, tier: "business", tier_source: "payment", founding_cohort: null, nonprofit_verified_at: null,
       plan: "business", neighborhood: "Greenpoint", constellation: "North Brooklyn", business: "", role_title: "", specialty: "", listed: true, has_photo: true,
       founding: false, ambassador: false, awarded: [], admin: false, catalogue_number: expect.any(Number), member_since: expect.any(String), waiting_photos: [],
     });
