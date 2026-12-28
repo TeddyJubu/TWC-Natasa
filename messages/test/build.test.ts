@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const output = join(root, ".vercel", "output");
-const bundle = join(output, "functions", "api", "server.func", "server.mjs");
+const bundle = join(output, "functions", "api", "server.func", "index.js");
 
 beforeAll(() => {
   const built = spawnSync(process.execPath, ["messages/build.mjs"], { cwd: root, encoding: "utf8", timeout: 60_000 });
@@ -17,7 +17,7 @@ beforeAll(() => {
 describe("the Build Output", () => {
   it("describes one Node 22 function that streams, for five minutes, in iad1, with no helpers", () => {
     const config = JSON.parse(readFileSync(join(output, "functions", "api", "server.func", ".vc-config.json"), "utf8"));
-    expect(config).toEqual({ runtime: "nodejs22.x", handler: "server.mjs", launcherType: "Nodejs", shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 300, regions: ["iad1"] });
+    expect(config).toEqual({ runtime: "nodejs22.x", handler: "index.js", launcherType: "Nodejs", shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 300, regions: ["iad1"] });
   });
 
   it("sends the service's addresses, and only those, to the function", () => {
@@ -33,6 +33,13 @@ describe("the Build Output", () => {
     expect(existsSync(join(output, "static"))).toBe(true);
   });
 
+  it("is CommonJS whose module.exports is the server itself, as the launcher that was measured working expects", () => {
+    const text = readFileSync(bundle, "utf8");
+    expect(text.trimEnd().split("\n").pop()).toMatch(/^module\.exports = .*\.default;$/);
+    // The repository's package.json says "module"; the function folder says what its own file is.
+    expect(JSON.parse(readFileSync(join(output, "functions", "api", "server.func", "package.json"), "utf8"))).toEqual({ type: "commonjs" });
+  });
+
   it("is one file that holds the migrations, since the bundle has no folder to read them from", () => {
     const text = readFileSync(bundle, "utf8");
     expect(text).toContain("CREATE TABLE conversations");
@@ -42,30 +49,32 @@ describe("the Build Output", () => {
 
   it("starts under plain node with pg's native module absent, and answers without a database", () => {
     const script = `
-      const server = (await import(${JSON.stringify(`file://${bundle}`)})).default;
-      await new Promise((r) => server.listen(0, "127.0.0.1", r));
-      const base = "http://127.0.0.1:" + server.address().port;
-      const out = {};
-      out.noToken = (await fetch(base + "/v1/unread")).status;
-      out.demo = (await fetch(base + "/demo/people")).status;
-      out.down = (await fetch(base + "/healthz")).status;
-      console.log(JSON.stringify(out));
-      process.exit(0);
+      const server = require(${JSON.stringify(bundle)});
+      const out = { isServer: server instanceof require("node:http").Server, namespace: "default" in server };
+      server.listen(0, "127.0.0.1", async () => {
+        const base = "http://127.0.0.1:" + server.address().port;
+        out.noToken = (await fetch(base + "/v1/unread")).status;
+        out.demo = (await fetch(base + "/demo/people")).status;
+        out.down = (await fetch(base + "/healthz")).status;
+        console.log(JSON.stringify(out));
+        process.exit(0);
+      });
     `;
-    const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    const run = spawnSync(process.execPath, ["-e", script], {
       cwd: root,
       encoding: "utf8",
       timeout: 30_000,
       env: { PATH: process.env.PATH, DATABASE_URL: "postgres://nobody:nothing@127.0.0.1:1/none", MESSAGES_SECRET: "s".repeat(40), ALLOWED_ORIGINS: "https://site.example" },
     });
     expect(run.status, run.stderr).toBe(0);
-    // No token: refused. The demo is off: not found. The database is down: a failure, not a crash.
-    expect(JSON.parse(run.stdout.trim().split("\n").pop()!)).toEqual({ noToken: 401, demo: 404, down: 500 });
+    // It is the http.Server, not a namespace holding one. No token: refused. The demo is off: not found. The database
+    // is down: a failure, not a crash.
+    expect(JSON.parse(run.stdout.trim().split("\n").pop()!)).toEqual({ isServer: true, namespace: false, noToken: 401, demo: 404, down: 500 });
   });
 
   it("refuses to start without its secret or its database", () => {
     for (const env of [{ DATABASE_URL: "postgres://x@127.0.0.1/x" }, { MESSAGES_SECRET: "s".repeat(40) }, { DATABASE_URL: "postgres://x@127.0.0.1/x", MESSAGES_SECRET: "short" }]) {
-      const run = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(`file://${bundle}`)})`], { cwd: root, encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH, ...env } });
+      const run = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(bundle)})`], { cwd: root, encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH, ...env } });
       expect(run.status).not.toBe(0);
       expect(run.stderr).toMatch(/is not set|at least 32/);
     }

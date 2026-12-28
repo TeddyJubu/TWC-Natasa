@@ -1,6 +1,7 @@
 // The service around its database: where it listens, its migrations, what it does when the database fails, what it logs.
 import { afterAll, describe, expect, it } from "vitest";
 import { listenUrl, migrate, withTx, type DbPool, type Migration } from "../src/db.ts";
+import { LISTEN_POOL_MAX, QUERY_POOL_MAX, makePools } from "../src/pools.ts";
 import { account, call, member } from "./helpers.ts";
 import { startService, type Started } from "./service.ts";
 
@@ -137,5 +138,52 @@ describe("when the database fails", () => {
     await a.call("POST", `/v1/conversations/${id}/messages`, { clientId: "not-a-uuid", body: "words that must not be logged" });
     await call(s, "POST", `/v1/conversations/${id}/messages`, { token: s.token(a.id), body: '{"body": "words that must not be logged"' });
     expect(s.lines).toEqual([]);
+  });
+});
+
+describe("the connections one instance holds", () => {
+  const pooled = "postgres://user:secret@ep-cool-morning-123456-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require";
+
+  it("are one direct connection for LISTEN and at most two pooled ones for queries, closed after a short idle time", async () => {
+    const lines: string[] = [];
+    const { raw } = makePools({ DATABASE_URL: pooled }, (l) => lines.push(l));
+    try {
+      expect(raw.query.options.max).toBe(2);
+      expect(raw.query.options.idleTimeoutMillis).toBeLessThanOrEqual(10_000);
+      expect(raw.query.options.idleTimeoutMillis).toBeGreaterThan(0);
+      expect(String(raw.query.options.connectionString)).toContain("-pooler.");
+      expect(raw.listen.options.max).toBe(1);
+      expect(String(raw.listen.options.connectionString)).not.toContain("-pooler");
+      expect(String(raw.listen.options.connectionString)).toContain("ep-cool-morning-123456.us-east-2.aws.neon.tech");
+    } finally {
+      await raw.query.end();
+      await raw.listen.end();
+    }
+  });
+
+  it("have no setting that raises them, and take the direct address from DATABASE_URL_UNPOOLED when it is given", async () => {
+    const { raw } = makePools({ DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: "postgres://u:p@direct.example/db", POOL_MAX: "50", PGPOOLSIZE: "50" }, () => {});
+    try {
+      expect(raw.query.options.max).toBe(QUERY_POOL_MAX);
+      expect(raw.listen.options.max).toBe(LISTEN_POOL_MAX);
+      expect(String(raw.listen.options.connectionString)).toContain("direct.example");
+    } finally {
+      await raw.query.end();
+      await raw.listen.end();
+    }
+  });
+
+  it("survive a dropped idle connection without ending the process, and say so in one line without the address", async () => {
+    const lines: string[] = [];
+    const { raw } = makePools({ DATABASE_URL: pooled }, (l) => lines.push(l));
+    try {
+      raw.query.emit("error", new Error(`connection to ${pooled} lost`));
+      raw.listen.emit("error", new Error("terminating connection"));
+      expect(lines).toHaveLength(2);
+      expect(lines.join("\n")).not.toMatch(/secret|neon\.tech|terminating/);
+    } finally {
+      await raw.query.end();
+      await raw.listen.end();
+    }
   });
 });

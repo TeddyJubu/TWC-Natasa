@@ -17,6 +17,7 @@ import pg from "pg";
 import { sign } from "../../src/features/messages/token.ts";
 import { createService, type Service, type ServiceOptions } from "../src/app.ts";
 import type { DbClient, DbPool, ListenClient, ListenPool, QueryResult } from "../src/db.ts";
+import { LISTEN_POOL_MAX, QUERY_POOL_MAX } from "../src/pools.ts";
 
 class StandInClient extends EventEmitter {
   private released = false;
@@ -89,31 +90,54 @@ export class PgliteBacking {
   close(): Promise<void> { return this.db.close(); }
 }
 
-export type Backing = { pool: DbPool; listenPool: ListenPool; channelPrefix: string; close: () => Promise<void>; kind: "pglite" | "postgres"; pglite?: PgliteBacking; refs: number };
+export type Instance = { pool: DbPool; listenPool: ListenPool; end: () => Promise<void> };
+export type Backing = {
+  /** The test's own connection to the database (not an instance's). */
+  pool: DbPool;
+  listenPool: ListenPool;
+  /** The pools of one more instance: each has its own, as in production, so two on one database hold two of each. */
+  instance: () => Instance;
+  channelPrefix: string;
+  close: () => Promise<void>;
+  kind: "pglite" | "postgres";
+  pglite?: PgliteBacking;
+  refs: number;
+};
 
 async function createBacking(): Promise<Backing> {
   const channelPrefix = `t${randomBytes(4).toString("hex")}`;
   const url = process.env.MESSAGES_TEST_DATABASE_URL;
   if (!url) {
     const b = await PgliteBacking.create();
-    return { pool: b.pool, listenPool: b.listenPool, channelPrefix, close: () => b.close(), kind: "pglite", pglite: b, refs: 1 };
+    return { pool: b.pool, listenPool: b.listenPool, instance: () => ({ pool: b.pool, listenPool: b.listenPool, end: async () => {} }), channelPrefix, close: () => b.close(), kind: "pglite", pglite: b, refs: 1 };
   }
   const schema = `messages_test_${randomBytes(6).toString("hex")}`;
   const admin = new pg.Pool({ connectionString: url, max: 1 });
   await admin.query(`CREATE SCHEMA ${schema}`);
-  const config = { connectionString: url, options: `-c search_path=${schema}`, max: 8 };
-  const pool = new pg.Pool(config);
-  const listenPool = new pg.Pool({ ...config, max: 2 });
-  for (const p of [pool, listenPool, admin]) p.on("error", () => {});
+  // The connections an instance holds in production (src/pools.ts): the whole suite must work on two for queries and one
+  // for LISTEN, so a path that took a third connection while holding one would show up here as a hang.
+  const config = { connectionString: url, options: `-c search_path=${schema}` };
+  const make = () => {
+    const pool = new pg.Pool({ ...config, max: QUERY_POOL_MAX, idleTimeoutMillis: 5_000 });
+    const listenPool = new pg.Pool({ ...config, max: LISTEN_POOL_MAX });
+    for (const p of [pool, listenPool]) p.on("error", () => {});
+    return { pool, listenPool };
+  };
+  const own = make();
+  admin.on("error", () => {});
   return {
-    pool: pool as unknown as DbPool,
-    listenPool: listenPool as unknown as ListenPool,
+    pool: own.pool as unknown as DbPool,
+    listenPool: own.listenPool as unknown as ListenPool,
+    instance: () => {
+      const one = make();
+      return { pool: one.pool as unknown as DbPool, listenPool: one.listenPool as unknown as ListenPool, end: async () => { await one.pool.end(); await one.listenPool.end(); } };
+    },
     channelPrefix,
     kind: "postgres",
     refs: 1,
     close: async () => {
-      await pool.end();
-      await listenPool.end();
+      await own.pool.end();
+      await own.listenPool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();
     },
@@ -125,6 +149,8 @@ export type StartOptions = Partial<Pick<ServiceOptions, "secret" | "allowedOrigi
   share?: Started;
   /** Puts something between the service and its database (a test that makes the database fail). */
   wrapPool?: (pool: DbPool) => DbPool;
+  /** Puts something between the adapter and its listening connection (a LISTEN that is slow, a listener that drops). */
+  wrapListenPool?: (pool: ListenPool) => ListenPool;
 };
 
 export type Started = {
@@ -155,9 +181,10 @@ export async function startService(options: StartOptions = {}): Promise<Started>
   const lines: string[] = [];
   const clock = options.now ?? Date.now;
   const adapter = options.adapter === false ? false : { channelPrefix: backing.channelPrefix, ...(options.adapter ?? {}) };
+  const mine = backing.instance();
   const service = createService({
-    pool: options.wrapPool ? options.wrapPool(backing.pool) : backing.pool,
-    listenPool: backing.listenPool,
+    pool: options.wrapPool ? options.wrapPool(mine.pool) : mine.pool,
+    listenPool: options.wrapListenPool ? options.wrapListenPool(mine.listenPool) : mine.listenPool,
     secret,
     allowedOrigins: options.allowedOrigins ?? [ORIGIN],
     demo: options.demo,
@@ -179,6 +206,7 @@ export async function startService(options: StartOptions = {}): Promise<Started>
       if (stopped) return;
       stopped = true;
       await service.shutdown();
+      await mine.end();
       backing.refs -= 1;
       if (backing.refs === 0) await backing.close();
     },

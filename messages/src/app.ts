@@ -7,8 +7,9 @@ import { Server as IoServer, type Socket } from "socket.io";
 import { cleanBody, NOTICE_AFTER_SECONDS, TYPING_EVERY_MS, type ClientEvents, type Message, type ServerEvents } from "../../src/features/messages/wire.ts";
 import { verify } from "../../src/features/messages/token.ts";
 import { demoRoutes, DemoRefused, prepareDemo, type DemoRoute } from "./demo.ts";
-import { migrate, type DbPool, type ListenClient, type ListenPool } from "./db.ts";
+import { migrate, type DbPool, type ListenPool } from "./db.ts";
 import { Refusal, SENTENCE, refuse } from "./errors.ts";
+import { watchListening, type Listening } from "./listen.ts";
 import * as store from "./store.ts";
 
 export type ServiceOptions = {
@@ -29,8 +30,12 @@ export type ServiceOptions = {
   /**
    * Fan-out between instances through Postgres (default). Every NOTIFY keeps a serverless database awake, so its
    * heartbeat is long. `false`: this instance alone.
+   *
+   * The adapter starts its LISTEN in the background, so a handshake waits (up to `listenWaitMs`, 8 s) until it has
+   * completed, then is refused with FAILED so the client asks again; and when the listening connection is lost later the
+   * instance's sockets are closed, so their tabs reconnect (once it listens again) and catch up.
    */
-  adapter?: false | { heartbeatIntervalMs?: number; heartbeatTimeoutMs?: number; cleanupIntervalMs?: number; channelPrefix?: string };
+  adapter?: false | { heartbeatIntervalMs?: number; heartbeatTimeoutMs?: number; cleanupIntervalMs?: number; channelPrefix?: string; listenWaitMs?: number };
   socket?: { pingIntervalMs?: number; pingTimeoutMs?: number };
 };
 
@@ -38,6 +43,8 @@ export type Service = Server & {
   /** Migrations and the demo's seed, once; rejects if the database can't be reached or the demo refuses. */
   ready(): Promise<void>;
   io: IoServer<ClientEvents, ServerEvents>;
+  /** Whether this instance can hear the others (always true without the adapter). Not `listening`: that is http.Server's own. */
+  hears(): boolean;
   /** Closes the sockets, the adapter and the server. Never the pools: they are the caller's. */
   shutdown(): Promise<void>;
 };
@@ -50,6 +57,7 @@ const room = (account: string) => `user:${account}`;
 const TYPING_SLACK = 0.9;
 const TYPING_GAP_MS = 250;
 const TYPING_CACHE = 100;
+const LISTEN_WAIT_MS = 8_000;
 
 type Kind = "member" | "site" | "open" | "demo";
 type Call = { req: IncomingMessage; me: string; params: string[]; query: URLSearchParams; body: () => Promise<Record<string, unknown>> };
@@ -110,36 +118,32 @@ export function createService(options: ServiceOptions): Service {
     connectTimeout: 10_000,
   });
 
-  let closing = false;
-  const held = new Set<(destroy?: boolean | Error) => void>();
+  const listenWaitMs = options.adapter === false ? 0 : options.adapter?.listenWaitMs ?? LISTEN_WAIT_MS;
+  let hearing: Listening | null = null;
   if (options.adapter !== false) {
     const a = options.adapter ?? {};
-    const listenFrom = options.listenPool ?? (pool as unknown as ListenPool);
-    // The adapter takes one pool; its publishes use the ordinary one and its listening connection comes from `listenFrom`.
-    // Every connection handed out is kept until it is given back, so shutdown can free one the adapter had not yet
-    // finished setting up (its own `close` can only release the one it has), and none is handed out after it.
-    const facade = {
-      query: (text: string, params?: unknown[]) => pool.query(text, params),
-      connect: async (): Promise<ListenClient> => {
-        if (closing) return new Promise<never>(() => {});
-        const client = await listenFrom.connect();
-        const release = client.release.bind(client);
-        let released = false;
-        const free = (destroy?: boolean | Error) => { if (!released) { released = true; held.delete(free); release(destroy); } };
-        if (closing) { free(true); return new Promise<never>(() => {}); }
-        held.add(free);
-        // A dropped connection (the database slept, a deploy) is an event, not a crash; the adapter reconnects, and the
-        // dead one is given back to the pool as broken so its place is free.
-        client.on("error", (e) => log(`[messages] listen connection failed ${describe(e)}`));
-        client.on("end", () => free(true));
-        // A connection that has listened is never reused for anything else: giving it back closes it.
-        client.release = (destroy) => free(destroy ?? true);
-        return client;
+    const channelPrefix = a.channelPrefix ?? "socket.io";
+    // The adapter takes one pool; its publishes use the ordinary one and its one listening connection comes from the
+    // unpooled pool, through a wrapper that notes when its LISTEN has completed and when that connection goes (listen.ts).
+    hearing = watchListening({
+      query: (text, params) => pool.query(text, params),
+      from: options.listenPool ?? (pool as unknown as ListenPool),
+      channel: `${channelPrefix}#/`,
+      log,
+      describe,
+      onLost: () => {
+        // Deaf from here: close this instance's sockets, so each tab reconnects and asks for what it missed. The
+        // connection itself is closed (the client reads "transport close" and reconnects on its own, with its backoff
+        // and jitter), not `disconnect(true)`, which it reads as "io server disconnect" and never retries by itself. A
+        // handshake meanwhile waits for the adapter's own reconnection (below).
+        let closed = 0;
+        for (const socket of io.sockets.sockets.values()) { socket.conn.close(); closed += 1; }
+        log(`[messages] listening connection lost; closed ${closed} socket${closed === 1 ? "" : "s"}`);
       },
-    };
+    });
     const heartbeatIntervalMs = a.heartbeatIntervalMs ?? 60_000;
-    io.adapter(createAdapter(facade as never, {
-      channelPrefix: a.channelPrefix ?? "socket.io",
+    io.adapter(createAdapter(hearing.facade as never, {
+      channelPrefix,
       heartbeatInterval: heartbeatIntervalMs,
       heartbeatTimeout: a.heartbeatTimeoutMs ?? Math.round(heartbeatIntervalMs * 2.5),
       cleanupInterval: a.cleanupIntervalMs ?? 600_000,
@@ -152,10 +156,16 @@ export function createService(options: ServiceOptions): Service {
     if (!claims) return next(new Error("UNAUTHENTICATED"));
     socket.data.me = claims.sub;
     socket.data.exp = claims.exp;
-    next();
+    if (!hearing) return next();
+    // A token is checked first (cheap, and a forged one is never made to wait). Then the handshake waits until this
+    // instance can hear the others: a message sent meanwhile would not reach her. Past the limit it is refused, and the
+    // client asks again.
+    void hearing.until(listenWaitMs).then((heard) => next(heard ? undefined : new Error("FAILED")));
   });
 
   io.on("connection", (socket: Socket<ClientEvents, ServerEvents>) => {
+    // Lost between the wait and here: the same as lost a moment later.
+    if (hearing && !hearing.listening()) { socket.conn.close(); return; }
     const me = String(socket.data.me);
     void socket.join(room(me));
     // The token's time is the socket's: she reconnects with a fresh one.
@@ -473,12 +483,12 @@ export function createService(options: ServiceOptions): Service {
   const service: Service = Object.assign(server, {
     ready,
     io,
+    hears: () => hearing?.listening() ?? true,
     shutdown: () => new Promise<void>((resolve) => {
-      closing = true;
-      void io.close(() => {
-        for (const free of [...held]) free(true);
-        resolve();
-      });
+      // First: connections the adapter had not finished setting up are freed, and a handshake still waiting is let go of
+      // now rather than after its limit. (The adapter's own close can only release the connection it already has.)
+      hearing?.close();
+      void io.close(() => resolve());
       server.closeAllConnections?.();
     }),
   });
