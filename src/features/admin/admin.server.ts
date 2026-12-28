@@ -21,6 +21,7 @@ import {
 } from "./format";
 import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
 import { retireContradicted } from "./mail-topics";
+import { draftIds, isDraft } from "@/features/members/draft-accounts";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
@@ -56,6 +57,8 @@ export type AdminApplication = {
   card_offer?: string;
   /** Not linked, but her address already has an account (she applied signed out). */
   has_account?: true;
+  /** Her address has a draft account she hasn't accepted yet (draft-accounts.ts). */
+  has_draft?: true;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -67,6 +70,8 @@ export type AdminMember = Profile & {
   email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
   /** She holds the admin role, so she can't be removed until it is taken away. */
   admin: boolean;
+  /** An account the club made for her that she hasn't accepted yet (draft-accounts.ts): nothing to decide on, and never listed. */
+  draft?: true;
   /** The badges an admin has awarded her (Collaborator, Host, Wellness Champion; SYE-87). */
   awarded: AwardedBadge[];
   /** Portraits an admin put on her imported record or application (its id) before she had this account, until she says whether they are her (0074, 0080). */
@@ -97,12 +102,14 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "card_offer" | "has_account" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "card_offer" | "has_account" | "has_draft" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
   const saved = paymentsEnabled() ? savedCards(db) : null;
   const waiting = saved ? waitingForTerms(db) : null;
   const addresses = (sql: string) => new Set((db.prepare(sql).all() as { email: string }[]).map((r) => r.email));
   const accounts = addresses(`select lower(trim(email)) as email from "user"`);
+  const draft = draftIds(db);
+  const drafts = new Set((db.prepare(`select id, lower(trim(email)) as email from "user"`).all() as { id: string; email: string }[]).filter((u) => draft.has(u.id)).map((u) => u.email));
   const imported = addresses("select lower(trim(email)) as email from legacy_members");
   const address = (row: { email: string }) => row.email.trim().toLowerCase();
   // One application per address: the one her photo already waits on, else the newest.
@@ -114,7 +121,7 @@ export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
     const answers = JSON.parse(row.answers) as { [key: string]: Json };
     const card = saved && isAppliedPlan(answers.plan) ? (waiting?.has(row.id) ? "reconfirm" : saved.has(row.id) ? "saved" : "none") : null;
     const offer = card === "saved" && row.status !== "approved" ? approvalOffer(db, row.id) : null;
-    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, ...(offer ? { card_offer: offer } : {}), ...(!row.user_id && accounts.has(address(row)) ? { has_account: true as const } : {}), awaits_account: awaiting.get(address(row)) === row.id };
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, ...(offer ? { card_offer: offer } : {}), ...(!row.user_id && accounts.has(address(row)) ? drafts.has(address(row)) ? { has_draft: true as const } : { has_account: true as const } : {}), awaits_account: awaiting.get(address(row)) === row.id };
   }));
 }
 
@@ -128,6 +135,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     .map((n) => [n.email, { consent: n.consent }]));
   const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
   const awarded = awardedByMember(db);
+  const drafts = draftIds(db);
   // As she will be asked about them once her address is confirmed: by the account the row is linked to, else its address.
   const photos = db.prepare(`select 'imported' as kind, legacy_id as id, photo_path as path, user_id, lower(trim(email)) as email from legacy_members where photo_path is not null
     union all select 'application', id, photo_path, user_id, lower(trim(email)) from applications where photo_path is not null order by kind desc, id`)
@@ -140,7 +148,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     const applicationEmail = applied && applied.toLowerCase() !== account ? applied : null;
     return {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
-      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
+      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id), ...(drafts.has(m.id) ? { draft: true as const } : {}),
       awarded: awarded[m.id] ?? [],
       waiting_photos: photos.filter((p) => (p.user_id ? p.user_id === m.id : p.email === account)).map(({ kind, id, path }) => (kind === "imported" ? { imported: id, path } : { application: id, path })),
     };
@@ -195,6 +203,9 @@ function logAction(db: Ctx["db"], actorId: string, action: ActionKind, subject: 
   db.prepare("insert into admin_actions (actor_id, action, application_id, member_id, detail) values (?, ?, ?, ?, ?)")
     .run(actorId, action, "application_id" in subject ? subject.application_id : null, "member_id" in subject ? subject.member_id : null, detail);
 }
+
+/** The 409 for a decision on a draft account: its owner alone switches it on. */
+export const STILL_A_DRAFT = "This account is still a draft. It becomes active when its owner accepts it; until then you can only remove it.";
 
 /** The 409 for approving an application that comes from someone who is already an approved member. */
 export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. No decision was recorded.";
@@ -337,6 +348,7 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
     const before = db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined;
     if (!before) throw noSuch("member");
+    if (isDraft(db, id)) throw new AccessError(STILL_A_DRAFT, 409);
     refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
     const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
     if (changed) logAction(db, me.id, status, { member_id: id });
@@ -622,7 +634,7 @@ export function adminCsv(c: Ctx, input: unknown): CsvExport {
   }
   const rows = [
     ...adminMembers(c).map((m) => [
-      m.full_name, m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.applicationEmail, m.business, m.neighborhood, m.member_since,
+      m.full_name, m.draft ? "draft" : m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.applicationEmail, m.business, m.neighborhood, m.member_since,
     ]),
     ...adminImportedMembers(c).map((m) => [m.full_name, "not signed up yet", "No", null, m.email, null, m.business, m.neighborhood, m.member_since]),
   ];

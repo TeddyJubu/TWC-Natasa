@@ -71,7 +71,7 @@ export function peopleOf(members: AdminMember[] = [], imported: ImportedMember[]
       place: a.neighborhood, kind: "Wants to join", also: "", page: "applications",
     })),
     ...members.filter((m) => !(m.status === "pending" && applied.has(m.id))).map((m): Person => ({
-      key: `member:${m.id}`, name: m.full_name, email: m.email ?? "", business: m.business, place: m.neighborhood ?? "", kind: KIND[m.status], also: m.applicationEmail ?? "", page: "members",
+      key: `member:${m.id}`, name: m.full_name, email: m.email ?? "", business: m.business, place: m.neighborhood ?? "", kind: m.draft ? "Draft account" : KIND[m.status], also: m.applicationEmail ?? "", page: "members",
     })),
     ...imported.map((m): Person => ({
       key: `imported:${m.id}`, name: m.full_name, email: m.email, business: m.business, place: m.neighborhood ?? "", kind: "Not signed up yet", also: "", page: "members",

@@ -233,6 +233,8 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "member.admins_approved": return `made ${plural(num(d.profiles), "admin")} members, with a number and a listing`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
+    case "account.drafts_made": return `made ${plural(num(d.accounts), "draft account")} for approved applicants, each waiting for its owner to accept it`;
+    case "account.drafts_removed": return `took back ${plural(num(d.accounts), "draft account")} nobody had accepted`;
     case "eve.confirmed": {
       const on = typeof d.about === "string" ? ` for ${d.about}${typeof d.fields === "string" && d.fields ? ` (${d.fields})` : ""}` : "";
       return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}”${on} through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;

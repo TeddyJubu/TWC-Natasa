@@ -16,3 +16,12 @@ ${url}
 
 If it wasn’t you, ignore this email; your password stays the same.
 `;
+
+/** A draft account's (draft-accounts.ts): choosing a password from her own mailbox is how she accepts it. */
+export const acceptDraftText = (url: string) => `The Women’s Collective has an account ready for you, filled in from your application. It is a private draft: it isn’t active and nobody else sees it until you accept it.
+
+Choose a password to accept it (the link expires in an hour):
+${url}
+
+Your card stays private after that too, until you choose to show it to other members. If you don’t want an account, ignore this email.
+`;
