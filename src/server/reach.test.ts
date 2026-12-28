@@ -1,5 +1,5 @@
-// Who reads whom by constellation (reach.ts; owner's answers, 2026-12-19), through every read and write that names a member
-// or a post: a Member reads her own constellation, Business, Nonprofit and admins all five, and a post stays in its
+// Who reads whom by constellation (reach.ts; owner's request, 2026-12-24), through every read and write that names a member
+// or a post: a free (guest) member reads her own constellation, every paid plan and admins all five, and a post stays in its
 // writer's constellation on every plan.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,8 +22,9 @@ import { TINY } from "@/test/images";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 // Nia and Noor in North Brooklyn, Wren in Western Queens, Bo (Business) and Pax (Nonprofit) in Uptown Manhattan,
-// Hope with no neighborhood yet, Gia on the guest tier in North Brooklyn, Ada the admin with none, Pen pending.
-const [NIA, NOOR, WREN, BO, PAX, HOPE, GIA, ADA, PEN] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
+// Hope with no neighborhood yet, Ada the admin with none, Pen pending; on the guest tier Gia in North Brooklyn, Gwen in
+// Western Queens and Greta with no neighborhood.
+const [NIA, NOOR, WREN, BO, PAX, HOPE, GIA, ADA, PEN, GWEN, GRETA] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(id);
 let db: DB;
 const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
 const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
@@ -42,6 +43,7 @@ beforeEach(() => {
     [NIA, "Nia", "Greenpoint", "member"], [NOOR, "Noor", "Williamsburg", "member"], [WREN, "Wren", "Astoria", "member"],
     [BO, "Bo", "Upper West Side", "business"], [PAX, "Pax", "Upper West Side", "nonprofit"], [HOPE, "Hope", null, "member"],
     [GIA, "Gia", "Greenpoint", "guest"], [ADA, "Ada", null, "member"], [PEN, "Pen", "Greenpoint", "member"],
+    [GWEN, "Gwen", "Astoria", "guest"], [GRETA, "Greta", null, "guest"],
   ] as const) {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`, who, name, `${who}@x.test`, at, at);
     run("update profiles set status = ?, directory_visible = ?, full_name = ?, neighborhood = ?, tier = ? where id = ?", who === PEN || who === ADA ? "pending" : "approved", who === ADA ? 0 : 1, name, hood, tier, who);
@@ -67,16 +69,17 @@ describe("her constellation", () => {
   });
 });
 
-describe("members: a Member reads her own constellation, Business, Nonprofit and admins all five", () => {
-  const LISTED = ["Nia", "Noor", "Wren", "Bo", "Pax", "Hope", "Gia"];
+describe("members: a free member reads her own constellation, every paid plan and admins all five", () => {
+  const LISTED = ["Nia", "Noor", "Wren", "Bo", "Pax", "Hope", "Gia", "Gwen", "Greta"];
   it.each([
-    ["a Member", NIA, ["Nia", "Noor", "Gia"]], ["a Member elsewhere", WREN, ["Wren"]], ["a Member with no neighborhood", HOPE, ["Hope"]],
+    ["a Guest", GIA, ["Nia", "Noor", "Gia"]], ["a Guest elsewhere", GWEN, ["Gwen", "Wren"]], ["a Guest with no neighborhood", GRETA, ["Greta"]],
+    ["a Member", NIA, LISTED], ["a Member with no neighborhood", HOPE, LISTED],
     ["Business", BO, LISTED], ["Nonprofit", PAX, LISTED], ["an admin", ADA, LISTED], ["a pending account", PEN, []],
   ])("the directory, for %s", (_who, reader, names) => {
     expect(lexiconDirectory(as(reader)).map((c) => c.name).sort()).toEqual([...names].sort());
     expect(directory(as(reader)).map((m) => m.name).sort()).toEqual([...names].sort());
   });
-  it("a page, and everything on it, is a page that doesn't exist to a Member elsewhere", () => {
+  it("a page, and everything on it, is a page that doesn't exist to a Guest elsewhere", () => {
     saveMarketItem(as(WREN), { kind: "give", title: "Lamp" });
     const article = saveArticle(as(WREN), { title: "On bread", body: "Words." });
     publishArticle(as(WREN), { id: article.id });
@@ -84,46 +87,46 @@ describe("members: a Member reads her own constellation, Business, Nonprofit and
       lexiconProfile(as(reader), slug(WREN)) !== null, memberPage(as(reader), cat(WREN)) !== null, guestbook(as(reader), slug(WREN)) !== null,
       marketTab(as(reader), slug(WREN)) !== null, memberArticles(as(reader), { slug: slug(WREN) }).length === 1, readsMember(db, as(reader).actor, WREN),
     ];
-    expect(opens(NIA)).toEqual([false, false, false, false, false, false]);
-    expect(opens(HOPE)).toEqual([false, false, false, false, false, false]);
-    for (const who of [BO, PAX, ADA, WREN]) expect(opens(who)).toEqual([true, true, true, true, true, true]);
+    expect(opens(GIA)).toEqual([false, false, false, false, false, false]);
+    expect(opens(GRETA)).toEqual([false, false, false, false, false, false]);
+    for (const who of [GWEN, NIA, HOPE, BO, PAX, ADA, WREN]) expect(opens(who)).toEqual([true, true, true, true, true, true]);
     // An article is still every member's to read, without the way to a page she can't open.
-    const read = readArticle(as(NIA), article.slug) as { article: { author: { slug?: string } } };
+    const read = readArticle(as(GIA), article.slug) as { article: { author: { slug?: string } } };
     expect(read.article.author.slug).toBeUndefined();
   });
   it("the area an approved application came through places her on her card and in a constellation-only tab, until she picks a neighborhood", () => {
     apply(HOPE, "Queens", "approved");
     const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Hope");
     expect([card(WREN), card(BO), card(HOPE)].map((c) => [c?.constellation, c?.neighborhood])).toEqual([["wq", ""], ["wq", ""], ["wq", ""]]);
-    expect(card(NIA)).toBeUndefined();
+    expect(card(GIA)).toBeUndefined();
     run("update profiles set market_visibility = 'constellation', guestbook_visibility = 'constellation' where id in (?, ?)", HOPE, WREN);
     for (const who of [HOPE, WREN]) saveMarketItem(as(who), { kind: "give", title: "Lamp" });
     const reads = (reader: string, owner: string) => [marketTab(as(reader), slug(owner)) !== null, guestbook(as(reader), slug(owner)) !== null];
     expect([reads(WREN, HOPE), reads(HOPE, WREN), reads(BO, HOPE)]).toEqual([[true, true], [true, true], [false, false]]);
   });
-  it("a tab open to everyone is still closed to a Member elsewhere, with the Lexicon's Everyone switch on", () => {
+  it("a tab open to everyone is still closed to a Guest elsewhere, with the Lexicon's Everyone switch on", () => {
     vi.stubEnv("LEXICON_EVERYONE", "on");
     try {
       run("update profiles set market_visibility = 'everyone', guestbook_visibility = 'everyone' where id = ?", WREN);
       saveMarketItem(as(WREN), { kind: "give", title: "Lamp" });
       const opens = (who: string) => [marketTab(as(who), slug(WREN)) !== null, guestbook(as(who), slug(WREN)) !== null];
-      expect([opens(NIA), opens(BO), opens(WREN)]).toEqual([[false, false], [true, true], [true, true]]);
-      expect(() => writeGuestbookNote(as(NIA), { slug: slug(WREN), body: "Hi" })).toThrow(/couldn’t find/);
+      expect([opens(GIA), opens(NIA), opens(BO), opens(WREN)]).toEqual([[false, false], [true, true], [true, true], [true, true]]);
     } finally {
       vi.stubEnv("LEXICON_EVERYONE", "");
     }
   });
   it("she meets, writes to, asks for a coffee and introduces only members she can read", () => {
-    expect(intros(as(NIA), null).map((m) => m.name)).not.toContain("Wren");
-    expect(() => writeGuestbookNote(as(NIA), { slug: slug(WREN), body: "Hi" })).toThrow(/couldn’t find/);
-    expect(() => bookCoffee(as(NIA), { member: cat(WREN) })).toThrow(/couldn’t find/);
-    expect(() => introduce(as(NIA), { a: cat(NOOR), b: cat(WREN) })).toThrow(/couldn’t find/);
-    expect(bookCoffee(as(NIA), { member: cat(NOOR) })).toEqual({ sent: true });
+    expect(intros(as(GIA), null).map((m) => m.name).sort()).toEqual(["Nia", "Noor"]);
+    // Reading her neighbors gives a Guest none of the ways to write to them, which come with Member.
+    for (const write of [() => writeGuestbookNote(as(GIA), { slug: slug(NIA), body: "Hi" }), () => bookCoffee(as(GIA), { member: cat(NIA) }), () => introduce(as(GIA), { a: cat(NIA), b: cat(NOOR) })]) {
+      expect(write).toThrow(/comes with Member|come with a paid/);
+    }
+    expect(bookCoffee(as(NIA), { member: cat(WREN) })).toEqual({ sent: true });
     expect(introduce(as(BO), { a: cat(NOOR), b: cat(WREN) })).toEqual({ sent: true });
   });
   it("is asked of the constellation, and never of a visitor", () => {
     expect([reachOf(db, null)(NIA), postReach(db, null)(NIA), readsMember(db, null, NIA)]).toEqual([false, false, false]);
-    expect([reachOf(db, as(HOPE).actor)(HOPE), reachOf(db, as(HOPE).actor)(ADA)]).toEqual([true, false]); // two members without one share nothing
+    expect([reachOf(db, as(GRETA).actor)(GRETA), reachOf(db, as(GRETA).actor)(ADA)]).toEqual([true, false]); // two members without one share nothing
   });
 });
 

@@ -50,6 +50,10 @@ const entry: Entry = {
           <State name="suggestions (list)" className={box}><Suggest /></State>
         </Stage>
       ))}
+      <Stage title="bare · the card round it is the field (ui-bare)" on="app">
+        <State name="empty" className={box}><div className="ui-bare w-full border-2 border-sb-ink p-4"><Textarea bare aria-label="Post" placeholder="Share news" /></div></State>
+        <State name="invalid" className={box}><div className="ui-bare w-full border-2 border-sb-ink p-4"><Textarea bare aria-label="Post" aria-invalid placeholder="Share news" /></div></State>
+      </Stage>
       <Stage title="Dates, times, numbers and colours" on="app">
         <State name='type="date"' className={box}><Field label="Date" className="w-full"><Input type="date" defaultValue="2027-01-14" /></Field></State>
         <State name='type="time"' className={box}><Field label="Starts" className="w-full"><Input type="time" defaultValue="18:30" /></Field></State>
@@ -61,6 +65,8 @@ const entry: Entry = {
         <State name="empty" className={box}><Input soft aria-label="Place" placeholder="City or place" /></State>
         <State name="wrapped" className={box}><LineField soft aria-label="What you do" value="Small-batch tableware for restaurants and homes" onValue={() => {}} /></State>
         <State name="textarea" className={box}><Textarea soft aria-label="How it started" placeholder="A few sentences" /></State>
+        <State name="search" className={box}><SearchField soft aria-label="Search mail" placeholder="Search mail" value="" onValue={() => {}} /></State>
+        <State name="bare, in a frame" className={box}><div className="ui-frame p-3"><Textarea bare aria-label="Your reply" placeholder="Write your reply…" /></div></State>
         <State name="invalid" className={box}><Input soft aria-label="Link" aria-invalid defaultValue="not a link" /></State>
       </Stage>
       <Stage title="LineField" on="app">

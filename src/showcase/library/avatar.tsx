@@ -16,7 +16,7 @@ const entry: Entry = {
   render: () => (
     <>
       <Stage title="Avatar" on="app">
-        {(["sm", "md", "lg", "xl", "2xl"] as const).map((size) => (
+        {(["sm", "md", "lg", "xl", "post", "2xl", "3xl"] as const).map((size) => (
           <State key={size} name={size}><div className="flex items-center gap-2"><Avatar size={size} name="Ada Example" src={face} /><Avatar size={size} name="Ada Example" /></div></State>
         ))}
         <State name="each name its field"><div className="flex items-center gap-2">{["Ada", "Bo", "Cleo", "Dee", "Eva", "Fay", "Gia", "Hana", "Ines"].map((n) => <Avatar key={n} name={n} />)}</div></State>

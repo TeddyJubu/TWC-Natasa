@@ -10,7 +10,7 @@
 // in memory; either account's deletion takes the lead and its unsent mail (erase-person.ts).
 //
 // Profile stats: one row a day (New York) per Business member of views of her page by approved members (a count, never
-// who; her own, an admin's, a guest-tier or pending reader's are never counted; one per reader a day in this process)
+// who; her own, an admin's and a pending reader's are never counted; one per reader a day in this process)
 // and lead-form sends, kept STATS_DAYS. A view is recorded by the page once it is shown (`recordView`, a POST the
 // profile's lead form makes on mount), never by the profile read, which the router also runs to preload on hover.
 // "Say hi" is a plain link with no server event, so it is not counted.
@@ -18,11 +18,12 @@ import type { Ctx } from "@/server/context.server";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireSession, type SignedIn } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
-import { readsDirectory } from "@/server/entitlements";
+import { may } from "@/server/entitlements";
 import { reachOf, readsMember } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
@@ -41,6 +42,8 @@ export const OWNER_MAILS_PER_DAY = 10;
 
 /** 5 sends per sender per 10 minutes, before the database's daily counts. */
 const sends = rateLimit(5, 10 * 60 * 1000);
+/** A message sent again because its answer was lost is the one already there. */
+const sentOnce = replays<{ sent: true }>();
 
 /** The day in New York, as the stats rows key it. */
 export const nyDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -56,9 +59,9 @@ function leadOwner(db: DB, me: SignedIn, slug: unknown): Owner | undefined {
   return row && row.id !== me.id && tierHas(row.tier, "leadForm") && reachOf(db, me)(row.id) ? row : undefined;
 }
 
-/** A sender: an approved member who may read the directory (Tiers §2), with the name her profile has. */
+/** A sender: an approved member whose plan has the enquiry form (`enquire`, never the guest tier), with the name her profile has. */
 function senderOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; name: string } | null {
-  if (!actor || !isMember(db, actor.id) || !readsDirectory(db, actor)) return null;
+  if (!actor || !isMember(db, actor.id) || !may(db, actor, "enquire")) return null;
   const row = db.prepare(`select p.full_name, u.name from profiles p join "user" u on u.id = p.id where p.id = ?`).get(actor.id) as { full_name: string; name: string } | undefined;
   const name = (row?.full_name.trim() || row?.name.trim() || "").slice(0, 120);
   return name ? { me: actor, name } : null;
@@ -106,10 +109,14 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
   const me = requireSession(actor);
   const sender = senderOf(db, me);
   if (!sender) throw new AccessError("Members only.");
-  if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "message")) throw bad("message");
+  if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "message" && k !== "attempt")) throw bad("message");
   const message = messageText(input.message);
   const owner = leadOwner(db, me, input.slug);
   if (!owner) throw new AccessError("We couldn’t find that member.", 404);
+  return sentOnce(input.attempt, [me.id, owner.id], message, () => storeLead(db, me, sender, owner, message, now));
+}
+
+function storeLead(db: DB, me: SignedIn, sender: NonNullable<ReturnType<typeof senderOf>>, owner: NonNullable<ReturnType<typeof leadOwner>>, message: string, now: number): { sent: true } {
   if (!sends(me.id)) throw new HttpError("You’ve sent a lot of messages just now. Please try again later.", 429);
   const since = now - DAY_MS;
   const count = (sql: string, ...args: (string | number)[]) => (db.prepare(sql).get(...args) as { n: number }).n;

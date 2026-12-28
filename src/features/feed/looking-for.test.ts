@@ -77,8 +77,13 @@ describe("her Looking for post", () => {
     saveLexicon(as(ANA), { visibility: { looking: "hidden" } });
     expect([seen(BEA), seen(ANA)]).toEqual([[], ["A photographer"]]);
   });
-  it("is never shown to a Guest reader, who reads no profile tabs", () => {
+  it("is shown to a Guest reader of her own constellation, whose profile tabs she reads, and to no other Guest", () => {
     looking(ANA, "A photographer");
+    expect(seen(GIA)).toEqual(["A photographer"]);
+    saveLexicon(as(ANA), { visibility: { looking: "hidden" } });
+    expect(seen(GIA)).toEqual([]);
+    saveLexicon(as(ANA), { visibility: { looking: "everyone" } });
+    run("update profiles set neighborhood = 'Greenpoint' where id = ?", GIA);
     expect(seen(GIA)).toEqual([]);
   });
   it("takes no love or reply from a reader her tab leaves out, nor opens for her by its link", () => {
@@ -88,6 +93,7 @@ describe("her Looking for post", () => {
     expect(() => love(as(CORA), { postId: post, on: true })).toThrow(/removed/);
     expect(() => reply(as(CORA), { postId: post, body: "Me!" })).toThrow(/removed/);
     expect(() => feedPost(as(CORA), { id: post })).toThrow(/removed/);
+    run("update profiles set neighborhood = 'Greenpoint' where id = ?", GIA);
     expect(() => feedPost(as(GIA), { id: post })).toThrow(/removed/);
     expect(feedPost(as(BEA), { id: post })).toMatchObject({ body: "A photographer", lookingFor: true });
     expect(love(as(BEA), { postId: post, on: true }).loves).toBe(1);

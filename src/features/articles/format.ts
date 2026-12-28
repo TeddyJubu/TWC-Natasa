@@ -18,7 +18,8 @@ export type ArticleView = ArticleSummary & {
 export type ArticleRead = { article: ArticleView } | { signIn: true; title?: undefined } | null;
 /** Her allowance this month (New York's calendar month). `limit` null: lifted by an admin. */
 export type Allowance = { month: string; used: number; limit: number | null };
-export type MyArticles = { articles: (ArticleSummary & { body: string })[]; allowance: Allowance };
+/** `revision` marks an article's words and cover as they stand: a save says which it was written over. */
+export type MyArticles = { articles: (ArticleSummary & { body: string; revision?: string })[]; allowance: Allowance };
 
 export type Inline = { text: string; bold?: true; italic?: true; href?: string };
 export type Block = { kind: "p"; lines: Inline[][] } | { kind: "h"; text: Inline[] } | { kind: "ul"; items: Inline[][] };

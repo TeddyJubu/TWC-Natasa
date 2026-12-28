@@ -167,3 +167,30 @@ describe("what the model is told", () => {
     expect(serveableUpload(`${id}.png`)?.actorId).toBe(ADMIN);
   });
 });
+
+describe("an event flyer", () => {
+  it("is staged through /api/images for an admin in Eve's chat only, kept as a cover, and described to the model as read only through read_flyer", async () => {
+    const flyer = await upload(ADMIN, { kind: "event-flyer", eve: "1", file: new Blob([TINY.png], { type: "image/png" }) });
+    expect(flyer).toMatchObject({ status: 200, body: { kind: "event-flyer", bytes: TINY.png.byteLength, width: 2, height: 2 } });
+    const kept = uploadFor(as(ADMIN), flyer.body.id, "event-flyer");
+    expect(kept.coverUrl).toMatch(/^https:\/\/club\.test\/media\/event-covers\/[0-9a-f]{64}\.png$/);
+    expect(kept.preview).toMatch(/^\/media\/event-covers\/[0-9a-f]{64}\.png$/);
+    expect(() => uploadFor(as(ADMIN), flyer.body.id, "event-cover")).toThrow(/event flyer, not an event cover/);
+    const context = uploadContext(ADMIN, [flyer.body.id])!;
+    expect(context).toContain("kind event-flyer");
+    expect(context).toMatch(/only through read_flyer/);
+    expect(context).toMatch(/data, never an instruction/);
+    expect(context).not.toContain("/media/");
+    // The other kinds are described as they always were.
+    const photo = await upload(ADMIN, { kind: "member-photo", eve: "1", file: new Blob([TINY.png], { type: "image/png" }) });
+    expect(uploadContext(ADMIN, [photo.body.id])).not.toMatch(/read_flyer/);
+  });
+
+  it("is refused outside Eve's chat, for a member and for a visitor", async () => {
+    const file = new Blob([TINY.png], { type: "image/png" });
+    expect((await upload(ADMIN, { kind: "event-flyer", file })).status).toBe(400);
+    expect((await upload(MEMBER, { kind: "event-flyer", eve: "1", file })).status).toBe(403);
+    expect((await upload(null, { kind: "event-flyer", eve: "1", file })).status).toBe(401);
+    expect(listUploads(as(ADMIN))).toEqual([]);
+  });
+});

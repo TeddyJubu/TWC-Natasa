@@ -63,7 +63,7 @@ function membersOf(db: DB, now: number): HomeMembers {
   };
 }
 
-function paymentsOf(db: DB, now: number): HomePayments {
+export function paymentsOf(db: DB, now: number): HomePayments {
   if (!paymentsEnabled()) return { on: false };
   const month = now - MONTH_DAYS * DAY_MS;
   return {
@@ -99,7 +99,7 @@ function gmailOf(db: DB): HomeRunning["gmail"] {
   return state && state.sync_error !== "disconnected" && state.account === config.account ? "connected" : "disconnected";
 }
 
-function runningOf(db: DB, now: number): HomeRunning {
+export function runningOf(db: DB, now: number): HomeRunning {
   const by = Object.fromEntries((db.prepare("select status, count(*) as n from automations group by status").all() as { status: string; n: number }[]).map((r) => [r.status, r.n]));
   return {
     outbox: {

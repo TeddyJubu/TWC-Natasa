@@ -68,7 +68,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   update_event: SAVE_EVENT,
   cancel_event: fields<Sent<typeof cal.cancelCalEventFn>>({ uid: true, note: true, business: true }),
   add_event_rsvp: [
-    ...fields<Sent<typeof cal.addCalRsvpFn>>({ uid: true, rsvp: true, business: true }),
+    ...fields<Sent<typeof cal.addCalRsvpFn>>({ uid: true, rsvp: true, waitlisted: true, over: true, business: true }),
     ...under("rsvp", fields<RsvpInput>({ name: true, email: true, status: true, plusOnes: true, note: true, rsvpUid: true })),
   ],
   save_appointment_type: [
@@ -95,6 +95,11 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   set_member_photo: ["member", "imported", "application"],
   set_neighborhood_logo: ["slug"],
   set_event_cover: ["uid", "version", "business", "event.coverImageUrl"],
+  // A flyer's draft is the editor's new event, field by field, with the keys flat: the flyer and the admin's answers fill the facts.
+  create_event_from_flyer: fields<EventInput>({
+    title: true, slug: true, description: true, category: true, coverImageUrl: true, startTime: true, endTime: true, timeZone: true, location: true,
+    capacity: true, visibility: true, showAttendees: true, rsvp: true, mode: true, joinDetails: true, access: true,
+  }),
   remove_member: fields<Sent<typeof admin.removeMemberFn>>({ id: true, confirm: true }),
   remove_message: fields<Sent<typeof admin.removeMessageFn>>({ id: true, confirm: true }),
   set_founding_cohort: fields<Sent<typeof admin.setFoundingCohortFn>>({ id: true, cohort: true, was: true }),
@@ -106,7 +111,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   end_business_trial: PAYMENT.filter((field) => field !== "attended"),
   set_awarded_badge: fields<Sent<typeof badges.setAwardedBadgeFn>>({ id: true, badge: true, awarded: true }),
   set_star_of_the_month: fields<Sent<typeof badges.setStarOfTheMonthFn>>({ month: true, id: true }),
-  pick_monday_highlight: fields<Sent<typeof highlights.pickHighlightFn>>({ week: true, member: true }),
+  pick_monday_highlight: fields<Sent<typeof highlights.pickHighlightFn>>({ week: true, member: true, was: true }),
   clear_monday_highlight: fields<Sent<typeof highlights.clearHighlightFn>>({ week: true, member: true }),
   remove_market_item: fields<Sent<typeof market.removeMarketItemFn>>({ id: true, confirm: true }),
   set_weekly_question: fields<SetWeeklyInput>({ week: true, question: true, tab: true, choices: true, was: true }),
@@ -128,7 +133,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   update_automation_step: fields<Sent<typeof automations.saveAutomationFn>>({ id: true, name: true, graph: true, version: true, was: true }),
   switch_automation_off: fields<Sent<typeof automations.setAutomationStatusFn>>({ id: true, on: true, version: true }),
   stop_automation_run: fields<Sent<typeof automations.stopRunFn>>({ runId: true }),
-  introduce_members: fields<Sent<typeof intros.introduceFn>>({ a: true, b: true, note: true }),
+  introduce_members: fields<Omit<Sent<typeof intros.introduceFn>, "attempt">>({ a: true, b: true, note: true }),
   email_personal_link: LINK,
   // These pages' functions take any object (`Record<string, unknown>`), so the types can't name their fields: listed by hand.
   set_member_tier: ["id", "tier", "founding", "ambassador"],
@@ -151,12 +156,21 @@ export const FIELD_REASONS: Record<string, string> = {
   "create_event.uid": "A new event has no uid; update_event takes it.",
   "create_event.version": "A new event has no version; update_event takes it.",
   "add_event_rsvp.rsvp.rsvpUid": "Cal's own id for an answer; the admin's RSVP is found by its email, and this is ignored.",
+  "add_event_rsvp.over": "The waitlist card's own answer to “this event is full”; it goes only with waitlisted.",
+  "add_event_rsvp.waitlisted": "The waitlist card's own check that she still waits; Eve adds whoever the admin names.",
   "update_form.open": "Opening and closing a form is set_form_open, with its own card.",
   "update_automation_step.name": "One step's settings change here; the name is update_automation's, with the whole graph.",
   "update_automation_step.graph": "The step's settings go in as `config`, put into the stored graph read again at Confirm.",
   "switch_automation_off.on": "This one only switches off: switching an automation on is the owner's open decision.",
   "switch_automation_off.version": "The card reads the automation again at Confirm and refuses one that changed.",
   "remove_weekly_question.answers": "How many answers the page was showing: Eve's card counts them, and is read again at Confirm.",
+  ...Object.fromEntries(["title", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "coverImageUrl"].map((field) => [
+    `create_event_from_flyer.${field}`, "A fact of the flyer: the app takes it from its own reading, or from what the admin told Eve (answers), and never from a field the model retypes.",
+  ])),
+  "create_event_from_flyer.visibility": "A flyer only ever makes a draft: nobody else sees the event, and nobody is emailed, until the admin publishes it herself.",
+  ...Object.fromEntries(["slug", "capacity", "showAttendees", "rsvp"].map((field) => [
+    `create_event_from_flyer.${field}`, "Not on a flyer: the draft takes the editor's own starting value, and update_event changes it after the admin has looked.",
+  ])),
   "set_event_cover.event.coverImageUrl": "The cover is the picture attached in the chat: Eve sends the upload's opaque id, and the server stores it and saves its URL.",
 };
 

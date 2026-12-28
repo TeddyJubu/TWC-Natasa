@@ -10,7 +10,7 @@ import { eventsQuery, plansQuery, type EventRow } from "@/features/events/querie
 import { ownGuestbookQuery } from "@/features/guestbook/queries";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 import { ownMarketQuery } from "@/features/market/queries";
-import { introsQuery, viewerQuery, type Profile } from "@/features/members/queries";
+import { introsQuery, type Profile } from "@/features/members/queries";
 import { POINT_LABEL, coverOf, firstOpenPoint, progressOf } from "./star-points";
 import { dayOf, name, weekOf, weekRange } from "./week";
 
@@ -110,10 +110,8 @@ function ToDo({ userId, profile, avatar, lexicon }: { userId: string; profile: P
 function Counts({ userId, hood }: { userId: string; hood: string | null }) {
   const book = useQuery(ownGuestbookQuery(userId)).data;
   const market = useQuery(ownMarketQuery(userId)).data;
-  // On the guest tier other members are locked, so there are no introductions to count, not "0".
-  const viewer = useQuery(viewerQuery).data;
-  const intros = useQuery({ ...introsQuery(userId, hood), ...(viewer && !viewer.locked?.directory ? {} : { enabled: false }) }).data;
-  const near = viewer?.locked?.directory ? undefined : hood ? intros?.filter((m) => m.neighborhood === hood).length : intros?.length;
+  const intros = useQuery(introsQuery(userId, hood)).data;
+  const near = hood ? intros?.filter((m) => m.neighborhood === hood).length : intros?.length;
   const counts = [
     book?.open && { href: "#guestbook", n: String(book.pending.length), label: "Guestbook", note: "to approve" },
     market && market.limit > 0 && { href: "#market", n: `${market.items.length}/${market.limit}`, label: "Market", note: "listings" },

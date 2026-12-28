@@ -64,8 +64,8 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["../ui/file.css", ".ui-file--quiet", "min-height"], // the composer's Photo (19px before)
     ["../ui/act.css", ".ui-act", "min-height"], // a post's Like, Comment and Share
-    ["../ui/button.css", ".twc-btn.twc-btn--small", "min-height"], // the composer's Post (33px on a wide page)
-    ["twc-app.css", ".air-compose-foot .air-link", "min-width"], // the composer's Photo and its kinds ("Ask" is 24px of words)
+    ["../ui/button.css", ".twc-btn.twc-btn--small", "min-height"], // the canvas's small pill (33px on a wide page)
+    ["../ui/filter.css", ".ui-pill--soft", "min-height"], // the composer's kinds (40px)
     ["twc-app.css", ".air-entry .air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
     ["twc-app.css", ".air-entry .air-icon-btn--sm", "height"],
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
@@ -129,9 +129,9 @@ describe("/feed on a phone", () => {
     const narrow = rules(read("twc-app.css")).filter((r) => r.media.join() === "@media (max-width: 1100px)");
     for (const s of [".air-feed-chans a", ".air-feed-go > a"]) expect(narrow.find((r) => r.selectors.includes(s) && "min-height" in r.decls)?.decls["min-height"], s).toBe("44px");
   });
-  it("four filter pills sit two and two, so none is alone on a second row; the feed's are words, 44px square", () => {
+  it("four filter pills sit two and two, so none is alone on a second row; the feed's are chips, 44px square", () => {
     expect(value("../ui/filter.css", ".ui-picks--fills:has(> .ui-pill:nth-child(4))", "grid", true)).toBe("auto / 1fr 1fr");
-    expect(readFileSync(`${process.cwd()}/src/routes/_authenticated/feed.tsx`, "utf8")).toMatch(/<FilterPills label="Filter the feed" look="words" /);
+    expect(readFileSync(`${process.cwd()}/src/routes/_authenticated/feed.tsx`, "utf8")).toMatch(/<FilterPills label="Filter the feed" look="chip" /);
     expect(value("../ui/filter.css", ".ui-word", "min-height", true)).toBe("44px");
     expect(value("../ui/filter.css", ".ui-word", "min-width", true)).toBe("44px");
   });

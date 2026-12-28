@@ -15,11 +15,15 @@ export type Viewer = {
   signedIn: boolean; member: boolean; admin: boolean; declined: boolean;
   /** Only for a member whose stored tier has Business benefits (Nonprofit too), an admin who is one included: what her flag and the member nav say. Never access. */
   business?: true;
-  /** A member's or admin's own constellation, when she has one: whose members and posts her pages name. Never access (reach.ts). */
+  /** A member's or admin's own constellation, when she has one: whose posts, and on the guest tier whose members, her pages name. Never access (reach.ts). */
   constellation?: ConId;
   /** What her tier doesn't have, worded as the page shows it (Tiers §2; src/server/entitlements.ts): only when something is. */
-  locked?: Partial<Record<"directory" | "feedPosts", string>>;
+  locked?: Partial<Record<Lock, string>>;
 };
+
+/** What the pages ask of her plan before they draw. `citywideDirectory` is missing on the guest tier alone, so it is also what her flag reads. */
+const LOCKS = ["citywideDirectory", "chatRooms", "follow", "bookCoffee", "introductions", "share", "feedPosts"] as const;
+type Lock = (typeof LOCKS)[number];
 
 export function sessionUser({ db, actor }: Ctx): SessionUser | null {
   if (!actor) return null;
@@ -31,7 +35,7 @@ export function viewer({ db, actor }: Ctx): Viewer {
   if (!actor) return { signedIn: false, member: false, admin: false, declined: false };
   const member = isMember(db, actor.id);
   const admin = isAdmin(db, actor);
-  const locks = member && !admin ? (["directory", "feedPosts"] as const).filter((f) => !may(db, actor, f)) : [];
+  const locks = member && !admin ? LOCKS.filter((f) => !may(db, actor, f)) : [];
   const constellation = member || admin ? constellationOf(db, actor.id) : undefined;
   return {
     signedIn: true, member, admin, declined: !member && !admin && isDeclined(db, actor.id),

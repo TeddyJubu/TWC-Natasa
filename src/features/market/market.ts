@@ -17,4 +17,5 @@ export type MarketTab = { name: string; own: boolean; admin: boolean; items: Mar
 /** Her own market on /account. `limit` is her tier's (0: her tier has no market); `offers`: her tier may post offers (Business). */
 export type OwnMarket = { items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean };
 
-export type MarketItemInput = { id?: number; kind: MarketKind; title: string; details?: string; price?: string; endsOn?: string | null };
+/** `attempt`: a new listing's own mark, one for as long as its form is open, so one sent again after a lost answer is one. */
+export type MarketItemInput = { id?: number; attempt?: string; kind: MarketKind; title: string; details?: string; price?: string; endsOn?: string | null };

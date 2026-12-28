@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { refuseCall } from "./calls";
 
 const b64 = (value: string) => Buffer.from(value).toString("base64url");
 
@@ -11,11 +12,13 @@ function toolToken(adminId: string): string {
   return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
 }
 
-type ToolContext = { session: { auth: { current?: { principalId?: string } | null } }; abortSignal?: AbortSignal };
+type ToolContext = { session: { id: string; turn: { id: string }; auth: { current?: { principalId?: string } | null } }; abortSignal?: AbortSignal };
 
 export async function callApp(ctx: ToolContext, body: Record<string, unknown>): Promise<unknown> {
   const adminId = ctx.session.auth.current?.principalId;
   if (!adminId) throw new Error("No signed-in admin for this conversation.");
+  const refused = refuseCall(`${ctx.session.id}/${ctx.session.turn.id}`, JSON.stringify(body));
+  if (refused) throw new Error(refused);
   const base = (process.env.TWC_APP_URL || "http://127.0.0.1:8788").replace(/\/+$/, "");
   const response = await fetch(`${base}/api/eve-tools`, {
     method: "POST",

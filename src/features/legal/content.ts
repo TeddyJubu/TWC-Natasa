@@ -6,6 +6,7 @@
 // While any mark is left the page says it is a draft (`openItems`). `openItems` is also the pull request's list.
 
 import { GUIDELINES } from "@/features/applications/schema";
+import { EDIT_MINUTES } from "@/features/feed/kinds";
 import { POLICY, REFUND_DAYS, RENEWAL_NOTICE_DAYS } from "@/features/billing/plans";
 import type { LegalPath } from "./pages";
 
@@ -73,8 +74,9 @@ export const privacy: LegalDoc = {
       ] },
       { h3: "What you write and do as a member" },
       { ul: [
-        "Newsfeed posts with their photos, replies and loves; chat messages; articles; answers to the weekly question; guestbook notes; and what you list in your market.",
-        "The members you follow, which only you see; the private chat rooms you join; and, only while you switch it on, that you are online.",
+        "Newsfeed posts with their photos and polls, replies, likes and reposts; chat messages; articles; answers to the weekly question; guestbook notes; and what you list in your market.",
+        "The members you follow or mute and the posts you save, which only you see; your vote in a poll, which the page shows only as part of a count; and a post you report, which the admins see with your reason but not your name.",
+        "The private chat rooms you join; and, only while you switch it on, that you are online.",
         "Introductions you make, coffees you ask for, requests to host a Zoom or have your headshot taken, and messages sent through a Business member’s page. An introduction or a coffee request is an email to the members it concerns; asking for a coffee gives her your email address.",
       ] },
       { h3: "Events" },
@@ -134,7 +136,7 @@ export const privacy: LegalDoc = {
         [b("Google"), " knows when you sign in with Google. The club’s own mailbox is also at Google."],
         [b("OpenFreeMap"), " draws the maps on the account and directory pages, so it sees your IP address when one loads."],
         [b("Luma and Partiful"), " take the RSVPs for some events, under their own privacy policies. Luma’s form loads on our page only after you tap for it."],
-        [b("Anthropic"), " answers the admins’ questions to the admin assistant, so it receives the club records the assistant reads to do so: members’ names, addresses, applications and the like."],
+        [b("Fireworks AI"), " runs the AI model behind the admin assistant, so it receives what the admins ask and the club records the assistant reads to answer: members’ names, addresses, applications and the like. It also receives any event flyer an admin asks the assistant to read."],
         [b("Apple, Google, Mozilla or Microsoft"), ", whichever makes your browser, delivers notifications to devices you turn them on for. They carry a link and no name or message."],
       ] },
       owner("The company that hosts the Collective’s server, where the database, photos and Cal are kept."),
@@ -227,6 +229,8 @@ export const terms: LegalDoc = {
     { id: "posts", toc: "What you post", title: "What you post", review: "lawyer", blocks: [
       { ul: [
         "You can delete your own posts, replies and messages. Admins can delete any they can read.",
+        `You can change the words of your own newsfeed post for ${EDIT_MINUTES} minutes after posting, unless it has a poll; it is then marked as edited.`,
+        "You can report a newsfeed post to the admins. They see your reason, not your name.",
         "You can use your own photo in the member directory.",
         "Member headshots taken by The Women’s Collective are its property and may not be copied or used on any other platform without our written permission.",
       ] },

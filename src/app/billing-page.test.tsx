@@ -96,6 +96,11 @@ describe("/account/billing", () => {
     expect(screen.getByText("Your card is saved. Your first payment is taken when you’re approved.")).toBeTruthy();
   });
 
+  it("tells a founding member who waits on her approval when she first pays", () => {
+    renderWithQueries(<Page />, seed(view({ status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false, cardSaved: true, freeUntil: Date.parse("2028-01-01T05:00:00Z") })));
+    expect(screen.getByText("Your card is saved. Your membership starts when you’re approved, and your first payment is on January 1, 2028.")).toBeTruthy();
+  });
+
   it("opens Stripe's portal with 'Card and invoices', shows the busy label while it opens, and leaves for its URL", async () => {
     let resolve!: (v: unknown) => void;
     fake.results = [new Promise((r) => { resolve = r; })];
@@ -142,7 +147,7 @@ describe("/account/billing", () => {
 
   it("shows the server's sentence when ending her membership fails", async () => {
     const sentence = "There’s no membership payment to change here.";
-    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NO_SUBSCRIPTION" })];
+    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NO_SUBSCRIPTION" }), view(), profile];
     renderWithQueries(<Page />, seed());
     fireEvent.click(screen.getByRole("button", { name: "Cancel membership" }));
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);
@@ -153,10 +158,11 @@ describe("/account/billing", () => {
     renderWithQueries(<Page />, seed(ended));
     expect(screen.getByText("Your membership ends on January 1, 2027.")).toBeTruthy();
     const sentence = "We couldn’t reach our payment provider just now. Please try again in a few minutes.";
-    fake.results = [Object.assign(new Error(sentence), { status: 503, code: "PAYMENT_UNAVAILABLE" })];
+    fake.results = [Object.assign(new Error(sentence), { status: 503, code: "PAYMENT_UNAVAILABLE" }), ended, profile];
     fireEvent.click(screen.getByRole("button", { name: "Keep my membership" }));
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);
-    expect(fake.calls).toEqual([["keepMembershipFn"]]);
+    expect(fake.calls[0]).toEqual(["keepMembershipFn"]);
+    await waitFor(() => expect(fake.results).toEqual([]));
 
     fake.results = [null, view(), profile];
     fireEvent.click(screen.getByRole("button", { name: "Keep my membership" }));
@@ -167,7 +173,7 @@ describe("/account/billing", () => {
 
   it("moves to Business after asking, and shows a failure beside the page", async () => {
     const sentence = "We couldn’t reach our payment provider just now. Please try again in a few minutes.";
-    fake.results = [Object.assign(new Error(sentence), { status: 503, code: "PAYMENT_UNAVAILABLE" })];
+    fake.results = [Object.assign(new Error(sentence), { status: 503, code: "PAYMENT_UNAVAILABLE" }), view({ status: "active", tier: "business", price: "$145 a year", upgrade: null }), profile];
     renderWithQueries(<Page />, seed(view({ status: "active" })));
     fireEvent.click(screen.getByRole("button", { name: "Move to Business, $145 a year" }));
     await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.slice(0, 2)).toEqual([
@@ -175,7 +181,10 @@ describe("/account/billing", () => {
       "Move to Business",
     ]));
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);
-    expect(fake.calls).toEqual([["upgradeToBusinessFn"]]);
+    expect(fake.calls[0]).toEqual(["upgradeToBusinessFn"]);
+    // Read again after a refusal: she had moved already, in another tab.
+    expect(await screen.findByText("$145 a year")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Move to Business/ })).toBeNull();
   });
 
   it("promises no charge now for Business while she is in her trial", async () => {
@@ -190,14 +199,14 @@ describe("/account/billing", () => {
   it("says a failed payment is still due when she ends her membership, and afterwards", async () => {
     ask.confirm.mockReturnValueOnce(false);
     const { unmount } = renderWithQueries(<Page />, seed(view({ status: "past_due" })));
-    expect(screen.getByText("If you cancel, your membership ends on January 1, 2027, the end of this billing period; your last payment is still due.")).toBeTruthy();
+    expect(screen.getByText("If you cancel, your membership ends on January 1, 2027, the end of this billing period; your last payment is still due, and if it never goes through your membership ends sooner.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel membership" }));
     await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.[0]).toBe(
-      "End your membership on January 1, 2027? You keep everything until then. Your last payment is still due, and Stripe will try it again; nothing is charged after that.",
+      "End your membership on January 1, 2027? Your last payment is still due, and Stripe will try it again: if it never goes through, your membership ends sooner. Nothing else is charged.",
     ));
     unmount();
     renderWithQueries(<Page />, seed(view({ status: "past_due", endsAt: JAN1, cancelFrom: null, nextChargeAt: null, upgrade: null })));
-    expect(screen.getByText("Your membership ends on January 1, 2027. Your last payment didn’t go through and is still due; Stripe will try it again.")).toBeTruthy();
+    expect(screen.getByText("Your membership ends on January 1, 2027. Your last payment didn’t go through and is still due; Stripe will try it again. If it never goes through, your membership ends sooner.")).toBeTruthy();
   });
 
   it("shows a load error with the server's sentence and Try again, which reloads the page", async () => {

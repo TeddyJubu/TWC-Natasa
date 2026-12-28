@@ -62,6 +62,30 @@ const send = (ip: string, body: object = good, kind: InboxForm = "contact") =>
 const sendContactRequest = (c: ReturnType<typeof ctx>, request: Request) => inboxRequest(c, request, "contact");
 const stored = () => db.prepare("select kind, name, email, topic, business, collaboration_type, message, status from inbox_messages order by rowid").all();
 
+describe("a message sent again because its answer was lost", () => {
+  it("is one message with one confirmation; other words are another message", async () => {
+    const again = (body: object) => inboxRequest(ctx(), post(JSON.stringify(body), { "cf-connecting-ip": "192.0.2.77", "Idempotency-Key": "f".repeat(32) }).request, "contact");
+    expect([(await again(good)).status, (await again(good)).status]).toEqual([204, 204]);
+    expect(stored()).toHaveLength(1);
+    expect(db.prepare("select count(*) as n from outbox where recipient = ?").get(good.email)).toEqual({ n: 1 });
+    expect((await again({ ...good, message: "One more thing." })).status).toBe(204);
+    expect(stored()).toHaveLength(2);
+  });
+});
+
+describe("a message sent again past the limit", () => {
+  it("is answered as the first was, while other words with its key are counted", async () => {
+    const ip = "192.0.2.78";
+    const key = "9".repeat(32);
+    const again = (body: object) => inboxRequest(ctx(), post(JSON.stringify(body), { "cf-connecting-ip": ip, "Idempotency-Key": key }).request, "contact");
+    for (let i = 0; i < 4; i++) await send(ip);
+    const before = stored().length;
+    expect([(await again(good)).status, (await again(good)).status, (await send(ip)).status]).toEqual([204, 204, 429]);
+    expect((await again({ ...good, message: "Something else." })).status).toBe(429);
+    expect(stored()).toHaveLength(before + 1);
+  });
+});
+
 describe("checkContact", () => {
   it("trims a good message", () => {
     expect(checkContact({ ...good, name: "  Rosa Diaz ", message: " Coffee next week?\n" })).toEqual({ value: good });

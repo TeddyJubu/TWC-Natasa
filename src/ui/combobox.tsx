@@ -54,3 +54,31 @@ export function ComboField({ label, options, value, onValueChange, placeholder, 
     </Combobox>
   );
 }
+
+/**
+ * What a text field she is writing in suggests at the caret (a member after an @): a list under the field, which keeps the
+ * focus. The field's own keys move through it (`active`) and it is tied to the field by `id`: `aria-controls`, and
+ * `aria-activedescendant={`${id}-${active}`}`. Put it in a box with `position: relative`, after the field.
+ */
+export function Suggestions({ id, label, options, active, onActive, onPick }: {
+  id: string; label: string; active: number; onActive: (i: number) => void; onPick: (value: string) => void;
+  options: (ComboOption & { media?: React.ReactNode })[];
+}) {
+  return (
+    <>
+      {options.length > 0 && (
+        <ul id={id} role="listbox" aria-label={label} className="ui-combo__list ui-suggest">
+          {options.map((o, i) => (
+            // The press never takes the focus out of the field; the keys are the field's (aria-activedescendant).
+            <li key={o.value} id={`${id}-${i}`} role="option" aria-selected={i === active} data-highlighted={i === active || undefined} className="ui-menu-row ui-suggest__row"
+              onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onPointerMove={() => { if (i !== active) onActive(i); }} onClick={() => onPick(o.value)}>
+              {o.media}
+              <span className="ui-combo__words">{o.label}{o.description && <span className="ui-combo__more">{o.description}</span>}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <span role="status" className="sr-only">{options.length > 0 && `${options.length} ${options.length === 1 ? "suggestion" : "suggestions"}. Arrow keys to choose, Enter to take one.`}</span>
+    </>
+  );
+}

@@ -4,8 +4,8 @@
 // Who sees it: approved members and admins, and, while the private preview's SITE_PIN is on, anyone past the PIN
 // (owner's decision, 2026-12-19, over 2026-12-01's members only). The gate (src/server/site-pin.ts) answers before this
 // code runs: neither rosterFn nor /media/roster is in pin-open.ts. Lifting the PIN closes it to visitors again.
-// A member without a citywide plan gets the entries of her own constellation (an entry's is its account's now) and the founder (owner's answer, 2026-12-19:
-// Members see the other constellations, not who is in them; reach.ts), and the leads by name.
+// A member on the free (guest) tier gets the entries of her own constellation (an entry's is its account's now) and the founder (owner's request, 2026-12-24:
+// free members see their own constellation, paid ones all; reach.ts), and the leads by name.
 // The founder and the leads are named to a visitor only once they agreed (`consent` in roster.json, a list of full
 // names; nobody by default), PIN or not. A photo is a 404 for anyone who doesn't get its entry.
 // Each entry follows the member it names (owner's answer to question 29, audit A-30): it carries her account's `email`,

@@ -83,9 +83,8 @@ describe("following a member", () => {
   });
 
   describe("only within her own constellation, whatever her plan", () => {
-    it("refuses a member of another constellation, a Business member's reach to read her page included", () => {
-      expect(() => follow(NIA, WREN)).toThrow(expect.objectContaining({ status: 404 })); // a Member can't open her page at all
-      expect(() => follow(NIA, BO)).toThrow(expect.objectContaining({ status: 404 }));
+    it("refuses a member of another constellation, whose page her plan reads all the same", () => {
+      expect(() => follow(NIA, WREN)).toThrow(expect.objectContaining({ status: 409, code: "OTHER_CONSTELLATION" })); // a Member reads her page, never her posts
       expect(() => follow(BO, WREN)).toThrow(expect.objectContaining({ status: 409, code: "OTHER_CONSTELLATION" })); // Business reads her page, never her posts
       expect(() => follow(BO, NIA)).toThrow(expect.objectContaining({ status: 409, code: "OTHER_CONSTELLATION" }));
       expect(count("select count(*) as n from follows")).toBe(0);
@@ -97,7 +96,7 @@ describe("following a member", () => {
       expect(() => run("insert into follows (follower_id, followed_id) values (?, ?)", NIA, NIA)).toThrow(/constraint/i);
     });
     it("refuses a member with no constellation, and one she can't find: unlisted, pending, unknown or a bad number", () => {
-      expect(() => follow(HOPE, NIA)).toThrow(expect.objectContaining({ status: 404 }));
+      expect(() => follow(HOPE, NIA)).toThrow(expect.objectContaining({ status: 409, code: "OTHER_CONSTELLATION" }));
       expect(() => follow(NIA, UNA)).toThrow(expect.objectContaining({ status: 404 })); // approved, but not in the directory
       expect(() => setFollow(as(NIA), { member: 99999, on: true })).toThrow(expect.objectContaining({ status: 404 }));
       for (const member of [0, -1, 1.5, "1", null]) expect(() => setFollow(as(NIA), { member, on: true })).toThrow(/Invalid member/);
@@ -107,7 +106,7 @@ describe("following a member", () => {
   });
 
   describe("who may follow", () => {
-    it("is an approved member whose plan reads the directory; an admin with no membership has nothing to follow in", () => {
+    it("is an approved member on a paid plan; an admin with no membership has nothing to follow in", () => {
       expect(() => follow(GIA, NIA)).toThrow(expect.objectContaining({ status: 403, code: "TIER_LOCKED" }));
       expect(() => follow(PEN, NIA)).toThrow(expect.objectContaining({ status: 403 }));
       expect(() => follow(ADA, NIA)).toThrow(expect.objectContaining({ status: 403 }));

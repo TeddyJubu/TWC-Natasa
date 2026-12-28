@@ -68,7 +68,7 @@ function asSeen(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
   });
 }
 
-/** Approved, listed members within the reader's reach (reach.ts), for approved members not on the guest tier and admins only (public_directory(); Tiers §2); others get an empty list. */
+/** Approved, listed members within the reader's reach (reach.ts), for approved members and admins only (public_directory()); others get an empty list. */
 export function directory({ db, actor }: Ctx): MemberProfile[] {
   const me = requireSession(actor);
   if (!readsDirectory(db, me)) return [];
@@ -256,6 +256,13 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
       }
       return { url: storeUploadedCover(bytes) };
     }
+    // An event flyer: only ever kept for Eve's chat, which reads it and makes a draft event with it as its cover.
+    if (kind === "event-flyer") {
+      requireAdmin(c.db, c.actor);
+      if (form.get("eve") !== "1") throw bad("upload");
+      const { stageUpload } = await import("@/features/eve/uploads.server");
+      return stageUpload(c, "event-flyer", await fileBytes(form));
+    }
     // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet) or `application` (an approved one with no account).
     if (kind === "member-photo") {
       requireAdmin(c.db, c.actor);
@@ -271,7 +278,7 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
     // One of her portfolio photos, with her words for what it shows (src/features/portfolio/).
     if (kind === "portfolio") {
       const { addPortfolioPhoto } = await import("@/features/portfolio/portfolio.server");
-      return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form));
+      return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form), request.headers.get("idempotency-key"));
     }
     if (kind !== "avatar" && kind !== "logo" && kind !== "cover") throw bad("upload");
     return uploadImage(c, kind, await fileBytes(form));

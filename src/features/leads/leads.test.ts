@@ -83,6 +83,16 @@ describe("the lead form", () => {
     }
   });
 
+  it("is one message, one email and one of her day's two when it is sent again after a lost answer", () => {
+    next += 20;
+    const [biz, reader] = [member(next, "Bea Biz", "business"), member(next + 1, "Rosa Reader")];
+    const again = (message: string) => sendLead(as(reader), { slug: slug(biz), message, attempt: "a".repeat(32) }, NOW);
+    expect([again("Hi"), again("Hi")]).toEqual([{ sent: true }, { sent: true }]);
+    expect([all("select message from profile_leads"), leadMail()].map((r) => r.length)).toEqual([1, 1]);
+    again("Hi, and one more thing");
+    expect(all("select message from profile_leads")).toHaveLength(2);
+  });
+
   it("caps a pair and a sender a day, and stops emailing an owner past her day's cap while still storing", () => {
     next += 40;
     const [biz, reader] = [member(next, "Bea", "business"), member(next + 1, "Rosa")];
@@ -147,16 +157,16 @@ describe("the lead form", () => {
 });
 
 describe("profile stats", () => {
-  it("count a member's view of a Business page once a day, never her own, an admin's, a guest's or a pending reader's", () => {
+  it("count a member's view of a Business page once a day, a free member's of her constellation too, never her own, an admin's or a pending reader's", () => {
     next += 20;
     const [biz, reader, plain] = [member(next, "Bea", "business"), member(next + 1, "Rosa"), member(next + 2, "Mia")];
     const [guest, pending, ad] = [member(next + 3, "Gia", "guest"), member(next + 4, "Pat", "member", "pending"), admin(next + 5)];
     const at = NOW + 3 * DAY;
     for (const who of [reader, reader, guest, pending, ad, biz, null]) countView(db, as(who).actor, { id: biz, tier: "business" }, at);
     countView(db, as(reader).actor, { id: plain, tier: "member" }, at);
-    expect(all("select owner_id, day, views, leads from profile_stats_daily")).toEqual([{ owner_id: biz, day: nyDay(at), views: 1, leads: 0 }]);
+    expect(all("select owner_id, day, views, leads from profile_stats_daily")).toEqual([{ owner_id: biz, day: nyDay(at), views: 2, leads: 0 }]);
     countView(db, as(reader).actor, { id: biz, tier: "business" }, at + DAY);
-    expect(all("select views from profile_stats_daily where owner_id = ? order by day", biz)).toEqual([{ views: 1 }, { views: 1 }]);
+    expect(all("select views from profile_stats_daily where owner_id = ? order by day", biz)).toEqual([{ views: 2 }, { views: 1 }]);
   });
 
   it("are recorded when her page is shown, never by the profile read, and never for an admin with a member profile", () => {

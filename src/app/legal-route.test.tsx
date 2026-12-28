@@ -111,7 +111,7 @@ describe("a finished document", () => {
 describe("the privacy policy", () => {
   it("names every outside service the site gives personal data to", () => {
     const text = JSON.stringify(LEGAL_DOCS["/privacy"]);
-    for (const service of ["Beehiiv", "Cloudflare", "Google", "OpenFreeMap", "Anthropic", "Stripe", "Luma", "Cal", "Apple", "Mozilla", "Microsoft"]) expect(text, service).toContain(service);
+    for (const service of ["Beehiiv", "Cloudflare", "Google", "OpenFreeMap", "Fireworks AI", "Anthropic", "Stripe", "Luma", "Cal", "Apple", "Mozilla", "Microsoft"]) expect(text, service).toContain(service);
   });
 });
 

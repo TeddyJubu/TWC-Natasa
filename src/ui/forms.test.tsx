@@ -192,6 +192,14 @@ describe("files", () => {
     rerender(<FileButton label="Replace" onFiles={got} busy busyLabel="Uploading…" />);
     expect((screen.getByLabelText("Uploading…") as HTMLInputElement).disabled).toBe(true);
   });
+  it("a round FileButton is its icon alone, still named and still a file input", () => {
+    const got = vi.fn();
+    render(<FileButton round label="Attach picture" onFiles={got} />);
+    const input = screen.getByLabelText("Attach picture") as HTMLInputElement;
+    expect(input.closest("label")!.title).toBe("Attach picture");
+    fireEvent.change(input, { target: { files: [file("a.png")] } });
+    expect(got).toHaveBeenCalledTimes(1);
+  });
   it("FileDrop stays lit while the file crosses its parts, takes one file unless told more, and none while busy", () => {
     const got = vi.fn();
     const { rerender, container } = render(<FileDrop onFiles={got} hint="JPG or PNG" />);

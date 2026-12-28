@@ -37,7 +37,8 @@ function coverInput(c: Ctx, raw: unknown) {
   if (!isObject(raw) || typeof raw.uid !== "string" || !raw.uid) throw bad("event");
   if (!Number.isInteger(raw.version)) throw bad("event");
   const i = raw;
-  const upload = uploadFor(c, i.upload, "event-cover");
+  // A flyer is an event cover too: for an event that exists already, the flyer can be its cover.
+  const upload = uploadFor(c, i.upload, ["event-cover", "event-flyer"]);
   if (!upload.coverUrl) throw new AccessError("That picture has expired. Attach it again.", 409);
   const business = typeof i.business === "string" && i.business ? { business: i.business } : {};
   const input: In = { uid: i.uid, version: i.version, ...business, event: { coverImageUrl: upload.coverUrl } };
@@ -126,7 +127,7 @@ export const UPLOAD_OPS = {
     }),
 
   set_event_cover: write("uploads", "Set an event's cover",
-    "{ uid, version, upload: the opaque id of an event-cover picture attached in this chat (list_uploads lists them), business?: string } (version: the event's version as get_event or list_events gave it)",
+    "{ uid, version, upload: the opaque id of an event-cover or event-flyer picture attached in this chat (list_uploads lists them), business?: string } (version: the event's version as get_event or list_events gave it)",
     async (c, i, agreed) => {
       const { input } = coverInput(c, i);
       return saveAdminEvent(c, input, agreed && ((about) => agreed(() => coverCard(input, about))));

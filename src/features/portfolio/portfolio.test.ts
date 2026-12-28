@@ -41,6 +41,12 @@ describe("portfolio", () => {
     expect(ownPortfolio(as(LENA)).photos).toEqual([]);
   });
 
+  it("keeps one of a photo sent again after a lost answer, and another when the photo or its words changed", () => {
+    const again = (alt: string, bytes: Uint8Array) => addPortfolioPhoto(as(ROSA), alt, bytes, "c".repeat(32)).photos.length;
+    expect([again("A room", TINY.png), again("A room", TINY.png), again("A hall", TINY.png)]).toEqual([1, 1, 2]);
+    expect(readdirSync(join(process.env.DATA_DIR!, "uploads", "avatars", ROSA))).toHaveLength(2);
+  });
+
   it("needs words for what a photo shows and a real image, and leaves no file when it refuses", () => {
     expect(() => addPortfolioPhoto(as(ROSA), " ", TINY.png)).toThrow(/what the photo shows/);
     expect(() => addPortfolioPhoto(as(ROSA), undefined, TINY.png)).toThrow(/Invalid/);
@@ -77,7 +83,10 @@ describe("portfolio", () => {
     expect(lexiconProfile(as(LENA), slug(ROSA))!.photos).toEqual([photo]); // her page brings them in its one read
     expect(memberPortfolio(as(ROSA), slug(ROSA))).toEqual({ own: true, photos: [photo] });
     expect([opens(LENA), opens(ROSA), opens(null), opens(PENDING)]).toEqual([200, 200, 404, 404]);
-    for (const who of [null, PENDING, GUEST]) expect(memberPortfolio(as(who), slug(ROSA))).toBeNull();
+    for (const who of [null, PENDING]) expect(memberPortfolio(as(who), slug(ROSA))).toBeNull();
+    expect(memberPortfolio(as(GUEST), slug(ROSA))).toEqual({ own: false, photos: [photo] }); // the guest tier reads her own constellation
+    set(GUEST, "neighborhood = 'Greenpoint'");
+    expect(memberPortfolio(as(GUEST), slug(ROSA))).toBeNull();
     expect(memberPortfolio(as(ROSA), slug(LENA))).toBeNull(); // no photos, no tab
     set(ROSA, "directory_visible = 0");
     expect(memberPortfolio(as(LENA), slug(ROSA))).toBeNull();

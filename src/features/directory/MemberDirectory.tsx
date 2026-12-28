@@ -3,12 +3,13 @@
 // pills, the people grid (six at random and View all members; searched or filtered, the server's order, Business first) beside the constellation map. View profile, a
 // portrait or a map star opens her profile in the page's one dialog. Members and admins read the real directory
 // (`lexiconDirectoryQuery`); anyone else signed in sees only a notice (owner's decision, 2026-12-01: members only, behind
-// the preview's PIN too). On the Member plan the server sends her own constellation's members only (owner's answer,
-// 2026-12-19; src/server/reach.ts): the other four stay in the select and on the map, and choosing one says whose it is.
+// the preview's PIN too). On the free (guest) tier the server sends her own constellation's members only (owner's request,
+// 2026-12-24; src/server/reach.ts): the other four stay in the select and on the map, and choosing one says whose it is.
 // Signed out, the same address is VisitorDirectory (src/routes/directory.tsx).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
 import { conName, type ConId } from "@/features/directory/constellations";
@@ -25,17 +26,16 @@ import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { lockedWording, tierHas } from "@/features/membership/plans";
 import { Locked } from "@/features/account/shared";
-import { Button, Empty, Flag, Loading, LoadError, Notice, Skeleton, TextLink } from "@/ui";
+import { Button, Empty, Flag, Loading, LoadError, Skeleton, TextLink } from "@/ui";
 
 export function MemberDirectory({ user }: { user: { id: string; name: string; email: string } }) {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   // Admins read the directory like approved members. It is members-only (owner's decisions, 2026-11-24 and
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
-  const locked = viewer.data?.locked?.directory;
-  const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
-  // Whom the server sends her: every constellation's members, or her own constellation's (`home`, when she has one).
-  const citywide = viewer.data?.admin === true || viewer.data?.business === true;
+  const member = viewer.data?.member === true || viewer.data?.admin === true;
+  // Whom the server sends her: every constellation's members on a paid plan, or her own constellation's (`home`, when she has one).
+  const citywide = member && !viewer.data?.locked?.citywideDirectory;
   const home = viewer.data?.constellation;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, ...(member ? {} : { enabled: false }) });
@@ -57,11 +57,13 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const sample = con === "all" && industry === "All" && !query.trim();
   const people = sample && drawn ? [...drawn.flatMap((key) => all.find((p) => p.key === key) ?? []), ...all.filter((p) => !drawn.includes(p.key))] : shown;
   const open = all.find((p) => p.key === openKey) ?? null;
-  const everyone = () => { setCon("all"); setIndustry("All"); setQuery(""); };
+  // The button that asks for everyone goes with its answer: focus goes to the search (MEM-1).
+  const land = useFocusLanding();
+  const everyone = () => { setCon("all"); setIndustry("All"); setQuery(""); land(() => document.getElementById("directory-search")); };
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
-  const lead = member && citywide
+  const lead = citywide
     ? "Search members in all five constellations: a designer in North Brooklyn, a wellness practitioner in Western Queens."
     : member && home ? `Search the members of ${conName(home)}, your own constellation.`
     : "The women of the Collective, across Brooklyn, Queens and Manhattan.";
@@ -84,15 +86,11 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
 
           <section className="air-sec">
             {outsider && (
-              locked ? (
-                <Notice icon="lock" className="mb-8 text-sm"><p><LockedWording text={locked} /></p></Notice>
-              ) : (
-                // Before she is welcomed in: the one locked slot, with /join only when she has no application (UX audit LCK-01).
-                <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "directory")} />
-              )
+              // Before she is welcomed in: the one locked slot, with /join only when she has no application (UX audit LCK-01).
+              <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "directory")} />
             )}
             {failed ? (
-              <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
+              <LoadError message="We couldn’t load the member directory right now." error={viewer.error ?? list.error} onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : viewer.isPending ? (
               // Until we know who is looking, one quiet line: the cards' skeleton only for a member, so a non-member's
               // page doesn't draw six cards and then fold them into one line (UX audit LCK-02). Hers load inside the
@@ -117,7 +115,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
                     )
                   ) : !citywide && con !== "all" && con !== home ? (
                     <Empty icon="lock" title={`${conName(con)} members see each other`} action={<Button variant="outline" size="compact" onClick={everyone}>Back to your constellation</Button>}>
-                      You see the members of your own constellation. <LockedWording text="Business members see all five. Upgrade to Business." />
+                      You see the members of your own constellation. <LockedWording text="Members see all five. Become a Member." />
                     </Empty>
                   ) : shown.length === 0 ? (
                     <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}

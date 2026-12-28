@@ -39,6 +39,9 @@ const entry: Entry = {
         <State name="busy"><FileButton label="Choose photos" busy busyLabel="Uploading…" onFiles={none} /></State>
         <State name="disabled"><FileButton label="Choose photos" disabled onFiles={none} /></State>
         <State name="link"><FileButton link label="Replace" of="Ana Reyes" onFiles={none} /></State>
+        <State name="round"><FileButton round label="Attach picture" onFiles={none} /></State>
+        <State name="round, busy"><FileButton round label="Attach picture" busy busyLabel="Uploading…" onFiles={none} /></State>
+        <State name="round, disabled"><FileButton round label="Attach picture" disabled onFiles={none} /></State>
         <State name='link="quiet"'><FileButton link="quiet" label="Photo" multiple onFiles={none} /></State>
         <State name='link="quiet" busy'><FileButton link="quiet" label="Photo" busy busyLabel="Preparing…" onFiles={none} /></State>
         <State name='link="quiet" disabled'><FileButton link="quiet" label="Photo" disabled onFiles={none} /></State>
@@ -57,6 +60,7 @@ const entry: Entry = {
           <FileRow name="studio.png" state="uploading" progress={0.6} onRemove={none} />
           <FileRow name="market.webp" state="done" src={portrait} onRemove={none} />
           <FileRow name="notes.pdf" state="refused" error="That isn’t a photo." onRemove={none} />
+          <FileRow name="with a question.jpg" bytes={840_000} src={portrait} onRemove={none}>What is this picture for?</FileRow>
         </div>
       </Stage>
       <Stage title="PhotoPicker" on="app">

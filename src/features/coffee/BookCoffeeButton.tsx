@@ -3,8 +3,10 @@
 // name, profile and address to reply to (the dialog says so first). Who may ask whom is the server's to decide.
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
+import { sendOnce } from "@/app/api";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Dialog, DialogClose, DialogPresence, Textarea } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { bookCoffeeFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -26,7 +28,7 @@ export function BookCoffeeButton({ member, className }: {
 
 function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNumber: number }; onClose: () => void }) {
   const [note, setNote] = React.useState("");
-  const send = useMutation({ mutationFn: () => bookCoffeeFn({ data: { member: member.catalogueNumber, note } }) });
+  const send = useMutation({ mutationFn: () => sendOnce(`coffee:${member.catalogueNumber}`, (attempt) => bookCoffeeFn({ data: { member: member.catalogueNumber, note, attempt } })) });
   const ids = { note: React.useId(), count: React.useId() };
   const name = first(member.name);
   // Sending swaps the form for "Sent.": focus goes to its Done (MEM-1).
@@ -39,7 +41,7 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
         description: `We’ll email ${name} your name and your email address, so she can reply to you directly, with a link to your profile when she can open it. Her address stays private.`,
         onSubmit: (e) => { e.preventDefault(); if (!send.isPending) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); },
       })}
-      error={send.isError && ((send.error as Error).message || "We couldn’t send it. Please try again.")}
+      error={send.isError && (errorMessage(send.error))}
       footer={send.isSuccess ? <DialogClose ref={done} variant="primary">Done</DialogClose> : (
         <>
           <DialogClose>Cancel</DialogClose>
@@ -48,7 +50,7 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
       )}
     >
       {send.isSuccess
-        ? <p role="status">Sent. We emailed {name} your name and your note; she’ll write to you to say yes or find a time.</p>
+        ? <p role="status">Sent. We emailed {name} your name{note.trim() ? " and your note" : " and your email address"}; she’ll write to you to say yes or find a time.</p>
         : (
           <div className="grid gap-1.5">
             <label htmlFor={ids.note} className="air-lbl">A line for {name} (optional)</label>

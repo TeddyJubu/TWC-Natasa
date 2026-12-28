@@ -7,6 +7,7 @@ import { says } from "@/features/automations/story";
 import type { Automation, AutomationRun, AutomationSummary, RunsPage } from "@/features/automations/types";
 import { automationOptionsQuery, automationQuery, automationRunsQuery, automationsQuery } from "@/features/automations/queries";
 import type { Proposal } from "@/features/eve/ProposalCard";
+import type { BriefWaiting, TodayBrief } from "@/features/eve/today";
 import type { ChatLink, ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
 import type { Seed } from "./Seeded";
 
@@ -138,6 +139,44 @@ export const EVE_TALK: ChatMessage[] = [
   said("e2", "assistant", "Here’s the change. Nothing happens until you confirm it."),
 ];
 
+/** The "Today" brief, as Eve's empty chat draws it: five of eight waiting, three events, two things that went wrong. All invented. */
+const waits = (kind: BriefWaiting["kind"], id: string, name: string, what: string, noun: string, note: string, waited: string, page: string): BriefWaiting => ({ kind, id, name, what, noun, note, waited, page });
+export const TODAY_BRIEF: TodayBrief = {
+  waiting: {
+    items: [
+      waits("applications", "app-0001", "Priya Anand", "Application", "application", "", "3 weeks", "/admin/applications"),
+      waits("inbox", "msg-0002", "Lena Marsh", "Contact message", "contact message", "", "12 days", "/admin/inbox"),
+      waits("bookings", "book-0003", "Dana Whitfield", "Headshot request", "headshot request", "for Tue, Dec 29", "5 days", "/admin/bookings"),
+      waits("zoom", "zoom-0004", "Mei Okafor", "Zoom host", "Zoom host request", "for January 2027", "2 days", "/admin/zoom"),
+      waits("reviews", "rev-0005", "Sofia Reyes", "Member review", "member review", "", "Today", "/admin/reviews"),
+    ],
+    more: 3, rest: "/admin",
+  },
+  coming: {
+    items: [
+      { uid: "evt-1", title: "Thursday supper", day: "Tomorrow", time: "6:30 PM", going: 18, page: "/admin/events/evt-1" },
+      { uid: "evt-2", title: "Founders’ coffee", day: "Sat, Dec 28", time: "10:00 AM", going: 0, page: "/admin/events/evt-2" },
+      { uid: "evt-3", title: "Studio open house, on Luma", day: "Fri, Jan 1", time: "5:00 PM", going: null, page: "/admin/events/evt-3" },
+    ],
+    more: 0, rest: "/admin/events",
+  },
+  wrong: {
+    items: [
+      { text: "2 emails couldn’t be delivered in the last day", page: "/admin/activity?q=gave%20up%20sending" },
+      { text: "Lena Marsh’s payment is overdue", page: "/admin/members" },
+    ],
+    more: 0, rest: "/admin/activity",
+  },
+};
+/** Nothing waits, nothing is coming and nothing went wrong. */
+export const TODAY_QUIET: TodayBrief = {
+  waiting: { items: [], more: 0, rest: "/admin" }, coming: { items: [], more: 0, rest: "/admin/events" }, wrong: { items: [], more: 0, rest: "/admin/activity" },
+};
+/** The calendar couldn't be read: its part says so, and the rest stands. */
+export const TODAY_CAL_DOWN: TodayBrief = {
+  ...TODAY_BRIEF, coming: { items: [], more: 0, rest: "/admin/events", problem: "Events couldn’t be read just now." }, wrong: TODAY_QUIET.wrong,
+};
+
 export const PROPOSAL: Proposal = {
   id: "p1", label: "Change the start time", area: "Events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z",
   target: "Thursday supper", rows: [{ label: "Starts", before: "6:30 pm", after: "7:00 pm" }], emails: "18 people: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details", notes: [], seen: "s1",
@@ -151,6 +190,17 @@ export const EMAIL_PROPOSAL: Proposal = {
 export const PICTURE_PROPOSAL: Proposal = {
   id: "p3", label: "Change an event", area: "events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Thursday supper",
   rows: [{ label: "Cover image", before: "https://club.example.test/media/event-covers/old.webp", after: "None", beforeImage: "/media/covers/supper?v=1" }], emails: "", notes: ["No guest is emailed."], seen: "s3",
+};
+/** A flyer's card: the picture beside the rows (a `/media/` address the workbench stands in for), then the notes the server makes. */
+export const FLYER_PROPOSAL: Proposal = {
+  id: "p5", label: "Make a draft event from a flyer", area: "events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Event: Rooftop Supper",
+  rows: [
+    { label: "Title", after: "Rooftop Supper" }, { label: "Status", after: "Draft: only admins see it" }, { label: "Starts", after: "Thursday, March 5, 2099 at 7:00 PM" }, { label: "Ends", after: "9:30 PM" },
+    { label: "Where", after: "The Test Loft, 12 Example St, Brooklyn" }, { label: "Cover image", after: "The flyer, as attached" },
+  ],
+  emails: "", seen: "s5",
+  notes: ["Read the same both times: name, date, start time, end time, venue and address.", "End time comes from you, not the flyer: 9:30 PM. The flyer doesn’t print it.", "Already on the calendar that day: “Book night”. Check this isn’t the same event.", "Check the address against the flyer above.", "Saved as a draft: only admins see it until you publish it. Nobody is emailed.", "There is no Undo for this change."],
+  picture: { src: "/media/event-covers/showcase-flyer.png", alt: "The event flyer you attached, 1400 by 2000 pixels" },
 };
 export const UNSAVED_PROPOSAL: Proposal = {
   id: "p4", label: "Change an email automation's name or steps", area: "automations", notifies: false, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Automation: Welcome",

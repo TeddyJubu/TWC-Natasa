@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { COHORT_SEATS, REGISTERED_BY } from "@/features/billing/plans";
-import { adminRegistered2026, adminStandings, setFoundingCohort, setNonprofitVerified, setTierSource } from "./standing.server";
+import { adminRegistered2026, adminStandings, boughtBy, setFoundingCohort, setNonprofitVerified, setTierSource } from "./standing.server";
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -36,6 +36,26 @@ describe("billing standing (B7, admin parts)", () => {
       () => setTierSource(as(ROSA), { id: ROSA, source: "payment" }),
     ]) refused(call, 403);
     expect(audit()).toEqual([]);
+  });
+
+  it("names the tickets and the headshot still ahead that she has paid for", () => {
+    const now = Date.parse("2026-12-07T15:00:00Z");
+    const pay = (id: string, over: Record<string, string | number | null> = {}) => {
+      const row = { id: id.padEnd(16, "0"), event_uid: "panel", user_id: ROSA, email: null, kind: "member", cents: 3000, status: "seated", refund_reason: null, refunded_cents: 0, purpose: "ticket", created_at: now, expires_at: now, ...over };
+      db.prepare(`insert into event_tickets (${Object.keys(row).join(", ")}) values (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+      return row.id;
+    };
+    expect(boughtBy(db, ROSA, now)).toBeUndefined();
+    pay("t1", { refunded_cents: 1000 });
+    pay("t2", { user_id: null, email: `${ROSA}@x.test`, status: "refund_failed", refund_reason: "dashboard" });
+    pay("t3", { status: "refunded" });
+    pay("t4", { user_id: LATE });
+    const headshot = pay("h1", { purpose: "headshot", cents: 2000 });
+    db.prepare("insert into headshot_bookings (id, user_id, preferred_date, preferred_time, payment_id) values ('b', ?, '2026-12-20', 'Morning', ?)").run(ROSA, headshot);
+    expect(boughtBy(db, ROSA, now)).toEqual({ tickets: 2, ticketCents: 5000, headshotCents: 2000 });
+    expect(adminStandings(as(ADMIN))[ROSA]!.bought).toBeDefined();
+    db.prepare("update headshot_bookings set preferred_date = '2026-12-01'").run();
+    expect(boughtBy(db, ROSA, now)).toEqual({ tickets: 2, ticketCents: 5000, headshotCents: 0 });
   });
 
   it("verifies and clears nonprofit status with the server's date, logged both ways", () => {

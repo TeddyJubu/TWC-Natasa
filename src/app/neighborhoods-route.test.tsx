@@ -202,16 +202,17 @@ describe("/neighborhoods/:slug", () => {
     expect(screen.getByText(/No one from Astoria is listed in the directory yet/)).toBeTruthy();
   });
 
-  it("tells a Member from another constellation whose members she sees, never that no one is here; Business and an admin read the list", () => {
+  it("tells a Guest from another constellation whose members she sees, never that no one is here; a paid plan and an admin read the list", () => {
     withLoaderData(SlugRoute, { hood: astoria });
     const as = (viewer: object) => renderWithQueries(<SlugPage />, [[["viewer"], { signedIn: true, member: true, admin: false, ...viewer }], [DIR, []], [["events"], []]]);
-    for (const viewer of [{ constellation: "nb" }, {}]) {
+    const locked = { citywideDirectory: "x" };
+    for (const viewer of [{ constellation: "nb", locked }, { locked }]) {
       as(viewer);
       expect(screen.getByText(/You see the members of your own constellation/)).toBeTruthy();
       expect(screen.queryByText(/No one from Astoria/)).toBeNull();
       cleanup();
     }
-    for (const viewer of [{ constellation: "nb", business: true }, { admin: true }]) {
+    for (const viewer of [{ constellation: "nb" }, { constellation: "nb", business: true }, { admin: true }]) {
       as(viewer);
       expect(screen.getByText(/No one from Astoria is listed in the directory yet/)).toBeTruthy();
       cleanup();

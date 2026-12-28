@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { ARTS, HOODS } from "./email-hoods";
+import { ARTS, headlineOf, HOODS } from "./email-hoods";
 import { ART_KEYS } from "@/features/automations/art";
 import { emailHtml, readLook, wearsLogo } from "./email-layout";
 import { CONSTELLATION_COLOURS } from "@/features/mail/senders";
@@ -11,6 +11,13 @@ afterEach(() => vi.unstubAllEnvs());
 const text = "Hi Ana,\n\nYour profile doesn’t have a photo yet.\n\nAdd my photo: https://club.test/account\n\nThe Women’s Collective\n";
 const look = (extra = {}) => ({ kind: "automation.email" as const, automation: true as const, ...extra });
 const html = (subject: string, l = look()) => emailHtml({ to: "ana@example.test", subject, text, look: l });
+
+it("knows the club's own subjects for a name written with combining marks", () => {
+  for (const name of ["प्रिया", "Zoe\u0308"]) {
+    expect(headlineOf(`Welcome, ${name}`, (s) => s)?.art).toBe("map-three");
+    expect(headlineOf(`See you there, ${name}`, (s) => s)?.art).toBe("you-and-her");
+  }
+});
 
 describe("the automation emails' designed layout", () => {
   it("draws the banner, the reader's band, headline, picture, button and seal", () => {

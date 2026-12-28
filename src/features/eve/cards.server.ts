@@ -56,6 +56,8 @@ export type EveCard = {
   composer?: { id: string; text: string };
   /** A batch card's records, each listed by name with its own rows; `target` then names the whole batch and `rows` is empty. */
   batch?: EveBatchItem[];
+  /** A picture the admin compares the rows with (an event flyer): a `/media/` path that passes `safeImage`, and its alt text. */
+  picture?: { src: string; alt: string };
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -90,8 +92,8 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string }; batch?: EveBatchItem[] } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}), ...(more.batch ? { batch: more.batch } : {}) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string }; batch?: EveBatchItem[]; picture?: { src: string; alt: string } } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}), ...(more.batch ? { batch: more.batch } : {}), ...(more.picture ? { picture: more.picture } : {}) });
 /** Rows that are a write's whole change and none of which moves (`nothing`). */
 const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);

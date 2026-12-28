@@ -2,7 +2,7 @@
 // resizeImage with a stubbed decoder and canvas (jsdom has neither): when it re-encodes, to what size and type, and
 // that every failure hands back the file it was given.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FEED_RESIZE, fitWithin, LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "./resize-image";
+import { enlargeTo, FEED_RESIZE, fitWithin, FLYER_RESIZE, LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "./resize-image";
 
 const MB = 1024 * 1024;
 const photo = (size: number, type = "image/jpeg", name = "IMG_0001.JPG") => new File([new Uint8Array(size)], name, { type });
@@ -129,5 +129,44 @@ describe("resizeImage", () => {
     const file = photo(4 * MB);
     expect(await resizeImage(file, PORTRAIT_RESIZE)).toBe(file);
     expect(bitmap.close).toHaveBeenCalled();
+  });
+});
+
+// A flyer is read by a model that gets addresses wrong at small sizes, so it is the one picture that is scaled UP.
+describe("an event flyer's enlarging", () => {
+  it("scales a narrow flyer up to 1400 wide, the longest side at most 2560, and never touches a wide one", () => {
+    expect(FLYER_RESIZE).toEqual({ maxEdge: 2048, minWidth: 1400, enlargeEdge: 2560 });
+    expect(enlargeTo({ width: 470, height: 700 }, 1400, 2560)).toEqual({ width: 1400, height: 2085 });
+    expect(enlargeTo({ width: 500, height: 2000 }, 1400, 2560)).toEqual({ width: 640, height: 2560 }); // a tall one stops at the longest side
+    expect(enlargeTo({ width: 1400, height: 900 }, 1400, 2560)).toEqual({ width: 1400, height: 900 });
+    expect(enlargeTo({ width: 1800, height: 1200 }, 1400, 2560)).toEqual({ width: 1800, height: 1200 });
+    expect(enlargeTo({ width: 600, height: 3000 }, 1400, 2560)).toEqual({ width: 600, height: 3000 }); // already past the longest side: no change
+  });
+
+  it("re-encodes even a small file at the enlarged size, and fits a big one within 2048 as covers do", async () => {
+    bitmap = { width: 700, height: 1000, close: vi.fn() };
+    const small = photo(80 * 1024);
+    const out = await resizeImage(small, FLYER_RESIZE);
+    expect(out).not.toBe(small);
+    expect([canvases[0].width, canvases[0].height]).toEqual([1400, 2000]);
+    expect(canvases[0].drawn[0]).toEqual([bitmap, 0, 0, 1400, 2000]);
+    bitmap = { width: 4032, height: 3024, close: vi.fn() };
+    await resizeImage(photo(4 * MB), FLYER_RESIZE);
+    expect([canvases[1].width, canvases[1].height]).toEqual([2048, 1536]);
+  });
+
+  it("is the only option that scales up: every other page keeps a small picture as it is", async () => {
+    bitmap = { width: 300, height: 400, close: vi.fn() };
+    for (const options of [PORTRAIT_RESIZE, FEED_RESIZE, LOGO_RESIZE]) {
+      const small = photo(80 * 1024);
+      expect(await resizeImage(small, options)).toBe(small);
+    }
+    expect(canvases).toEqual([]);
+  });
+
+  it("hands the original back when the browser can't decode it", async () => {
+    decode.mockRejectedValueOnce(new DOMException("bad", "InvalidStateError"));
+    const broken = photo(80 * 1024);
+    expect(await resizeImage(broken, FLYER_RESIZE)).toBe(broken);
   });
 });

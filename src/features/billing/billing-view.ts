@@ -27,6 +27,8 @@ export type BillingView = {
   payLink: string | null;
   /** The plans she can choose here, with no subscription and no card yet: both, or the one she didn't apply for. */
   choices: { plan: AppliedPlan; price: string }[];
+  /** A saved card whose membership will start free: when its first payment is (the founding free year). */
+  freeUntil?: number;
   /** A card is saved and nothing has started yet: it is charged on approval. */
   cardSaved: boolean;
   /**

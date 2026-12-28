@@ -8,9 +8,11 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
 import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
-import { submitApplication } from "@/features/applications/applications.server";
+import { payLinkFor, submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
+import { grantListedAdmins } from "@/server/admin-emails";
 import { createSubscription } from "@/server/stripe.server";
+import { billingView, choosePlan } from "./account.server";
 import { MAX_TRIES, runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
@@ -267,6 +269,89 @@ describe("which card, and when not", () => {
     approve();
     await settle();
     expect(one("select s.application_id from billing_jobs j join billing_setups s on s.id = json_extract(j.payload, '$.setup') where j.kind = 'start_subscription'")).toEqual({ application_id: application });
+  });
+
+  it("charges no one for being made an admin while her application waits; one an admin approved still starts", async () => {
+    await saveCard();
+    vi.stubEnv("ADMIN_EMAILS", "rosa@x.test");
+    grantListedAdmins(db);
+    expect(one("select status from profiles where id = ?", ROSA)).toEqual({ status: "approved" });
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+    await settle();
+    expect([jobs().filter((j) => j.kind === "start_subscription"), stripeSubs()]).toEqual([[], []]);
+    run("update applications set status = 'approved' where id = ?", application);
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(true);
+  });
+
+  it("starts a member on the plan she takes through /join again, and only on a card saved after her approval", async () => {
+    run("update applications set answers = json_remove(answers, '$.plan') where id = ?", application);
+    approve();
+    vi.setSystemTime(Date.now() + 60_000);
+    const again = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    run("update applications set created_at = ? where id = ?", new Date(Date.now() + 86_400_000 * 3650).toISOString(), again); // after the trigger's own clock
+    const { url } = await startSetup(db, { t: payToken(again, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "business_yearly" });
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.plan_chosen'")).toEqual({ n: 1 });
+  });
+
+  it("starts a member who took a plan signed out as her card is saved, and offers no card link once she pays", async () => {
+    run("update applications set answers = json_remove(answers, '$.plan') where id = ?", application);
+    approve();
+    const later = () => new Date(Date.now() + 86_400_000 * 3650).toISOString(); // after the review trigger's own clock
+    const again = submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    run("update applications set created_at = ? where id = ?", later(), again);
+    const sent = one<{ id: string; answers: string; user_id: null; created_at: string }>("select id, answers, user_id, created_at from applications where id = ?", again);
+    expect(payLinkFor(db, sent)).toContain("/join/pay");
+    const { url } = await startSetup(db, { t: payToken(again, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await settle();
+    expect(one("select plan, status from subscriptions")).toEqual({ plan: "business_yearly", status: "trialing" });
+    expect(payLinkFor(db, sent)).toBeUndefined();
+  });
+
+  it("leaves the plan she chose on her billing page, whatever an older application of hers says", async () => {
+    run("update applications set answers = json_remove(answers, '$.plan') where id = ?", application);
+    approve();
+    const again = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    run("update applications set created_at = ? where id = ?", new Date(Date.now() + 86_400_000 * 3650).toISOString(), again);
+    const { url } = await startSetup(db, { t: payToken(again, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await settle();
+    run("update subscriptions set status = 'canceled'");
+    choosePlan(as(ROSA), { plan: "member" }, env);
+    expect(startIfOwed(db, ROSA, "signed-in")).toBe(false);
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "member" });
+  });
+
+  it("starts an admin whose role alone approved her once her waiting application is approved, and says nothing failed before", async () => {
+    await saveCard();
+    vi.stubEnv("ADMIN_EMAILS", "rosa@x.test");
+    grantListedAdmins(db);
+    expect(billingView(as(ROSA), env)).toMatchObject({ cardSaved: true, payLink: null });
+    expect(billingView(as(ROSA), env).why).toBeUndefined();
+    approve();
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+    const again = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    expect(() => reviewApplication(as(ADMIN), { id: again, status: "approved" })).toThrow(/already an approved member/);
+  });
+
+  it("a decline closes her open ticket page for a members-only event, and leaves one any guest may buy", async () => {
+    await saveCard();
+    approve();
+    run("insert into event_settings (event_uid, members_only) values ('supper', 1)");
+    for (const uid of ["supper", "open-day"]) {
+      run(`insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at)
+        values (?, 'ticket', ?, ?, ?, 'rosa@x.test', 'Rosa', 'member', 1500, 'open', 1, ?)`, `ticket-${uid}-0001`, uid, uid, ROSA, Date.now() + 600_000);
+    }
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    expect(db.prepare("select event_uid, status, last_error from event_tickets order by event_uid").all().map((r) => Object.values(r))).toEqual([
+      ["open-day", "open", null], ["supper", "expired", "event_closed"],
+    ]);
   });
 
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {

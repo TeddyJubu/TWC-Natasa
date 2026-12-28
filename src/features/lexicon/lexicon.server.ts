@@ -54,7 +54,7 @@ export const effectiveVisibility = (v: Visibility): Visibility => (v === "everyo
 /**
  * May this reader see this owner's tab set to `visibility`? She always sees her own; "hidden" is hers alone (admins
  * included). A reader who is not a member (null) sees only "everyone", and only while the switch is on. A member needs
- * the owner within her reach first, whatever the tab says (a Member's own constellation, every one on a citywide plan);
+ * the owner within her reach first, whatever the tab says (a Guest's own constellation, every one on a paid plan);
  * then "constellation" needs the reader's constellation to be hers (admins pass).
  */
 export function canSee(reader: Reader | null, owner: { id: string; con?: ConId }, visibility: Visibility): boolean {
@@ -214,7 +214,7 @@ function socialsOf(p: Person, reader: Reader): SocialLink[] {
 }
 
 /**
- * Cards for the directory: the listed members within her reach (a Member's own constellation), those placed first in search (Business and Nonprofit) ahead, each group in
+ * Cards for the directory: the listed members within her reach (a Guest's own constellation), those placed first in search (Business and Nonprofit) ahead, each group in
  * catalogue order; [] for anyone who may not read members. The page's filters keep this order. Each carries what the
  * directory alone needs: her specialty, the line about her, her industry (the roster's, where it has her) and her links,
  * each tab's visibility applied; and the mark of the member an admin picked for this week's Monday Highlights (a pick
@@ -284,7 +284,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   const row = ownerRow(c.db, reader, n);
   if (!row) return null;
   const own = row.id === reader.id;
-  // A reader without the directory (the guest tier, Tiers §2) has only her own page, and nobody else on it.
+  // A reader who may not read members has only her own page, and nobody else on it.
   const directoryOn = readsDirectory(c.db, c.actor);
   if (!own && !directoryOn) return null;
   const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;

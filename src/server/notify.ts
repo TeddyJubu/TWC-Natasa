@@ -158,10 +158,10 @@ function accountOf(db: DB, notice: Pick<Notice, "to" | "userId">): Account | nul
   return { id: rows[0]!.id, member: rows[0]!.status === "approved" || rows[0]!.admin === 1 };
 }
 
-/** How far the account at this address sees: all five constellations (Business, Nonprofit, an admin: `citywideDirectory`), one, or unknown without an account. */
+/** Whose city the account at this address has: all five constellations (Business, Nonprofit, an admin: `citywideRooms`), one (her own chapter), or unknown without an account. */
 function seesOf(db: DB, notice: Pick<Notice, "to" | "userId">): ReaderSees {
   const account = accountOf(db, notice);
-  return !account ? "unknown" : may(db, { id: account.id, email: notice.to }, "citywideDirectory") ? "all" : "one";
+  return !account ? "unknown" : may(db, { id: account.id, email: notice.to }, "citywideRooms") ? "all" : "one";
 }
 
 /** Stores one mail; false (and one log line, never the address) when the row can't be stored. */

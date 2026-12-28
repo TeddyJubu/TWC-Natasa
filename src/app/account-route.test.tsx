@@ -208,13 +208,12 @@ describe("/account", () => {
     expect(screen.queryByText(/not approved|weren’t able to offer/i)).toBeNull();
   });
 
-  it("a guest-tier member is told other members are locked, never that nobody lives near her", () => {
-    const locked = { directory: "Members only. Upgrade to Member." };
+  // Owner's request, 2026-12-24: a free member sees the members of her own constellation.
+  it("a guest-tier member's neighbors are counted and introduced as any member's are", () => {
+    const locked = { citywideDirectory: "x", chatRooms: "x" };
     renderAccount({ tier: "guest" }, [], [], false, [[["viewer"], { signedIn: true, member: true, admin: false, locked }]]);
-    const main = screen.getByRole("main");
-    expect(main.textContent).not.toMatch(/Just you, for now|No introductions yet/);
-    expect(document.getElementById("introductions")!.textContent).toContain("Members only.");
-    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeNull();
+    expect(document.getElementById("introductions")!.textContent).toContain("No introductions yet");
+    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeTruthy();
   });
 
   it("a declined account sees only the head and Account settings: nothing to fill in, nothing promised", () => {
@@ -1529,6 +1528,12 @@ describe("/account", () => {
       expect(screen.queryByText("Tickets open soon")).toBeNull();
     });
 
+    it("a member who holds a ticket and said she can't go is led to it, never sold another", () => {
+      withPlans([ev("s1", { slug: "gala", title: "Gala", ticketed: true, onSale: true, full: true })], [{ eventId: "s1", status: null, waitlisted: false, ticket: true }]);
+      expect(within(ticket("Gala")).getByRole("link", { name: "You have a ticket to Gala" }).getAttribute("href")).toBe("/events/gala");
+      expect(within(ticket("Gala")).queryByText("Sold out")).toBeNull();
+    });
+
     it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
       withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
       const row = (name: string) => within(ticket(name));
@@ -1642,6 +1647,20 @@ describe("/account", () => {
     fake.results = [{ ...base, avatar_path: null }];
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(fake.calls).toContainEqual(["removePortraitFn"]));
+  });
+
+  it("an upload's refusal goes once the portrait is removed", async () => {
+    renderWithQueries(<Page />, [viewer(), [["profile", "u1"], { profile: { ...base, avatar_path: "u1/avatar-1.png" }, avatarUrl: "/media/avatars/u1/avatar-1.png" }],
+      [["events"], []], [["rsvps", "u1"], []], [["rsvps", "u1", "plans"], []], [["booking", "u1"], null], [["booking", "u1", "payment"], { cents: null, confirming: false }],
+      [["intros", "u1", base.neighborhood], []], [["calendar-feed", "u1"], { on: false, since: null }]]);
+    const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText(/replace a portrait/i), { target: { files: [big] } });
+    expect((await alertShown()).textContent).toMatch(/5 MB/);
+    fake.results = [{ ...base, avatar_path: null }];
+    fireEvent.click(button("Remove portrait"));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["removePortraitFn"]));
+    await waitFor(() => expect(document.querySelector("#profile [role=alert]")?.textContent ?? "").toBe(""));
   });
 
   describe("unsaved changes (A1)", () => {

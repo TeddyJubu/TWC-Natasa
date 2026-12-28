@@ -14,7 +14,7 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
 import { says } from "./story";
-import { conOf } from "@/features/directory/people";
+import { constellationOf } from "@/server/reach";
 import { isArtKey } from "./art";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
@@ -216,7 +216,7 @@ export function duplicateAutomation({ db, actor }: Ctx, input: unknown): { id: s
   return tx(db, () => {
     const row = rowOf(db, from);
     if (!row) throw noSuch();
-    const name = [...`${row.name} (copy)`].slice(0, LIMITS.name).join("").trim();
+    const name = `${[...row.name].slice(0, LIMITS.name - " (copy)".length).join("").trim()} (copy)`;
     const id = insert(db, name, readGraph(row.graph), me.id, Date.now());
     logAudit(db, { actor: me.id, kind: "automation.duplicated", subject: { type: "automation", id }, detail: { name, from } });
     return { id };
@@ -364,8 +364,7 @@ export function sendTestEmail({ db, actor }: Ctx, input: unknown): { sent: true 
       .get(me.id) as { email: string; name: string } | undefined;
     if (!who) throw new AccessError("Please sign in.", 401);
     const mail = automationEmail({ subject, body }, tagValues(who.name));
-    const hoodName = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood;
-    const hood = hoodName ? conOf(hoodName) : undefined;
+    const hood = constellationOf(db, me.id);
     if (!notify(db, { kind: "automation.email", to: who.email, userId: me.id, ...mail, ...(hood ? { hood } : {}), ...(isArtKey(input.art) ? { art: input.art } : {}), topic: `automation-test:${me.id}` })) {
       throw new AccessError("Your own Community email is off on Account → Notifications, so a test can’t reach you. Nothing was sent.", 409, "EMAIL_OFF");
     }

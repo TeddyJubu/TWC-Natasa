@@ -76,6 +76,12 @@ describe("the email's subject", () => {
 });
 
 describe("an introduction", () => {
+  it("sent again after a lost answer is the one already made", () => {
+    const again = () => introduce(as(CORA), { a: num(ANA), b: num(BEA), note: "Hi", attempt: "a".repeat(32) });
+    expect([again(), again()]).toEqual([{ sent: true }, { sent: true }]);
+    expect(mails()).toHaveLength(2);
+    throws(() => introduce(as(CORA), { a: num(ANA), b: num(BEA), note: "Hi", attempt: "b".repeat(32) }), /recently/);
+  });
   it("emails each of the two alone, with names, the note and both profile links, and logs one referral", () => {
     expect(introduce(as(CORA), { a: num(ANA), b: num(BEA), note: "You both\nlove ceramics" })).toEqual({ sent: true });
     const sent = mails();
@@ -97,8 +103,8 @@ describe("an introduction", () => {
       .toEqual([{ kind: "introduction", introducer_id: CORA, member_a_id: ANA, member_b_id: BEA }]);
     expect(referralCount(as(CORA), CORA)).toBe(1);
   });
-  it("leaves the profile links out of the email to a Guest-tier member, who can't open them", () => {
-    run("update profiles set tier = 'guest' where id = ?", BEA);
+  it("leaves the profile links out of the email to a Guest-tier member of another constellation, who can't open them", () => {
+    run("update profiles set tier = 'guest', neighborhood = 'Greenpoint' where id = ?", BEA);
     introduce(as(CORA), { a: num(ANA), b: num(BEA) });
     const [toAna, toBea] = mails();
     expect(toAna!.body).toContain(`/members/bea-gomez-${num(BEA)}`);

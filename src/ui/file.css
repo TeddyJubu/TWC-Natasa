@@ -11,6 +11,10 @@
 .ui-file--quiet > svg { flex: none; transition: translate var(--ui-dur) var(--ui-spring); }
 @media (hover: hover) { .ui-file--quiet:hover > svg { translate: 0 -1px; } }
 .ui-file--quiet:has(input:focus-visible) { outline-offset: 2px; }
+/* Round: IconButton's plain circle, as wide as it is tall there; 44px on a phone. */
+.ui-file--round { width: var(--ui-control-h-sm); }
+@media (max-width: 640px) { .ui-file--round { width: var(--ui-control-h); } }
+.ui-file--round:has(input:focus-visible) { outline-offset: 2px; }
 
 /* ---- A place to drop one: dashed, until a file is over it ---- */
 .ui-drop {
@@ -41,6 +45,8 @@
 
 /* What she chose: a row with its picture, its size and a way out. The line under it fills as it uploads. */
 .ui-filerow { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0; border-bottom: 1px solid var(--color-sb-stone-rule); animation: ui-error-in var(--ui-dur) var(--ui-ease); }
+.ui-filerow:has(> .ui-filerow__more) { flex-wrap: wrap; row-gap: 8px; }
+.ui-filerow__more { flex: 0 0 100%; min-width: 0; font: 400 13px/1.4 var(--font-sans); }
 .ui-filerow__pic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; background: var(--ui-tint); }
 .ui-filerow__pic img { width: 100%; height: 100%; object-fit: cover; }
 .ui-filerow__pic svg { width: 18px; height: 18px; }

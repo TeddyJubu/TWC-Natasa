@@ -102,12 +102,15 @@ describe("reading badges", () => {
     expect(() => memberBadges(as(null), DEC)).toThrow(expect.objectContaining({ status: 401 }));
     expect(Object.keys(memberBadges(as(ADMIN), DEC))).toContain(key(ANA));
   });
-  it("gives a Guest, whose tier has no directory, only her own", () => {
+  it("gives a Guest those of her own constellation, and her own", () => {
     setMemberTier(as(ADMIN), { id: ANA, founding: true });
     setMemberTier(as(ADMIN), { id: BEA, tier: "guest", founding: true });
     try {
+      expect(memberBadges(as(BEA), DEC)).toMatchObject({ [key(ANA)]: ["founding"], [key(BEA)]: ["founding"] });
+      run("update profiles set neighborhood = 'Greenpoint' where id = ?", BEA);
       expect(memberBadges(as(BEA), DEC)).toEqual({ [key(BEA)]: ["founding"] });
     } finally {
+      run("update profiles set neighborhood = 'Astoria' where id = ?", BEA);
       setMemberTier(as(ADMIN), { id: BEA, tier: "member" });
     }
   });

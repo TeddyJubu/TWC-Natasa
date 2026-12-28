@@ -9,7 +9,8 @@ import { holdUnsavedWork } from "./unsaved-work";
  * reloading the tab gets the browser's own prompt. A move that keeps the page (its own tabs, search or hash) never asks,
  * except where `moves` says it drops the draft too (an editor opened by the address, so Back closes it).
  * `saving` is a save already on its way (a field that saves itself as she leaves it, which the click on the link did):
- * it is waited for, and she is asked only if something is still unsaved after it.
+ * it is waited for, and she is asked only if something is still unsaved after it (never when it answers `true`: saved, whether or
+ * not the editor is still there to say so).
  * `what` completes "Your unsaved changes to … will be lost." While dirty it also counts as the page's unsaved work (Eve's cards warn).
  */
 export function useUnsavedGuard(dirty: boolean, what: string, moves?: (current: Record<string, unknown>, next: Record<string, unknown>) => boolean, saving?: () => Promise<unknown> | undefined) {
@@ -21,7 +22,7 @@ export function useUnsavedGuard(dirty: boolean, what: string, moves?: (current: 
       if (current.pathname === next.pathname && !moves?.(current.search, next.search)) return false;
       const out = saving?.();
       if (out) {
-        await out;
+        if ((await out) === true) return false;
         await new Promise((drawn) => setTimeout(drawn)); // the answer is laid under the draft by then
         if (!now.current) return false;
       }

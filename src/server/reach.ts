@@ -1,8 +1,9 @@
-// Server-only: whose pages and posts a member may read, by constellation (owner's answers, 2026-12-19). Two rules:
-// - Members: "they can see the constellations but not the members". The Member tier reads the members of her own
-//   constellation; Business, Nonprofit and admins (`citywideDirectory`) read all five, as the chat rooms have it. Whether
-//   she reads members at all (never on the guest tier) is `readsDirectory`, and who is listed is each read's own rule.
-// - Feed posts stay in the writer's constellation, on every plan; admins read all of them. An admin with no
+// Server-only: whose pages and posts a member may read, by constellation . Two rules:
+// - Members (owner's request, 2026-12-24, over 2026-12-19's): "free members should be only allowed to see members on their
+//   own constellation. paid member can see all". The guest tier reads the members of her own constellation; Member,
+//   Business, Nonprofit and admins (`citywideDirectory`) read all five. Whether she reads members at all (approved, or an
+//   admin) is `readsDirectory`, and who is listed is each read's own rule. The chat rooms have their own (`citywideRooms`).
+// - Feed posts stay in the writer's constellation, on every plan (owner's answer, 2026-12-19); admins read all of them. An admin with no
 //   constellation of her own writes to every member, since there is none to keep her words to.
 import type { DB } from "./db";
 import { may, readsDirectory } from "./entitlements";
@@ -35,7 +36,7 @@ export function areaNames(db: DB): (memberId: string) => string {
 /** Whether a member is within the reader's constellations, asked once per member for one request. */
 export type Reach = (memberId: string) => boolean;
 
-/** Her reach by constellation alone: herself, then everyone on a citywide plan, else the members of her own. */
+/** Her reach by constellation alone: herself, then everyone on a paid plan (`citywideDirectory`), else the members of her own. */
 export function reachOf(db: DB, actor: Actor): Reach {
   if (!actor) return () => false;
   if (may(db, actor, "citywideDirectory")) return () => true;

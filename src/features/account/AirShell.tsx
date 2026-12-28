@@ -62,7 +62,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   const business = viewer?.business === true;
   // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
-  const tier = catalogueNumber !== null ? (business ? "Business" : viewer?.locked?.directory ? "Guest" : "Member") : null;
+  const tier = catalogueNumber !== null ? (business ? "Business" : viewer?.locked?.citywideDirectory ? "Guest" : "Member") : null;
   const flag = tier ?? (admin ? "Admin" : null);
   // She holds the admin role: with no membership, /account draws her the admin's cards.
   const adminRole = admin || viewer?.admin === true;

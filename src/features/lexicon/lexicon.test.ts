@@ -98,7 +98,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
   });
   it("lists only members whose directory switch is on", () => {
     const names = lexiconDirectory(as(BEA)).map((c) => c.name);
-    expect(names).toEqual(["Ana", "Bea"]); // Cora is in North Brooklyn, and Bea's plan reads Western Queens
+    expect(names).toEqual(["Ana", "Bea", "Cora"]); // Dora's switch is off
     expect(lexiconDirectory(as(ADMIN)).map((c) => c.name)).toEqual(["Ana", "Bea", "Cora"]);
     for (const who of [BEA, ADMIN]) expect(lexiconProfile(as(who), slug(DORA))).toBeNull();
   });
@@ -246,11 +246,16 @@ describe("per-tab visibility, enforced in every read", () => {
     expect(meToo(as(BEA), { slug: slug(CORA), prompt: "book" })).toEqual([]);
     run("update profiles set tier = 'member' where id = ?", BEA);
   });
-  it("gives a Member no page, You both or Me too of a member in another constellation, whatever her tabs say", () => {
-    expect(lexiconProfile(as(ANA), slug(CORA))).toBeNull();
-    expect(meToo(as(ANA), { slug: slug(CORA), prompt: "spot" })).toEqual([]);
-    expect(meToo(as(BEA), { slug: slug(ANA), prompt: "spot" }).map((c) => c.name)).not.toContain("Cora");
-    expect(tabVisibleTo(db, as(ANA).actor, CORA, "story")).toBe(false);
+  it("gives a free member no page, You both or Me too of a member in another constellation, whatever her tabs say; a Member reads her", () => {
+    expect(lexiconProfile(as(ANA), slug(CORA))).not.toBeNull();
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    try {
+      expect(lexiconProfile(as(ANA), slug(CORA))).toBeNull();
+      expect(meToo(as(ANA), { slug: slug(CORA), prompt: "spot" })).toEqual([]);
+      expect(tabVisibleTo(db, as(ANA).actor, CORA, "story")).toBe(false);
+    } finally {
+      run("update profiles set tier = 'member' where id = ?", ANA);
+    }
   });
   it("keeps a hidden Looking for out of the older directory, member page and introductions too", () => {
     save(BEA, { answers: { looking_for: { kind: "line", text: "A venue" } }, visibility: { looking: "hidden" } });

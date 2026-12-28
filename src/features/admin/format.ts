@@ -7,6 +7,11 @@ type Status = "pending" | "approved" | "declined";
 /** Waiting on an admin's decision: pending, and not closed as a duplicate (0028). */
 export const isWaiting = (app: { status: Status; closed_as?: string | null }) => app.status === "pending" && !app.closed_as;
 
+type Applicant = { user_id: string | null; email: string; status: Status; created_at: string; reviewed_at: string | null };
+/** Declined since she sent this one, on another application of hers: "Approve all waiting" leaves it (approveAllPending's own rule). */
+export const declinedSince = (app: Applicant, all: readonly Applicant[]) => all.some((d) => d.status === "declined" && !!d.reviewed_at && d.reviewed_at >= app.created_at
+  && ((!!d.user_id && d.user_id === app.user_id) || d.email.toLowerCase() === app.email.toLowerCase()));
+
 /** What waits first (a closed duplicate sorts with the decided ones), then newest first. */
 export function sortApplications<T extends { status: Status; created_at: string; closed_as?: string | null }>(apps: T[]): T[] {
   return [...apps].sort(
@@ -120,6 +125,13 @@ export const formatDateTime = (iso: string | null | undefined) =>
 /** A calendar date (YYYY-MM-DD) read at local noon, so it never shifts a day. */
 export const formatDay = (day: string) =>
   new Date(`${day}T12:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+
+/** How long something has waited, from its calendar days: "Today", "1 day", "12 days", "3 weeks", "4 months". */
+export function waitedFor(days: number): string {
+  if (!(days > 0)) return "Today";
+  const [n, unit] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 // ---------- Neighborhoods: mirrors the checks in migration 0001 ----------
 export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;

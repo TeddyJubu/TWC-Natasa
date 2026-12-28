@@ -4,7 +4,7 @@
 import * as React from "react";
 
 type Box = { x: number; y: number; w: number; h: number };
-const CHOSEN = ':is([aria-selected="true"], [aria-pressed="true"], [aria-current="page"], label:has(> input:checked))';
+const CHOSEN = ':is([aria-selected="true"], [aria-pressed="true"], [aria-current="page"], [aria-current="true"], label:has(> input:checked))';
 
 /** Where a named row's mark was when its page left, so the same row on the next page slides on from there. */
 const left = new Map<string, { box: Box; at: number }>();

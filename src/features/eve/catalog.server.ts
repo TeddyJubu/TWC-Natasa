@@ -39,12 +39,14 @@ import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
 import { DOWNLOAD_OPS } from "./ops/downloads.server";
 import { EVENT_OPS } from "./ops/events.server";
+import { FLYER_OPS } from "./ops/flyer.server";
 import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
 import { PEOPLE_OPS } from "./ops/people.server";
 import { SITE_OPS } from "./ops/site.server";
+import { todayBrief } from "@/features/eve/today.server";
 import { UPLOAD_OPS } from "./ops/uploads.server";
 
 export type { EveOperation, Outcome } from "./define.server";
@@ -252,6 +254,9 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_stars_of_the_month: read("members", "List the Stars of the Month", "{}", (c) => starsOfTheMonth(c)),
   list_weekly_questions: read("members", "List the weekly Lexicon questions and how many answered", "{}", (c) => adminWeeks(c)),
 
+  // Today: what waits on the admin, what is coming up in the next seven New York days, and what went wrong.
+  get_today_brief: read("today", "Show today's brief: what waits on the admin (the applications, messages, reviews, headshot and Zoom requests behind Home's counts, longest first), the events in the next 7 New York days with how many are going, and what went wrong (emails that failed, billing jobs that gave up, members past due)", "{}", (c) => todayBrief(c)),
+
   // Inbox
   list_inbox: read("inbox", "List inbox messages", "{}", (c) => admin.adminInbox(c)),
   archive_message: write("inbox", "Archive an inbox message", `{ id }`, (c, i) => admin.archiveMessage(c, i)),
@@ -338,7 +343,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS, UPLOAD_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS, UPLOAD_OPS, FLYER_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 

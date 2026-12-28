@@ -12,6 +12,7 @@ let reads = 0;
 let invite: GuestInviteView | null = null;
 let accepted: unknown = { emailed: true };
 let savedWords = "Old words";
+let waiverDown = false;
 vi.mock("./fns", () => ({
   bringGuestFn: async () => { reads += 1; return view; },
   inviteGuestFn: async ({ data }: { data: { name: string; email: string } }) => {
@@ -26,7 +27,7 @@ vi.mock("./fns", () => ({
     if (accepted instanceof Error) throw accepted;
     return accepted;
   },
-  adminGuestWaiverFn: async () => ({ body: savedWords, updatedAt: "2026-12-01T00:00:00.000Z", invited: 3, accepted: 1 }),
+  adminGuestWaiverFn: async () => { if (waiverDown) throw new Error("offline"); return ({ body: savedWords, updatedAt: "2026-12-01T00:00:00.000Z", invited: 3, accepted: 1 }); },
   setGuestWaiverFn: async ({ data }: { data: { body: string } }) => {
     calls.push({ fn: "save", data });
     return { body: data.body.trim(), updatedAt: "2026-12-07T00:00:00.000Z", invited: 3, accepted: 1 };
@@ -118,7 +119,7 @@ describe("the guest's page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
     const going = await screen.findByRole("heading", { name: "You’re going." });
     await waitFor(() => expect(document.activeElement).toBe(going));
-    expect(calls).toEqual([{ fn: "accept", data: { token: "abc", waiver: view0.waiver } }]);
+    expect(calls).toEqual([{ fn: "accept", data: { token: "abc", attempt: expect.any(String), waiver: view0.waiver } }]);
   });
 
   it("says a refusal beside the button and keeps the form; without an email it says she's on the list", async () => {
@@ -156,6 +157,15 @@ describe("the admin's waiver", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save waiver" }));
     await waitFor(() => expect(calls).toEqual([{ fn: "save", data: { body: "Old words, and mine", was: "Old words, and theirs" } }]));
     savedWords = "Old words";
+  });
+  it("keeps what she typed when a later read of the saved words fails", async () => {
+    const { queryClient } = renderWithQueries(<GuestWaiverPanel />);
+    fireEvent.change(await screen.findByLabelText(/Waiver/), { target: { value: "Typed for ten minutes" } });
+    waiverDown = true;
+    await queryClient.invalidateQueries();
+    waiverDown = false;
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect((screen.getByLabelText(/Waiver/) as HTMLTextAreaElement).value).toBe("Typed for ten minutes");
   });
   it("saves the words, and asks before emptying it", async () => {
     renderWithQueries(<GuestWaiverPanel />);

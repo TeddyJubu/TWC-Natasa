@@ -240,9 +240,13 @@ export function says(node: GraphNode, neighborhoods: readonly Choice[] = []): st
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-/** A length of time in its largest whole unit: "3 days", "1 hour". */
-export const lasting = (ms: number) =>
-  ms >= DAY ? count(Math.round(ms / DAY), "day") : ms >= HOUR ? count(Math.round(ms / HOUR), "hour") : count(Math.max(1, Math.round(ms / MINUTE)), "minute");
+/** A length of time in its largest unit, with the next one when it isn't whole: "3 days", "1 day and 12 hours". */
+export const lasting = (ms: number) => {
+  const [big, small, one, part] = ms >= DAY ? [DAY, HOUR, "day", "hour"] as const : ms >= HOUR ? [HOUR, MINUTE, "hour", "minute"] as const : [MINUTE, MINUTE, "minute", "minute"] as const;
+  if (big === small) return count(Math.max(1, Math.round(ms / MINUTE)), one);
+  const rest = Math.floor((ms % big) / small);
+  return `${count(Math.floor(ms / big), one)}${rest ? ` and ${count(rest, part)}` : ""}`;
+};
 
 /** How long after the start each step comes, the shortest and the longest way there. Empty for a graph with a loop. */
 export function timing(graph: Graph): Map<string, { min: number; max: number }> {
@@ -268,6 +272,7 @@ export function whenSent(t: { min: number; max: number }): string {
   const [a, b] = [lasting(t.min), lasting(t.max)];
   if (a === b) return `After ${b}`;
   if (!t.min) return `Right away, or after ${b}`;
+  if (a.includes(" and ") || b.includes(" and ")) return `After ${a} to ${b}`;
   return a.split(" ")[1]!.replace(/s$/, "") === b.split(" ")[1]!.replace(/s$/, "") ? `After ${a.split(" ")[0]} to ${b}` : `After ${a} to ${b}`;
 }
 

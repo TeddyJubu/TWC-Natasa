@@ -5,7 +5,7 @@ import {
   adminBusinessesFn, adminCalBookingsFn, adminCalEventFn, adminCalEventsFn, adminCalEventTypesFn, adminCalRsvpsFn, adminCalWaitlistFn, calBookingFn,
   calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberCalEventsFn, memberEventRsvpFn,
 } from "./fns";
-import { postApi } from "@/app/api";
+import { newAttempt, postApi } from "@/app/api";
 import { pinlessOn } from "@/app/site-preview";
 import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, GuestRsvpView, RsvpInput, RsvpResult, RsvpStatus } from "./types";
@@ -80,6 +80,7 @@ export function useGridEvents(month: string | undefined, filters: MonthFilters, 
     data: own?.data,
     isPending: !own || own.isPending,
     isError: !!own?.isError,
+    error: own?.error ?? null,
     refetch: () => results.forEach((r) => void r.refetch()),
   };
 }
@@ -135,13 +136,18 @@ export const sendRsvp = (eventUid: string, input: RsvpInput & { business?: strin
   postCal<RsvpResult>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp`, input);
 /** A guest's own link: `readGuestRsvp` shows her answer, `changeGuestRsvp` changes it once (task E-15b). */
 export const readGuestRsvp = (token: string) => postCal<GuestRsvpView>("/api/gatherings/manage", { token });
-export const changeGuestRsvp = (token: string, status: RsvpStatus) =>
-  postCal<{ status: RsvpStatus; emailed: boolean; joinDetails?: string | null }>("/api/gatherings/manage", { token, status });
+export const changeGuestRsvp = (token: string, status: RsvpStatus, plusOnes?: number) =>
+  postCal<{ status: RsvpStatus; plusOnes?: number; emailed: boolean; joinDetails?: string | null }>("/api/gatherings/manage", { token, status, ...(plusOnes === undefined ? {} : { plusOnes }) });
 /** "Email me my link": her link to change an answer this address already gave (task E-15b). */
 export const askForLink = (eventUid: string, input: { email: string; business?: string }) =>
   postCal<{ sent: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp-link`, input);
 export const joinWaitlist = (eventUid: string, input: { name: string; email: string; business?: string }) =>
   postCal<{ waitlisted: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/waitlist`, input);
+/**
+ * One booking's (or one move's) own mark, sent with every press of it: when an answer is lost on the way back and she
+ * presses again, the server answers what the first press did instead of "That time was just taken".
+ */
+export { newAttempt };
 export const sendBooking = (input: object) => postCal<{ uid: string; seatUid: string | null }>("/api/book", input);
 export const manageBooking = (uid: string, input: object) =>
   postCal<{ uid: string; seatUid: string | null }>(`/api/booking/${encodeURIComponent(uid)}`, input);
@@ -177,11 +183,13 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
 }
 
 /** Her answer changed through her emailed link: what this device shows for it follows, if it is hers. */
-export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus) {
+export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus, plusOnes?: number) {
+  // As on the event's own page: Going and Can't go have taken her off the waitlist, so this device stops saying she waits.
+  if (status !== "MAYBE" && waitlistedHere(eventUid) === email.trim().toLowerCase()) forgetWaitlist(eventUid);
   const kept = lastRsvp(eventUid);
   if (!kept || kept.email !== email.trim().toLowerCase()) return;
   try {
-    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? kept.plusOnes : 0 }));
+    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? plusOnes ?? kept.plusOnes : 0 }));
   } catch {
     // Private windows can refuse; the event's page then shows what it kept.
   }
@@ -265,7 +273,7 @@ export function waitlistedHere(eventUid: string): string | undefined {
     return undefined;
   }
 }
-/** She is going now, so the place she waited in is gone. */
+/** She is going now, or can't come, so the place she waited in is gone. */
 export function forgetWaitlist(eventUid: string) {
   try {
     window.localStorage.removeItem(`twc-waitlist:${eventUid}`);

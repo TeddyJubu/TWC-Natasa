@@ -36,6 +36,11 @@ afterEach(() => {
   fake.reset();
 });
 
+it("says when the picked member's card can't say Featured", () => {
+  renderWithQueries(<HighlightsPanel />, [[["highlights", "admin"], { ...H, picks: [{ ...H.picks[0]!, unlisted: true }], candidates: [] }]]);
+  expect(screen.getByText(/Ana Ruiz is no longer listed in the directory on a plan that can be picked/)).toBeTruthy();
+});
+
 describe("/admin/highlights Take back", () => {
   it("asks first, keeps the pick on Cancel, and clears it after confirming", async () => {
     renderWithQueries(<HighlightsPanel />, [[["highlights", "admin"], H]]);

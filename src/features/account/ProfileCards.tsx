@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { billingQuery } from "@/features/billing/queries";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
-import type { Profile } from "@/features/members/queries";
+import { viewerQuery, type Profile } from "@/features/members/queries";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
 import {
@@ -120,7 +120,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   const pick = (verb: string) => (
     <FileButton
       link="tool" label={verb} aria-label={`${verb} business logo`} accept="image/jpeg,image/png,image/webp" className="min-w-11 shrink-0 text-right"
-      busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => upload.mutate(file)}
+      busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => { remove.reset(); upload.mutate(file); }}
     />
   );
   return (
@@ -132,7 +132,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
             {url && <span className="air-logo"><Img src={url} alt={`${business} logo`} /></span>}
             <span className="ml-auto flex items-center gap-5 max-sm:gap-3">
               {pick("Replace")}
-              <TextButton look="tool" disabled={remove.isPending || upload.isPending} aria-busy={remove.isPending || undefined} onClick={() => remove.mutate(path)}>
+              <TextButton look="tool" disabled={remove.isPending || upload.isPending} aria-busy={remove.isPending || undefined} onClick={() => { upload.reset(); remove.mutate(path); }}>
                 {remove.isPending ? "Removing…" : "Remove"}<span className="sr-only"> logo</span>
               </TextButton>
             </span>
@@ -167,7 +167,7 @@ export function WordsCard({ editor, userId, adminOnly = false }: { editor: Profi
               <Counter id="account-bio-count" count={card.bio.length} max={400} className="mt-1.5 flex justify-end" />
               {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(next) => set({ bio: next })} />}
             </>
-          ) : bio ? <p className="whitespace-pre-line">{bio}</p>
+          ) : bio ? <p className="whitespace-pre-line wrap-anywhere">{bio}</p>
             : adminOnly ? "No bio added." : "No bio added. Tell neighbors what you make, who you make it for, and what brought you to the collective."}
         </FactCell>
         <FactCell label="Looking to meet" htmlFor={editing ? fieldId("looking_for") : undefined} empty={!editing && !looking} add={!editing && !looking ? { field: "looking to meet", onClick: () => add("words", "looking_for") } : undefined}>
@@ -189,12 +189,13 @@ export function MembershipCard({ profile, applied, appliedAt, avatar }: { profil
   const approved = profile.status === "approved";
   // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
   const billing = useQuery(billingQuery(profile.id)).data;
+  const constellation = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data?.constellation;
   if (profile.status === "declined") return null;
   return (
     <Section id="membership" look="part" eyebrow="Your standing in the collective" title="Membership">
       <div>
         <MemberIdCard facts={{
-          name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "",
+          name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "", constellation,
           status: approved ? "approved" : "pending", applied,
           catalogueNumber: profile.catalogue_number, appliedAt,
         }} />

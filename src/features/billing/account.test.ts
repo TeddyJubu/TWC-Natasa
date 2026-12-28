@@ -200,7 +200,13 @@ describe("ending and keeping her membership", () => {
     await cancelMembership(as(ROSA), env);
     const mail = one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%' order by id desc limit 1").body;
     expect(mail).toContain("Your last payment didn’t go through and is still due");
+    expect(mail).toContain("If it never goes through, your membership ends sooner.");
     expect(mail).not.toContain("nothing more is charged");
+    await keepMembership(as(ROSA), env);
+    db.prepare("update subscriptions set status = 'past_due'").run(); // the sync above read Stripe's again
+    // The late payment is the next one: no charge a year away is named.
+    expect(view()).toMatchObject({ status: "past_due", nextChargeAt: null });
+    await cancelMembership(as(ROSA), env);
     expect(sub().cancel_at).toBe(PAID_FROM / 1000);
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();
@@ -306,6 +312,19 @@ describe("what she will actually pay (SYE-98)", () => {
     await settle();
     expect(view().endsAt).toBe(FOUNDING_TRIAL_END);
     expect(view().price).toBe(M);
+  });
+
+  it("a founder's saved card says when she first pays, to her and to the admin who approves her; another's says nothing", async () => {
+    const card = () => adminApplications(as(ADMIN)).find((a) => a.id === application)!;
+    await saveCard("year");
+    expect(view()).toMatchObject({ cardSaved: true });
+    expect(view().freeUntil).toBeUndefined();
+    expect(card()).toMatchObject({ card: "saved" });
+    expect(card().card_offer).toBeUndefined();
+    cohort("nb50");
+    await saveCard("year");
+    expect(view()).toMatchObject({ cardSaved: true, freeUntil: FOUNDING_TRIAL_END });
+    expect(card()).toMatchObject({ card: "saved", card_offer: FREE(M) });
   });
 
   it("an application sent signed out is quoted for the verified account that owns its address", async () => {
@@ -548,6 +567,8 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(tier().tier).toBe("business");
     expect(view()).toMatchObject({ price: B, upgrade: null });
+    // What a membership that ends later starts again as.
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
   });
 
   it("gives her Business when she pays for it, though an admin had set her tier", async () => {
@@ -606,6 +627,7 @@ describe("the portal and Business", () => {
     await settle();
     expect(tier().tier).toBe("business");
     expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
   });
 
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {
@@ -672,7 +694,16 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
   });
 
-  it("refuses an upgrade from Business, or while her membership is ending", async () => {
+  it("pressed again in a tab left open since she moved, says it is done, with nothing asked of Stripe", async () => {
+    vi.setSystemTime(PAID_FROM + 9 * 86_400_000);
+    await member("year");
+    run("update subscriptions set plan = 'business_yearly' where user_id = ?", ROSA);
+    const asked = vi.spyOn(globalThis, "fetch");
+    expect(await upgradeToBusiness(as(ROSA), env)).toEqual({ upgraded: true });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("refuses an upgrade while her membership is ending", async () => {
     await member();
     await cancelMembership(as(ROSA), env);
     await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_UPGRADE" });

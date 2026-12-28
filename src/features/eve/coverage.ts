@@ -36,6 +36,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/eve/eve.server.ts#decideProposal": "The admin's own Confirm, Cancel or Undo; the model can never reach it.",
   "features/eve/ops/downloads.server.ts#listDownloads": "The admin's own list of the download cards Eve made her; the files come from the pages' own downloads.",
   "features/eve/ops/downloads.server.ts#dismissDownload": "The admin's own Dismiss on a download card; the model can never reach it.",
+  "features/eve/flyer.server.ts#flyerPicture": "Hands an event flyer's picture to Eve's service for the vision model to read, at most three times; the model never sees it.",
+  "features/eve/flyer.server.ts#recordReadings": "Takes the two readings of a flyer back from Eve's service and decides what they say; a read, which changes nothing.",
   "features/eve/uploads.server.ts#stageUpload": "Stores a picture the admin attached in her chat, through the app's upload routes; Eve only ever gets its opaque id.",
   // The owner has not decided yet whether Eve gets these: each line goes, or gets its own reason, with that decision.
   ...each("Reading the chat rooms: the owner has not decided yet whether Eve reads them; an admin reads them on /rooms.", [
@@ -43,6 +45,10 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   ]),
   "features/rooms/rooms.server.ts#deleteMessage": "Removing a member's chat-room message: the owner has not decided yet whether Eve moderates the rooms; an admin removes one on /rooms.",
   "features/feed/feed.server.ts#reply": "Replying in the newsfeed as the admin: the owner has not decided yet whether Eve writes there; she removes posts and replies with delete_post and delete_reply.",
+  "features/feed/social.server.ts#clearReports": "Keeping a reported post up: the owner has not decided yet whether Eve reads reports; an admin decides under Reported on /feed, and Eve can remove a post with delete_post.",
+  ...each("The admin's own view of the feed: the count behind \"new posts\", and one post drawn again after she changed it; Eve reads the feed with her own read of it (catalog.server.ts).", [
+    "features/feed/feed.server.ts#feedNews", "features/feed/feed.server.ts#drawPost",
+  ]),
   ...each("The admin's own bell, notification and push settings: the owner has not decided yet whether Eve reads them.", [
     "features/notifications/bell.server.ts#bellView", "features/notifications/bell.server.ts#markBellRead",
     "features/notifications/prefs.server.ts#notificationsView", "features/notifications/push.server.ts#pushView",
@@ -59,7 +65,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/calendar-feed/calendar-feed.server.ts#calendarFeedResponse": "The admin's own members' calendar, read by her calendar app through her private link.",
   // What an admin sees on the site's own pages: the same records reach Eve through her reads.
   ...each("An event as its public page shows it, drafts included for an admin; Eve reads events with list_events and get_event.", [
-    "features/cal/cal.server.ts#getPublicEvent", "features/cal/cal.server.ts#coverSource",
+    "features/cal/cal.server.ts#getPublicEvent", "features/cal/cal.server.ts#listMemberEvents", "features/cal/cal.server.ts#listPublicEvents",
+    "features/cal/cal.server.ts#memberFeedEvents", "features/cal/cal.server.ts#publicFeedEvents", "features/cal/cal.server.ts#coverSource",
   ]),
   "features/badges/badges.server.ts#memberBadges": "Every listed member's badges for the directory's cards; Eve reads a member's with get_member_badges.",
   ...each("The member directory and a profile's shared facts as the site draws them; Eve reads members with list_members and get_member_profile.", [

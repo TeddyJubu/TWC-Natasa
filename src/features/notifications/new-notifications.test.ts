@@ -92,8 +92,8 @@ describe("while NOTIFY_NEW is off (until the owner approves the wording)", () =>
   it("marks every new kind new, so the switch covers each", () => {
     const fresh = (Object.keys(KINDS) as Kind[]).filter(isNew);
     expect(fresh.sort()).toEqual([
-      "admin.form_answer", "admin.guest_accepted", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
-      "event.guest_accepted", "event.reminder", "feed.love", "feed.reply", "guestbook.approved", "guestbook.waiting", "headshot.decided",
+      "admin.feed_report", "admin.form_answer", "admin.guest_accepted", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
+      "event.guest_accepted", "event.reminder", "feed.love", "feed.mention", "feed.quote", "feed.reply", "feed.reply_love", "feed.repost", "guestbook.approved", "guestbook.waiting", "headshot.decided",
     ]);
   });
 });
@@ -363,7 +363,7 @@ describe("reminders and Monday's look back", () => {
     expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
   });
 
-  it("never names new members to the guest tier, which can't read the directory; their events still reach her", async () => {
+  it("names the new members of her constellation to the guest tier too, whose directory it is", async () => {
     user(id("f1"), "Fay New", "approved", "Long Island City");
     run("update profiles set directory_visible = 1 where id = ?", id("f1"));
     run("update profiles set tier = 'guest' where id = ?", ANA);
@@ -371,7 +371,7 @@ describe("reminders and Monday's look back", () => {
     cal.listed = [{ ...supper, constellation: "Western Queens" }];
     run("insert into audit_log (kind, subject_type, subject_id, at) values ('event.created', 'event', 'e1', ?)", "2026-12-05T12:00:00.000Z");
     await announceWeek(db, MONDAY_9, "2026-12-07");
-    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_member", "community.new_event"]);
     expect(digest(BEA).map((d) => d.kind)).toEqual(["community.new_member", "community.new_event"]);
   });
 
@@ -397,6 +397,11 @@ describe("the wording the owner approves (texts.ts)", () => {
       texts.adminGuestAcceptedMail(base, "Ana Lima", "Supper"), texts.adminFormAnswerMail(base, "Survey", "abcd1234"),
       texts.adminSummaryMail(base, { applications: 1, reviews: 2, inbox: 0, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }),
     ];
+    // Its RSVPs moved: she is sent there to change her answer, never to the event's page, which no longer takes one.
+    const moved = texts.reminderMail(base, "Ana", { title: "Supper", when: "Tue", where: null, slug: "supper", elsewhere: { name: "Partiful", url: "https://partiful.com/e/x" } }).text;
+    expect(moved).toContain("RSVPs for it are on Partiful now.");
+    expect(moved).toContain("https://partiful.com/e/x");
+    expect(moved).not.toContain("on the event's page");
     for (const m of all) {
       expect(m.subject, m.subject).not.toMatch(/undefined|null|\$\{|\n/);
       expect(m.text, m.subject).not.toMatch(/undefined|null|\$\{/);

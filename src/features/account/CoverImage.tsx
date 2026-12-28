@@ -15,6 +15,7 @@ export function CoverImage({ userId, url, avatar, name, shown = true }: { userId
   const busy = upload.isPending || remove.isPending;
   const drop = async () => {
     if (busy || !(await askConfirm("Remove your cover image? Your page goes back to its plain top.", "Remove", true))) return;
+    upload.reset(); // an earlier pick's refusal isn't this one's
     remove.mutate(undefined, { onSuccess: () => input.current?.focus() });
   };
   const failed = upload.isError ? upload.error : remove.isError ? remove.error : null;

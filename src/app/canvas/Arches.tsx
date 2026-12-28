@@ -27,6 +27,7 @@ const TIERS: Tier[] = [
     f: [
       ["Newsletter and public calendar", <>Every Thursday, <a href="#letter">the letter</a> brings member stories, local finds and opportunities to your inbox, and <Link to="/events">the calendar</Link> has every public event.</>],
       ["Basic profile: name, photo, business", <>Your name, photo and business are on a card members can find; <Link to="/account">your account</Link> is where you set them.</>],
+      ["Your constellation’s members in the directory", <>Once you’re approved, see the members of your own constellation in <Link to="/directory">the directory</Link>.</>],
       ["One free Coffee Connection or happy hour, by member invite", <>A member can invite you to your first social, on the house, with drinks paid separately; see <Link to="/events">what’s coming up</Link>.</>],
       ["Workshops and panels at guest price", <>Buy a ticket at the guest price to <Link to="/events">any panel or workshop</Link> that is open to guests.</>],
       [`Headshot at 67 West, ${usd(PRICE.headshot)}`, <>Book a professional headshot at 67 West St, Greenpoint, or on a constellation photo day: <Link to="/contact">ask us</Link> for a session.</>],
@@ -36,7 +37,7 @@ const TIERS: Tier[] = [
     f: [
       ["Full profile and card in the directory", <>Your work, links and specialty on a full profile, with a card other members can find: <Link to="/account">fill in your profile</Link> and choose what they see.</>],
       ["Professional headshot included", <>One professional headshot a year for your profile, taken at 67 West St or on a constellation photo day: <Link to="/account" hash="headshot">ask for it</Link> in your account.</>],
-      ["Your constellation’s directory, chat rooms and feed", <>You belong to one chapter, your own constellation: find members who live and work in the same neighborhoods in the members-only <Link to="/directory">directory</Link>, talk with them in <Link to="/rooms">the chat rooms</Link>, and post and be seen in <Link to="/feed">the news feed</Link>.</>],
+      ["The whole directory, and your constellation’s chat rooms and feed", <>Find members across all five constellations in the members-only <Link to="/directory">directory</Link>, talk with your own chapter in <Link to="/rooms">the chat rooms</Link>, and post and be seen in <Link to="/feed">the news feed</Link>.</>],
       ["Monthly Constellation Zoom, complimentary", <>Free for members, once a month with your chapter, and if you want to lead one, pick a month on the Zoom calendar and <Link to="/zoom">ask to host</Link>.</>],
       ["Coffee Connections, happy hours and meetups included", <><Link to="/events">Every social</Link> in your constellation is included and you only pay for your drinks; if you have a space, <Link to="/events/host">ask to host one</Link>.</>],
       ["One shareable article a month", <>Once a month, publish <Link to="/my-articles" search={{ edit: "new" }}>an article</Link> on the site with a link you can share anywhere.</>],
@@ -50,7 +51,7 @@ const TIERS: Tier[] = [
     cta: "Go Business", plan: "business", feat: true,
     f: [
       ["Everything in Member, in every constellation", <>Join the socials and Zooms of all five constellations, not just your own: <Link to="/events">see what’s on</Link>.</>],
-      ["Citywide directory search and all chat rooms", <>Search <Link to="/directory">the whole directory</Link> by name, business or neighborhood, and reach members across the whole city in <Link to="/rooms">the chat rooms</Link> of all five constellations.</>],
+      ["The chat rooms of every constellation", <>Reach members across the whole city in <Link to="/rooms">the chat rooms</Link> of all five constellations, not just your own.</>],
       ["Gold ribbon, placed first in search, lead form, profile stats", <>Your listing stands out and shows first, with a form for enquiries on your page, and <Link to="/account" hash="leads">your account</Link> keeps the messages and the stats on your weekly views.</>],
       ["Quarterly All-Constellation Zoom", <>A citywide call once a quarter with business members from every constellation; look for its date on <Link to="/calendar">the members’ calendar</Link>.</>],
       ["Two articles a month, plus one newsletter feature each quarter", <>Publish up to <Link to="/my-articles" search={{ edit: "new" }}>two articles</Link> a month, and once a quarter one of them is featured in the letter.</>],

@@ -9,6 +9,7 @@
 @import "./app/twc-forms.css";
 @import "./app/twc-app.css";
 @import "./app/twc-automations.css";
+@import "./features/mail/mail.css";
 @import "./app/twc-lexicon.css";
 @import "./app/twc-book.css";
 @import "./app/twc-member-id.css";

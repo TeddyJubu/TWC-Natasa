@@ -6,6 +6,7 @@
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { allowance, requireFeature } from "@/server/entitlements";
 import { reachOf, readsMember } from "@/server/reach";
 import { LIMITS } from "@/features/membership/plans";
@@ -78,7 +79,7 @@ export function planIntroduction(c: Ctx, input: unknown) {
   if (!a || !b || !reach(a.id) || !reach(b.id)) throw new AccessError("We couldn’t find that member in the directory.", 404);
   if (a.id === me.id || b.id === me.id) throw new AccessError("You can’t introduce yourself. Say hi on her profile instead.", 400);
   const by = (c.db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
-  // Profile links only for a recipient they open for: a Guest-tier member reads no profiles, a Member only her own constellation's.
+  // Profile links only for a recipient they open for: a Guest-tier member reads only her own constellation's.
   const emails = [a, b].map((to) => ({ to, ...introductionEmail(by, a, b, note, [a, b].every((m) => readsMember(c.db, to, m.id))) }));
   return { me, by, a, b, note, emails };
 }
@@ -90,7 +91,14 @@ export function planIntroduction(c: Ctx, input: unknown) {
  * admin), and two members introduced to each other within PAIR_DAYS.
  */
 export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
-  const { me, a, b, emails } = planIntroduction(c, input);
+  const plan = planIntroduction(c, input);
+  return introduced((input as { attempt?: unknown }).attempt, [plan.me.id], [plan.a.id, plan.b.id, plan.note], () => sendIntroduction(c, plan, now));
+}
+
+/** One sent again because its answer was lost is the one already made, never refused as made recently. */
+const introduced = replays<{ sent: true }>();
+
+function sendIntroduction(c: Ctx, { me, a, b, emails }: ReturnType<typeof planIntroduction>, now: number): { sent: true } {
   tx(c.db, () => {
     const perDay = allowance(c.db, me, "introductionsPerDay");
     const since = new Date(now - DAY_MS).toISOString();

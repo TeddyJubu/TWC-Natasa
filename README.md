@@ -98,7 +98,7 @@ launch day") lists every one the server reads, with its value on the live server
 | `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. Pages read it at run time too (`src/app/site-url.ts`, audit A-20): every page's absolute `og:image` (`public/og-image.jpg`, the 1200×630 logo card, with its size and alt), the canonical and `og:url` of the indexable public pages (`/`, `/about`, `/join`, `/auth`; the list is in `src/app/seo.ts`) and of each active neighborhood and event, the JSON-LD that needs absolute URLs, `/events`' subscribe links, `/sitemap.xml`, and `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`, where `{{APP_URL}}` stands for it). When it is not an http(s) origin, pages leave out those absolute tags and the text files use relative addresses; no URL is guessed. |
 | `APP_OLD_URLS` | No | The origins the site used to be served at, separated by spaces or commas, e.g. `https://new.thewomenscollective.club` once `APP_URL` is the apex (the move: `docs/APEX-MOVE.md`). Each stays trusted like `APP_URL` (Better Auth and the CSRF check), and a request whose `Host` is one of them is answered by `src/server/old-host.ts` before the PIN gate: a page read (`GET`/`HEAD` outside `/api` and `/_serverFn`) gets a `301` to the same path and query on `APP_URL`, `no-store` so an undo takes effect at once; a call is served in place (see `APP_OLD_CALLS`); the one-click unsubscribe (`/api/unsubscribe`), the calendar feeds (`/api/calendar/*`, `/calendar.ics`), `/sw.js`, the manifest and `/healthz` are always served in place, since emails, calendar apps and browsers keep them and follow no redirect for them. In production the server refuses to start unless each is an `https://` origin other than `APP_URL`'s. Unset (today): no host is redirected. |
 | `APP_OLD_CALLS` | No | `redirect` sends an old host's calls (anything under `/api` or `/_serverFn`, and every request that is not a `GET` or `HEAD`) to `APP_URL` with a `308`, which keeps the method and body. Anything else (the default) serves them in place: set it only once every console names `APP_URL` (Google's two OAuth clients, Stripe's webhook; `docs/APEX-MOVE.md`). |
-| `PIN_COMING_SOON` | No | `on`: while `SITE_PIN` is set, a visitor without the PIN who reads `/` or `/constellations` sees the coming-soon pages (`deploy/apex-coming-soon/`, rewritten to this origin and served by the gate with the files they load under `/__soon/`; `src/server/coming-soon.ts`) instead of the PIN page. Every other closed page, `/admin` (the pages' Log in) included, still gets the PIN page. `home` instead (the owner's "Home only", 2026-12-12): a visitor without the PIN reads the app's own `/` and `/constellations` (the gate lets those two through, `PIN_FRONT_PAGES` in `src/server/pin-open.ts`, with their share image `/og-image.jpg`; `private, no-store` and `X-Robots-Tag: noindex, nofollow` on both), with no member on them: the page is marked `pinless` (`src/app/site-preview.ts`), so her browser asks nothing behind the PIN (the roster, the program and who is looking answer empty without a request) and every link to a page behind the PIN becomes a full page load, which the gate answers with the PIN page. Everything else, the `/__soon/` files included, stays behind the PIN. Off unless set; `on` again is the rollback. |
+| `PIN_COMING_SOON` | No | `on`: while `SITE_PIN` is set, a visitor without the PIN who reads `/` or `/constellations` sees the coming-soon pages (`deploy/apex-coming-soon/`, rewritten to this origin and served by the gate with the files they load under `/__soon/`; `src/server/coming-soon.ts`) instead of the PIN page. Every other closed page, `/admin` (the pages' Log in) included, still gets the PIN page. `home` instead (the owner's "Home only", 2026-12-12): a visitor without the PIN reads the app's own `/` and `/constellations` (the gate lets those two through, `PIN_FRONT_PAGES` in `src/server/pin-open.ts`; the share image `/og-image.jpg` is open whenever the PIN is on; `private, no-store` and `X-Robots-Tag: noindex, nofollow` on both), with no member on them: the page is marked `pinless` (`src/app/site-preview.ts`), so her browser asks nothing behind the PIN (the roster, the program and who is looking answer empty without a request) and every link to a page behind the PIN becomes a full page load, which the gate answers with the PIN page. Everything else, the `/__soon/` files included, stays behind the PIN. Off unless set; `on` again is the rollback. |
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
 | `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
@@ -310,7 +310,7 @@ Layout on the VPS:
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, ADMIN_EMAILS, CAL_*, GOOGLE_*, BEEHIIV_*,
                                  GMAIL_* (when admin Mail is on), EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
-/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
+/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, FIREWORKS_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
 /etc/twc-natasa/backup.key       the age key the off-site copies are encrypted with (root:root, 600; never backed up)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
@@ -914,7 +914,7 @@ To turn it on, as root:
 3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
    *Undo:* `userdel twc-eve`.
 4. **The secret.** Generate one (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`,
-   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
+   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `FIREWORKS_API_KEY`.
    *Undo:* remove both.
 5. **Files and unit.** `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
    then `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now twc-eve.service && systemctl restart twc-natasa.service`.
@@ -926,9 +926,15 @@ To turn it on, as root:
 `eve/evals/club/` checks that Eve answers from the app's reads and says so when the app doesn't record something:
 one eval per kind of answer, with every tool stubbed with records shaped like the app's reads, so no app and no
 member data are involved. They call the real model, so they are not part of CI. To run them on a developer machine:
-export the Anthropic key in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
+export `FIREWORKS_API_KEY` in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
 `eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
 the server runs, every request still needs the app's token.
+
+Three of them, `flyer-clean`, `flyer-questions` and `flyer-answered`, check what Eve does with an event flyer (a clean
+reading becomes one `create_event_from_flyer` proposal; open questions become a question and no proposal; her answer then
+becomes one proposal that carries it). `read_flyer`, the tool that reads
+the picture, is stubbed there, so no picture is sent anywhere; in production it is the one tool that calls Fireworks
+with an image (an admin's attached "Event flyer" only, `FIREWORKS_API_KEY` from `eve.env`, as for the chat itself).
 
 #### Limits and retention
 
@@ -1016,7 +1022,7 @@ Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path 
 (besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
 it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
 group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers.
+Messages and the records Eve reads go to Fireworks (DeepSeek V4.1 Flash 1214) to generate answers.
 
 **Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`) and enabled (an Eve
 turned off with `systemctl disable --now twc-eve.service` stays off), a deploy whose commit changes `eve/` rebuilds it
@@ -1355,13 +1361,13 @@ running app keeps the list it started with, and would give the role back at her 
 result); a branch is checked through its pull request only, so the main job, "typecheck, lint, test, build", runs once per
 head. What GitHub requires on `main` is the `twc-check` status, which `twc-ship` gives a commit after the same steps
 pass on the VPS (`docs/agents/deploy.md`), so this workflow is the second look, not the gate: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
+`bun install --frozen-lockfile`, then typecheck, build and the built-server suite. Lint runs beside it on two runners ("lint"), the unit suite on three ("unit tests"), and so do the browser specs, in four parts ("browser pass"). A second job, "eve
 typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
-"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+"tests on a slow server", runs `bun run test:slow`, split over four runners, beside the required job (SYE-92): the unit suite with every faked
 server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
 read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
 the live app. A fourth job,
@@ -1392,7 +1398,7 @@ Policy violation, and a self-check proves the watch sees a blocked inline script
 checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
 `scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
 `https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
-It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
+It runs last in `bun run check` and in CI jobs of its own, never in the server's deploy, which has no browser.
 
 The member flows (`e2e/member-flows.spec.ts`, SYE-85) run in the same step on their own build and stand-in Cal, with the
 demo community seeded into the scratch database by the preview's own seed (`src/server/demo-seed.ts`, given a one-pixel

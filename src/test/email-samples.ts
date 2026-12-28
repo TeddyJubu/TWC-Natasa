@@ -2,10 +2,11 @@
 // where they have one, so the preview (scripts/email-preview.ts) and the layout's tests (email-layout.test.ts) see the
 // approved words as sent. A mail written inline in its sender is copied here as it is there and marked `copied`.
 // Names, dates and links are samples. Needs APP_URL and BETTER_AUTH_SECRET (the one-click lines are signed).
+import { EVE_DOWN_MAIL } from "@/features/eve/eve-alert.server";
 import { KINDS, isRequired, type Group, type Kind } from "@/features/notifications/catalogue";
 import {
   adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminSummaryMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
-  headshotDecidedMail, newEventMail, newMemberMail, reminderMail, replyMail, summaryMail,
+  headshotDecidedMail, mentionMail, adminReportMail, newEventMail, newMemberMail, reminderMail, replyMail, summaryMail,
 } from "@/features/notifications/texts";
 import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
 import { cancelledMail, changedMail, rsvpMail, type EventFacts } from "@/features/cal/event-mail.server";
@@ -114,6 +115,7 @@ The Women’s Collective
         "Replying to this email reaches the club, not her: write to her from her page or the directory."].join("\n"),
     }, "Bea Ruiz"),
     opt("feed.reply", "feed.reply", reply, "Bea"),
+    opt("feed.mention", "feed.mention", mentionMail(base, "Ana", "Bea", "/feed?post=p1"), "Bea"),
     opt("guestbook.waiting", "guestbook.waiting", guestbookWaitingMail(base, "Ana", "Bea"), "Bea"),
     opt("guestbook.approved", "guestbook.approved", guestbookApprovedMail(base, "Ana", "Cora"), "Cora"),
     opt("community.weekly_question", "community.weekly_question", { subject: "This week’s Lexicon question", text: weeklyText("Ana Lima", "What are you making this winter?", ["Bread", "Quilts", "Plans"]) }),
@@ -140,7 +142,9 @@ The Women’s Collective
     s("admin.headshot", "admin.headshot", ...pick(adminHeadshotMail(base, "Ana Lima"))),
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),
+    s("admin.feed_report", "admin.feed_report", ...pick(adminReportMail(base, "/feed?post=p1"))),
     s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Any admin can connect it again on /admin → Inbox → Mail.", undefined, true),
+    s("admin.eve_down", "admin.eve_down", EVE_DOWN_MAIL.subject, EVE_DOWN_MAIL.text, undefined, true),
     s("admin.summary", "admin.summary", ...pick(adminSummaryMail(base, { applications: 2, reviews: 1, inbox: 3, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }))),
     s("payment.reconfirm", "payment.reconfirm", "Please confirm your membership price", [
       "The price of your membership changed since you saved your card.", "",
@@ -163,7 +167,7 @@ The Women’s Collective
       "We refunded your $75.00 headshot payment in full.", "It reaches your card within 5–10 days.", "", "Questions? Write to info@thewomenscollective.club.",
     ].join("\n"), undefined, true),
     s("donation.thanks", "donation.thanks", ...pick(donationThanksMail(5000))),
-    s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", 3000))),
+    s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", { cents: 3000, price: 3000, tickets: 1 }))),
     ...([
       { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: TYPED_WORDS.proposal },
       { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: TYPED_WORDS.host },

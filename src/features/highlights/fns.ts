@@ -10,7 +10,7 @@ export const adminHighlightsFn = createServerFn().handler(async () => {
 });
 
 export const pickHighlightFn = createServerFn({ method: "POST" })
-  .validator(pass<{ week: string; member: string }>)
+  .validator(pass<{ week: string; member: string; was?: string | null }>)
   .handler(async ({ data }) => {
     const [{ serve }, h] = await Promise.all([import("@/server/context.server"), import("./highlights.server")]);
     return serve((c) => h.pickHighlight(c, data));

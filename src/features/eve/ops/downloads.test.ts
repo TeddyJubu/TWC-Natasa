@@ -98,7 +98,7 @@ describe("a download card for a CSV the admin pages offer", () => {
     expect(form.body.data).toMatchObject({ label: expect.stringMatching(/^The answers to “.+”$/), name: expect.stringMatching(/^salon-rsvp-responses-/), rows: 1, columns: 7 });
     expect(form.raw).not.toContain(ROW_SECRET);
     expect(listDownloads(as(ADMIN)).map((d) => d.request)).toEqual([{ kind: "members" }, { kind: "form_answers", id: "demo0001" }]);
-    expect((await offer({ file: "form_answers", form: "nope0000" })).status).toBe(400);
+    expect((await offer({ file: "form_answers", form: "nope0000" })).status).toBe(404);
   });
 
   it("keeps the RSVP page's Show filter, and names the file as the page does", async () => {

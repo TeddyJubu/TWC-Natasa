@@ -176,6 +176,14 @@ describe("an invitation that can't be used any more", () => {
 });
 
 describe("the guest's link", () => {
+  it("answers Accept pressed again from the same page as the first press, and RSVPs her once", async () => {
+    await invite(MAYA);
+    const press = { token: tokenOf(mails()[0]!.body), waiver: WAIVER, attempt: "9".repeat(32) };
+    cal.rsvpInvitedGuest.mockClear();
+    expect(await acceptGuestInvite(as(null), press, "ip-21")).toEqual({ emailed: true });
+    expect(await acceptGuestInvite(as(null), press, "ip-21")).toEqual({ emailed: true });
+    expect(cal.rsvpInvitedGuest).toHaveBeenCalledTimes(1);
+  });
   it("opens the invitation and the waiver, and accepting stores when and the words, then RSVPs her", async () => {
     await invite(MAYA);
     const token = tokenOf(mails()[0]!.body);
@@ -210,6 +218,14 @@ describe("the guest's link", () => {
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-3")).rejects.toThrow(/Cal down/);
     expect(db.prepare("select accepted_at, waiver from guest_invitations").get()).toEqual({ accepted_at: null, waiver: null });
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-3")).resolves.toEqual({ emailed: true });
+  });
+  it("a full event takes her when she already holds a seat on it, and nobody else", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    cal.invitedEvent.mockResolvedValue(event({ spotsLeft: 0 }));
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-21")).rejects.toMatchObject({ code: "EVENT_FULL" });
+    cal.invitedGuestComing.mockResolvedValueOnce(true);
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-21")).resolves.toEqual({ emailed: true });
   });
   it("keeps her acceptance when the RSVP failed but Cal has her after all (a timeout that landed)", async () => {
     await invite(MAYA);

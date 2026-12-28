@@ -5,8 +5,8 @@ import type { DB } from "@/server/db";
 import { appUrl } from "@/server/config";
 import { firstName, notify, notifyAdmins, notifyBell, oneLine } from "@/server/notify";
 import {
-  adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
-  headshotDecidedMail, replyMail,
+  adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminReportMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
+  headshotDecidedMail, mentionMail, replyMail,
 } from "./texts";
 
 type Person = { id: string; email: string; name: string };
@@ -39,6 +39,44 @@ export function tellReply(db: DB, postId: string, replierId: string, now?: numbe
   if (!author || !replier) return;
   notify(db, { kind: "feed.reply", to: author.email, userId: author.id, person: firstName(replier.name), topic: replyTopic(postId, replierId), link: postPath(postId),
     ...replyMail(appUrl(), firstName(author.name), firstName(replier.name), post.looking_for === 1, postPath(postId)) }, now);
+}
+
+const muted = (db: DB, member: string, other: string) => !!db.prepare("select 1 from feed_mutes where member_id = ? and muted_id = ?").get(member, other);
+/** A mention's mail, by the post and who named her: retired with the post, and gone with the writer's account (erase-person.ts). */
+export const mentionTopic = (postId: string, writerId: string) => `feed-mention:${postId}:${writerId}`;
+
+/** Members named with @ in a post or in a reply under it: each is told, unless she has muted the writer, or it is a reply on her own post, which has told her. */
+export function tellMentions(db: DB, postId: string, writerId: string, memberIds: string[], now?: number): void {
+  const writer = person(db, writerId);
+  const owner = (db.prepare("select author_id from feed_posts where id = ?").get(postId) as { author_id: string } | undefined)?.author_id;
+  if (!writer || !owner) return;
+  const topic = mentionTopic(postId, writerId);
+  for (const id of memberIds) {
+    if (id === writerId || id === owner || muted(db, id, writerId)) continue;
+    const to = person(db, id);
+    if (to) notify(db, { kind: "feed.mention", to: to.email, userId: to.id, person: firstName(writer.name), topic, link: postPath(postId), ...mentionMail(appUrl(), firstName(to.name), firstName(writer.name), postPath(postId)) }, now);
+  }
+}
+
+/** Her post passed on, or quoted (`quoteId`, the new post): on her bell only, never for her own doing or from a member she muted. */
+export function tellRepost(db: DB, postId: string, memberId: string, now?: number): void {
+  const post = db.prepare("select author_id from feed_posts where id = ?").get(postId) as { author_id: string } | undefined;
+  if (post && post.author_id !== memberId && !muted(db, post.author_id, memberId)) notifyBell(db, { kind: "feed.repost", userId: post.author_id, ref: `feed-repost:${postId}`, link: postPath(postId) }, now);
+}
+export function tellQuote(db: DB, postId: string, quoteId: string, memberId: string, now?: number): void {
+  const post = db.prepare("select author_id from feed_posts where id = ?").get(postId) as { author_id: string } | undefined;
+  if (post && post.author_id !== memberId && !muted(db, post.author_id, memberId)) notifyBell(db, { kind: "feed.quote", userId: post.author_id, ref: `feed-quote:${quoteId}`, link: postPath(quoteId) }, now);
+}
+
+/** A like on her reply: on her bell only. */
+export function tellReplyLove(db: DB, replyId: string, memberId: string, now?: number): void {
+  const r = db.prepare("select author_id, post_id from feed_replies where id = ?").get(replyId) as { author_id: string; post_id: string } | undefined;
+  if (r && r.author_id !== memberId) notifyBell(db, { kind: "feed.reply_love", userId: r.author_id, ref: `feed-reply-love:${replyId}`, link: postPath(r.post_id) }, now);
+}
+
+/** A post was reported for the first time: the admins are told, with nothing of the post, who wrote it or who reported it. */
+export function tellReport(db: DB, postId: string, now?: number): void {
+  notifyAdmins(db, { kind: "admin.feed_report", topic: `feed-report:${postId}`, ...adminReportMail(appUrl(), postPath(postId)) }, now);
 }
 
 /** A love on a feed post: on its author's bell only (never for her own). */

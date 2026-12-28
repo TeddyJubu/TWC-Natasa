@@ -7,7 +7,7 @@ import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations"
 import type { AdminReview } from "@/features/member-links/queries";
 import { reviewEntries } from "@/features/member-links/schema";
 import { monthName, type AdminZoomHost } from "@/features/zoom/zoom";
-import { formatDay, humanizeKey, isWaiting } from "../format";
+import { formatDay, humanizeKey, isWaiting, waitedFor } from "../format";
 import type { AdminApplication, AdminBooking, AdminMember, InboxMessage } from "../queries";
 
 /** In the order of the filter pills. `noun` is the sentence's word for one, `what` a list that didn't load, `field` its colour. */
@@ -104,10 +104,7 @@ export function waitingItems(lists: {
 /** How long it has waited, by the calendar's days: "Today", "1 day", "12 days", "3 weeks", "4 months". */
 export function waited(at: string, now = new Date()): string {
   const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  const days = Math.round((midnight(now) - midnight(new Date(at))) / 86_400_000);
-  if (!(days > 0)) return "Today";
-  const [n, unit] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"];
-  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+  return waitedFor(Math.round((midnight(now) - midnight(new Date(at))) / 86_400_000));
 }
 
 /** What opens once `gone` has left `was`: the one that followed it, else the one before it, else the first of `now`. */

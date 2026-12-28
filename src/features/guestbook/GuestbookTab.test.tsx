@@ -7,14 +7,17 @@ import type { GuestbookView } from "./types";
 
 const calls: { fn: string; data: unknown }[] = [];
 let view: GuestbookView | null = null;
+let gone = false;
+let lost = false;
 vi.mock("./fns", () => ({
   guestbookFn: async () => view,
   writeGuestbookNoteFn: async ({ data }: { data: unknown }) => {
     calls.push({ fn: "write", data });
     view = { ...view!, canWrite: false, mine: { id: 9, body: (data as { body: string }).body, shown: false } };
+    if (lost) throw new TypeError("Failed to fetch");
     return view;
   },
-  deleteOwnGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "delete", data }); const { mine: _mine, ...rest } = view!; view = rest; return { ok: true }; },
+  deleteOwnGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "delete", data }); if (gone) throw new Error("We couldn’t find that note."); const { mine: _mine, ...rest } = view!; view = rest; return { ok: true }; },
   adminRemoveGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "remove", data }); view = { ...view!, notes: [] }; return { ok: true }; },
   ownGuestbookFn: async () => null, decideGuestbookNoteFn: async () => null, setGuestbookVisibilityFn: async () => null,
 }));
@@ -42,6 +45,17 @@ describe("GuestbookTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send note" }));
     await waitFor(() => expect(calls).toEqual([{ fn: "write", data: { slug: "olive-3", body: "Thank you!" } }]));
     expect(await screen.findByText(/Only you and Olive can see it until she approves it/)).toBeTruthy();
+  });
+
+  it("shows her note when its answer was lost on the way back, instead of asking her to delete one she can't see", async () => {
+    view = { notes: [], canWrite: true, canRemove: false, own: false };
+    lost = true;
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    fireEvent.change(await screen.findByLabelText("Leave Olive a note"), { target: { value: "Thank you!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send note" }));
+    expect(await screen.findByRole("button", { name: "Delete my note" })).toBeTruthy();
+    expect(screen.queryByLabelText("Leave Olive a note")).toBeNull();
+    lost = false;
   });
 
   it("is a section with its own heading and the count of its notes, and its form alone says there are none yet", async () => {
@@ -81,6 +95,18 @@ describe("GuestbookTab", () => {
     deleting.focus();
     fireEvent.click(deleting);
     await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
+  it("takes away a note already removed elsewhere, and gives her the form back", async () => {
+    view = { notes: [], mine: { id: 9, body: "Lovely to meet you", shown: false }, canWrite: false, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    const button = await screen.findByRole("button", { name: "Delete my note" });
+    gone = true;
+    view = { notes: [], canWrite: true, canRemove: false, own: false };
+    fireEvent.click(button);
+    expect(await screen.findByLabelText("Leave Olive a note")).toBeTruthy();
+    expect(screen.queryByText("Lovely to meet you")).toBeNull();
+    gone = false;
   });
 
   it("shows the reader's own approved note once, as hers", async () => {

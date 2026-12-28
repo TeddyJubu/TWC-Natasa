@@ -73,7 +73,7 @@
 .ahw-table--wait .ahw-pane { padding: 4px 28px; }
 /* The filter's place, and an item without the photo a post has. */
 .ahw-table--wait { margin-top: 70px; }
-.ahw-table--wait .ui-skel__post { border-top: 0; }
+.ahw-table--wait .ui-skel__post { padding: 18px 0 22px; border-radius: 0; background: none; } /* a sheet of the table, not the feed's card */
 .ahw-table--wait .ui-skel__post > i:nth-child(n + 6) { display: none; }
 @media not all and (min-width: 1024px) { .ahw-table--wait .ahw-pane { display: none; } }
 

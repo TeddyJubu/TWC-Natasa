@@ -83,8 +83,8 @@ export const adminNeighborhoods: AdminNeighborhood[] = [
 export const neighborhoods: Neighborhood[] = adminNeighborhoods.map(({ slug, name, color, logoUrl, active }) => ({ slug, name, color, logoUrl, active }));
 
 export const adminBookings: AdminBooking[] = [
-  { id: "b1", user_id: "m-ines", preferred_date: "2026-12-18", preferred_time: "Morning", notes: "Natural light, please.", status: "requested", created_at: "2026-12-01T12:00:00Z", payment_id: "t1", included_year: null, payment_status: "seated", payment_cents: 7500 },
-  { id: "b2", user_id: "m-marisol", preferred_date: "2026-12-20", preferred_time: "Afternoon", notes: "", status: "confirmed", created_at: "2026-11-28T12:00:00Z", payment_id: null, included_year: "2026", payment_status: null, payment_cents: null },
+  { id: "b1", user_id: "m-ines", preferred_date: "2026-12-18", preferred_time: "Morning", notes: "Natural light, please.", status: "requested", created_at: "2026-12-01T12:00:00Z", payment_id: "t1", included_year: null, payment_status: "seated", payment_cents: 7500, payment_refunded_cents: 0 },
+  { id: "b2", user_id: "m-marisol", preferred_date: "2026-12-20", preferred_time: "Afternoon", notes: "", status: "confirmed", created_at: "2026-11-28T12:00:00Z", payment_id: null, included_year: "2026", payment_status: null, payment_cents: null, payment_refunded_cents: null },
 ];
 
 export const adminReviews: AdminReview[] = [
@@ -142,7 +142,7 @@ export const formsState: AdminFormState[] = [
   { kind: "review", open: false, message: "Reviews open again in January.", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
 ];
 const form = (id: string, over: Partial<AdminForm>): AdminForm => ({
-  id, name: "Salon RSVP", slug: "salon-rsvp", open: true, closed_message: "", state: "open", opens_at: null, closes_at: null, max_responses: null, confirm: false,
+  id, name: "Salon RSVP", slug: "salon-rsvp", old_slugs: [], open: true, closed_message: "", state: "open", opens_at: null, closes_at: null, max_responses: null, confirm: false,
   intro: "Tell us you’re coming to the winter salon.", thanks: "", one_per_email: true, version: 3,
   questions: [
     { key: "name", type: "short", label: "Your name", required: true },

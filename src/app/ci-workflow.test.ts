@@ -77,11 +77,16 @@ describe("CI workflow", () => {
     }
   });
 
-  it("runs the browser pass after the built suite, in the required job and in `bun run check` (audit O-16)", () => {
+  it("runs the built suite after the build, and every browser spec in a job beside it, as in `bun run check` (audit O-16)", () => {
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
     const app = /^ {2}app:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(app).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
-    expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n {6}- run: bun run test:browser\n/);
+    expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n/);
+    const browser = /^ {2}browser:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    const specs = [...browser.matchAll(/^ +specs: (.+)$/gm)].flatMap(([, list]) => list.split(" "));
+    expect(specs.sort()).toEqual(scripts["test:browser"].replace("playwright test ", "").split(" ").sort());
+    expect(browser).toMatch(/- run: bun run build\n {6}- run: bunx playwright test \$\{\{ matrix\.specs \}\}\n/);
+    expect(browser).not.toMatch(/needs:|continue-on-error/);
     // The browser pass, since SYE-85 the member flows on the seeded demo community, the admin flows with Home, and since SYE-89 a
     // camera photo shrunk in the browser for the newsfeed, since SYE-98 the payment chain, and the forms pass: every
     // public and member form filled in and sent.
@@ -89,11 +94,26 @@ describe("CI workflow", () => {
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
   });
 
+  it("runs both shards of lint in a job beside the main one", () => {
+    const lint = /^ {2}lint:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    expect(lint).toContain("shard: [1, 2]\n");
+    expect(lint).toContain("- run: bun run lint --shard=${{ matrix.shard }}/2\n");
+    expect(lint).not.toMatch(/needs:|continue-on-error/);
+  });
+
+  it("runs every shard of the unit suite in a job beside the main one", () => {
+    const unit = /^ {2}unit:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    expect(unit).toContain("shard: [1, 2, 3]\n");
+    expect(unit).toContain("- run: bun run test --shard=${{ matrix.shard }}/3\n");
+    expect(unit).not.toMatch(/needs:|continue-on-error/);
+  });
+
   it("runs the unit suite on a slow server in a job beside the required one (SYE-92)", () => {
     const slow = /^ {2}slow:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
-    expect(slow).toMatch(/^ {4}name: tests on a slow server$/m);
+    expect(slow).toMatch(/^ {4}name: tests on a slow server \(\$\{\{ matrix\.shard \}\}\/4\)$/m);
     expect(slow).toContain("node-version-file: .node-version");
-    expect(slow).toMatch(/- run: bun install --frozen-lockfile\n {6}- run: bun run test:slow\n/);
+    expect(slow).toMatch(/- run: bun install --frozen-lockfile\n {6}- run: bun run test:slow --shard=\$\{\{ matrix\.shard \}\}\/4\n/);
+    expect(slow).toContain("shard: [1, 2, 3, 4]\n");
     expect(slow).not.toMatch(/needs:/);
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
     expect(scripts["test:slow"]).toMatch(/^TWC_SLOW_FNS=\d+ vitest run$/);

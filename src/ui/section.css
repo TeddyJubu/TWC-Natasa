@@ -19,9 +19,13 @@
 .air-card.air-card--card { border: 1px solid var(--color-sb-ink); }
 .air-card.air-card--stone { background: var(--color-sb-cream); }
 .air-card:is(.air-card--card, .air-card--stone) .air-sub { font-size: 13px; }
-.air-card--side .air-ch { margin-bottom: 8px; }
+.air-card.air-card--side { padding-top: 0; border-top: 0; }
+.air-card--side .air-ch { align-items: baseline; margin-bottom: 8px; }
+.air-card--side h2 { font: 900 22px/1.1 var(--font-sans); letter-spacing: -0.8px; }
+.air-card--side .ui-open b { font: 700 16px/1.25 var(--font-sans); }
+.air-card--side .ui-open small { font-size: 14px; }
 .air-card--side p { font-size: 14px; }
-.air-card--side li { padding: 7px 0; border-bottom: 1px solid var(--color-sb-stone-rule); font-size: 14px; }
+.air-card--side li { padding: 5px 0; font-size: 14px; }
 
 /* Chapter: a long page's part, and the ruled mono heading over a row of its cards */
 .ui-eyebrow { font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-sb-ink); }

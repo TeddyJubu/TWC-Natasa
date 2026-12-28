@@ -382,7 +382,8 @@ test("a member posts to the feed, loves a post and replies to it, then deletes h
   await send(page, post.getByRole("button", { name: "Send reply" }), /_serverFn/);
   await expect(post.getByText("A reply from the forms pass.")).toBeVisible();
   page.once("dialog", (d) => void d.accept());
-  await post.getByRole("button", { name: "Delete this post" }).click();
+  await post.getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: "Delete post" }).click();
   const sure = page.getByRole("alertdialog");
   if (await sure.isVisible({ timeout: 2000 }).catch(() => false)) await sure.getByRole("button", { name: /Delete/ }).click();
   await expect(post).toHaveCount(0);

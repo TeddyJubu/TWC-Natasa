@@ -24,7 +24,7 @@ afterEach(() => {
 
 const form: PublicForm = {
   slug: "kinds-check", name: "Kinds check", intro: "All kinds.", thanks: "Thanks!",
-  closed: null, moved: false,
+  closed: null, version: 1, moved: false,
   questions: [
     { key: "name", type: "short", label: "Your name", required: true },
     { key: "source", type: "dropdown", label: "How did you hear about us?", required: true, choices: [{ value: "friend", label: "A friend" }, { value: "press", label: "Press" }] },
@@ -94,7 +94,7 @@ describe("custom form question kinds", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/f/$slug/thanks", params: { slug: "kinds-check" } }));
     expect(fake.calls).toEqual([["/api/forms/kinds-check", {
       answers: { name: "Rosa", source: "friend", website: "https://rosa.example", years: "3.5", birthday: "1990-04-01", phone: "+1 (718) 555-0100" },
-      honeypot: "",
+      honeypot: "", version: 1,
     }]]);
   });
 });

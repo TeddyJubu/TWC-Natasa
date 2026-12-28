@@ -11,9 +11,12 @@ export const introductionChoicesFn = createServerFn()
     return serve((c) => m.introductionChoices(c, data));
   });
 
+/** What an introduction says; the browser adds `attempt`, its own mark, so one sent again after a lost answer is one. */
+export type Introduction = { a: number; b: number; note?: string; attempt?: string };
+
 /** Introduces member `a` to member `b` (catalogue numbers) with an optional line: approved members and admins only. */
 export const introduceFn = createServerFn({ method: "POST" })
-  .validator(pass<{ a: number; b: number; note?: string }>)
+  .validator(pass<Introduction>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./introductions.server")]);
     return serve((c) => m.introduce(c, data));

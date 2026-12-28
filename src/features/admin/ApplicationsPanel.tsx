@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Card, MailTo } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { Button, Chip, Disclosure, LoadError, QueryGate } from "@/ui";
@@ -11,9 +12,9 @@ import { PLANS, isAppliedPlan } from "@/features/membership/plans";
 import { adminApplicationsQuery, adminLoggedActionsQuery, adminMembersQuery, adminNotesQuery, decisionMailsQuery, type AdminApplication, type AdminMember, type AdminNote, type LoggedAction } from "./queries";
 import { useApproveAllPending, useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
-import { DUPLICATE_TEXT, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
+import { DUPLICATE_TEXT, declinedSince, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
-import { actionsFor, applicationAnswers, applicationFacts, applicationMatches, CLOSED, conMatches, constellationOptions, DUPLICATES, filterRow, mailsFor, meta, NO_PLAN, notesFor, pad, planMatches, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, applicationAnswers, applicationFacts, applicationMatches, CLOSED, conMatches, constellationOptions, DUPLICATES, filterRow, mailsFor, meta, NO_PLAN, notesFor, pad, planMatches, reviewOptions, RowGone, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 
 /** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
@@ -43,20 +44,31 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
   const page = usePage(list);
+  // A removed application takes its button with it: focus goes to the next one, else to the page.
+  const land = useFocusLanding();
+  const gone = (id: string) => {
+    const next = list[list.findIndex((a) => a.id === id) + 1]?.id;
+    land(() => (next && document.getElementById(`application-${next}`)) || document.getElementById("main"));
+  };
   const decisions = useDecisions(useReviewApplication());
   const approveAll = useApproveAllPending();
-  const waiting = all.filter((a) => isWaiting(a)).length;
+  const forAll = all.filter((a) => isWaiting(a) && !declinedSince(a, all));
+  const waiting = forAll.length;
+  // People, not applications: someone who applied twice pays once.
+  const payers = (account: boolean) => new Set(forAll.filter((a) => a.card === "saved" && !a.card_offer && hasAccount(a) === account).map((a) => a.user_id ?? a.email.trim().toLowerCase())).size;
+  const cards = payers(true);
+  const later = payers(false);
   return (
-    <Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
+    <RowGone value={gone}><Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
       {(waiting > 0 || approveAll.data) && (
         <div className="flex flex-col items-end gap-1">
           {waiting > 0 && <Button variant="outline" size="compact" busy={approveAll.isPending}
-            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates are left out.`, "Approve all")
+            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates, and anyone declined since she applied, are left out.${cards ? ` ${cards} of them saved a card: ${cards === 1 ? "that membership payment starts" : "those membership payments start"} now.` : ""}${later ? ` ${later} ${cards ? "more " : ""}saved a card and ${later === 1 ? "has" : "have"} no account yet: ${later === 1 ? "that payment starts" : "those payments start"} once she has made and confirmed one.` : ""}`, "Approve all")
               .then((yes) => { if (yes) approveAll.mutate(); })}>
             Approve all waiting
           </Button>}
           <MutationError mutation={approveAll} />
-          {approveAll.data && <p role="status" className="text-sm">Approved {approveAll.data.approved}{approveAll.data.skipped > 0 ? `, skipped ${approveAll.data.skipped} (already members or decided meanwhile)` : ""}. No welcome emails were queued.</p>}
+          {approveAll.data && <p role="status" className="text-sm">Approved {approveAll.data.approved}{approveAll.data.skipped > 0 ? `, skipped ${approveAll.data.skipped} (already members, declined since they applied, or decided meanwhile)` : ""}. No welcome emails were queued.</p>}
         </div>
       )}
       <CsvButton kind="applications" />
@@ -70,8 +82,8 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
           <FilterSelect id="applications-plan" label="Plan" value={plan} options={planOptions(all)} onChange={setPlan} />
         </div>
         <NamesError members={members} />
-        {notes.isError && <LoadError message="We couldn’t load notes right now." onRetry={() => notes.refetch()} />}
-        {logged.isError && <LoadError message="We couldn’t load logged actions right now." onRetry={() => logged.refetch()} />}
+        {notes.isError && <LoadError message="We couldn’t load notes right now." error={notes.error} onRetry={() => notes.refetch()} />}
+        {logged.isError && <LoadError message="We couldn’t load logged actions right now." error={logged.error} onRetry={() => logged.refetch()} />}
         <MailsError query={mails} />
         {list.length === 0
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
@@ -81,7 +93,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
           ))}
         {page.more}
       </QueryGate>
-    </Card>
+    </Card></RowGone>
   );
 }
 
@@ -142,6 +154,14 @@ export function DuplicateWarning({ app }: { app: AdminApplication }) {
   );
 }
 
+/** An approval bills an account: with none yet, her start waits until she has made one and confirmed its address (`startIfOwed` at sign-in). */
+const hasAccount = (app: AdminApplication) => !!app.user_id || !!app.has_account;
+const cardNote = (app: AdminApplication) => {
+  if (app.card !== "saved") return undefined;
+  const when = hasAccount(app) ? "now" : "once she has made her account and confirmed it";
+  return app.card_offer ? `Her card is saved, so her membership starts ${when}: ${app.card_offer}.` : `Her card is saved, so her membership payment starts ${when}.`;
+};
+
 /** Approve, Decline (and Undo decline), and Close as duplicate on one that may be: its row's, and Home's. */
 export function ApplicationDecisions({ app, decisions }: { app: AdminApplication; decisions: Decide }) {
   return (
@@ -152,6 +172,7 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
       pending={decisions.pending}
       declineTo={{ name: app.full_name, email: app.email }}
       welcomeTo={app.email}
+      approveNote={cardNote(app)}
       onDecide={(status, was, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, was, sendDeclineEmail })}
     >
       {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
@@ -169,12 +190,13 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
 /** `busy`: a decision on this card is in flight, so removal waits for it. */
 function RemoveApplication({ id, name, claimable, busy }: { id: string; name: string; claimable: boolean; busy: boolean }) {
   const remove = useRemoveApplication();
+  const gone = React.useContext(RowGone);
   const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
   return (
     <div className="flex flex-col items-start gap-2">
       <Button variant="danger-quiet" size="compact" disabled={busy} busy={remove.isPending} aria-label={`Remove ${name}’s application`}
         onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
-          .then((yes) => { if (yes) remove.mutate(id); })}>
+          .then((yes) => { if (yes) remove.mutateAsync(id).then(() => gone(id), () => undefined); })}>
         Remove application
       </Button>
       <MutationError mutation={remove} />

@@ -42,6 +42,10 @@ describe("SlotPicker", () => {
     render(<SlotPicker slots={[slot("2026-12-01T15:00:00.000Z", 2)]} timeZone="UTC" selected={null} onSelect={() => undefined} locale="en-US" />);
     expect(screen.getByRole("button").textContent).toContain("2 left");
   });
+  it("tells the two hours of a clock change apart by their zone's names, and leaves the others plain", () => {
+    render(<SlotPicker slots={["2026-11-01T04:00:00.000Z", "2026-11-01T05:00:00.000Z", "2026-11-01T06:00:00.000Z"].map((s) => slot(s))} timeZone="America/New_York" selected={null} onSelect={() => undefined} locale="en-US" />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent!.replace(/\s/g, " "))).toEqual(["12:00 AM", "1:00 AM EDT", "1:00 AM EST"]);
+  });
   it("asks for a day when there are none", () => {
     render(<SlotPicker slots={[]} timeZone="UTC" selected={null} onSelect={() => undefined} locale="en-US" />);
     expect(screen.getByText("Pick a day to see its times.")).toBeTruthy();
@@ -83,6 +87,17 @@ describe("booking forms", () => {
     };
     renderWithQueries(<ManageBooking booking={booking} moved onChanged={() => undefined} />);
     expect(screen.getByRole("status").textContent).toBe("Your booking has moved.");
+  });
+
+  it("says an old link's booking was moved, with the new one's link, never that it was cancelled", () => {
+    const booking: PublicBooking = {
+      uid: "old", seatUid: null, title: "T", eventTypeId: 1, eventTypeSlug: "t", start: "2036-12-01T15:00:00.000Z", end: "2036-12-01T15:30:00.000Z",
+      duration: 30, status: "cancelled", location: null, hostName: null, attendeeName: "A", timeZone: "UTC", guestsAllowed: true, movedTo: "new",
+    };
+    renderWithQueries(<ManageBooking booking={booking} onChanged={() => undefined} />);
+    expect(screen.getByText(/^This booking was moved to another time\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the new booking" })).toBeTruthy();
+    expect(screen.queryByText(/cancelled/i)).toBeNull();
   });
 
   it("says a cancel failed in the dialog, not on the page it covers", async () => {
