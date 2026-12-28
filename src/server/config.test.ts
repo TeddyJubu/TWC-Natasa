@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appOrigin, appUrl, comingSoonOn, oldAppOrigins, oldHostCalls, pinOpenHome, trustedOrigins } from "./config";
+import { appOrigin, appUrl, comingSoonOn, messagesOn, messagesOrigins, messagesUrl, oldAppOrigins, oldHostCalls, pinOpenHome, trustedOrigins } from "./config";
 
 describe("the site's old origins (APP_OLD_URLS), after a move", () => {
   it("are trusted beside APP_URL's, in production too, and only as origins", () => {
@@ -63,5 +63,35 @@ describe("the site's origin (APP_URL)", () => {
   it("gives the other loopback name only to a loopback host, never to a lookalike", () => {
     expect(trustedOrigins({ APP_URL: "https://localhost.example" })).toEqual(["https://localhost.example", "http://localhost:8080"]);
     expect(trustedOrigins({ APP_URL: "http://127.0.0.1.nip.test:3000" })).toEqual(["http://127.0.0.1.nip.test:3000", "http://localhost:8080"]);
+  });
+});
+
+describe("private messages (MESSAGES_URL and MESSAGES_SECRET)", () => {
+  const SECRET = "a-secret-of-at-least-thirty-two-characters";
+  it("are on only while both are set, the key long enough and the address an http(s) one", () => {
+    expect(messagesOn({})).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "https://m.test" })).toBe(false);
+    expect(messagesOn({ MESSAGES_SECRET: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "https://m.test", MESSAGES_SECRET: "short" })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "not a url", MESSAGES_SECRET: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "javascript:alert(1)", MESSAGES_SECRET: SECRET })).toBe(false);
+    expect(messagesOn({ MESSAGES_URL: "https://m.test", MESSAGES_SECRET: SECRET })).toBe(true);
+  });
+
+  it("are read at each call, and the address is its origin", () => {
+    const env: Record<string, string | undefined> = { MESSAGES_URL: " https://m.test/ " };
+    expect(messagesUrl(env)).toBe("https://m.test");
+    expect(messagesOn(env)).toBe(false);
+    env.MESSAGES_SECRET = SECRET;
+    expect(messagesOn(env)).toBe(true);
+    delete env.MESSAGES_URL;
+    expect(messagesUrl(env)).toBeNull();
+  });
+
+  it("give the page's connect-src the service's https and wss origins, and none while off", () => {
+    expect(messagesOrigins({})).toEqual([]);
+    expect(messagesOrigins({ MESSAGES_URL: "https://m.test" })).toEqual([]);
+    expect(messagesOrigins({ MESSAGES_URL: "https://m.test/x", MESSAGES_SECRET: SECRET })).toEqual(["https://m.test", "wss://m.test"]);
+    expect(messagesOrigins({ MESSAGES_URL: "http://localhost:3010", MESSAGES_SECRET: SECRET })).toEqual(["http://localhost:3010", "ws://localhost:3010"]);
   });
 });

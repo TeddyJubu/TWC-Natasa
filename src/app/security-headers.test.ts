@@ -160,6 +160,22 @@ describe("content security policy", () => {
     vi.unstubAllEnvs();
   });
 
+  it("adds the messages service's https and wss origins to connect-src only while messages are on, on every page", () => {
+    const connect = (csp: string) => csp.split("; ").find((d) => d.startsWith("connect-src"));
+    expect(connect(contentSecurityPolicy())).toBe("connect-src 'self' https://tiles.openfreemap.org");
+    vi.stubEnv("MESSAGES_URL", "https://m.test");
+    expect(connect(contentSecurityPolicy())).toBe("connect-src 'self' https://tiles.openfreemap.org");
+    vi.stubEnv("MESSAGES_SECRET", "a-secret-of-at-least-thirty-two-characters");
+    for (const csp of [contentSecurityPolicy(), contentSecurityPolicy({ nonce: "abc" }), contentSecurityPolicy({ inline: true })]) {
+      expect(connect(csp)).toBe("connect-src 'self' https://m.test wss://m.test https://tiles.openfreemap.org");
+    }
+    // Nothing else changes: no other directive names the service.
+    expect(contentSecurityPolicy().replace(" https://m.test wss://m.test", "")).toBe(contentSecurityPolicy({ messages: [] }));
+    vi.stubEnv("MESSAGES_URL", "");
+    expect(connect(contentSecurityPolicy())).toBe("connect-src 'self' https://tiles.openfreemap.org");
+    vi.unstubAllEnvs();
+  });
+
   it("lets inline scripts run only with the page's nonce, or on the dev server", () => {
     expect(contentSecurityPolicy({ nonce: "abc" })).toMatch(/script-src 'self' 'nonce-abc';/);
     // A nonce wins: 'unsafe-inline' would be ignored next to it anyway.

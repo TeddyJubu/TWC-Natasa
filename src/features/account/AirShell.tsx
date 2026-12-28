@@ -8,7 +8,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LOCKUP, cn, initials } from "@/index";
-import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { Avatar, Count, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
 import { showInRow } from "@/app/layout/show-in-row";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
@@ -18,17 +18,19 @@ import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { viewerQuery } from "@/features/members/queries";
+import { messagesUnreadQuery } from "@/features/messages/queries";
 import { NotificationBell } from "@/features/notifications/Bell";
 import { BackToTop } from "./BackToTop";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names, and "/zoom" is the Calendar link's other tab. */
-export type AirPage = "/account" | "/account/notifications" | "/account/billing" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members" | "/membership";
+export type AirPage = "/account" | "/account/notifications" | "/account/billing" | "/feed" | "/rooms" | "/messages" | "/directory" | "/calendar" | "/zoom" | "/members" | "/membership";
 
 /** The canvas's member nav (Rooms and Directory for members and admins only); its last link, to the plans, is worded by her tier in AirShell. */
 const NAV: { to: Exclude<AirPage, "/members" | "/membership" | "/zoom" | "/account/notifications" | "/account/billing">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/rooms", label: "Rooms" },
+  { to: "/messages", label: "Messages" },
   { to: "/directory", label: "Directory" },
   { to: "/calendar", label: "Calendar" },
   { to: "/account", label: "My profile" },
@@ -60,6 +62,10 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   useButtonSparkles();
   const viewer = useQuery(viewerQuery).data;
   const business = viewer?.business === true;
+  // Private messages: the link is drawn only while they are on and hers to use (the viewer says so), and the unread count only once the
+  // service has answered: a slow or failing service leaves no badge, never an error (messages.server.ts `unread`).
+  const messages = viewer?.messages === true;
+  const unread = useQuery({ ...messagesUnreadQuery, ...(messages ? {} : { enabled: false }) }).data ?? 0;
   // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
   const tier = catalogueNumber !== null ? (business ? "Business" : viewer?.locked?.citywideDirectory ? "Guest" : "Member") : null;
@@ -95,9 +101,12 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
           />
         </div>
         <nav ref={nav} aria-label="Members" className="air-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
-          {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
+          {NAV.filter((l) => l.to === "/messages" ? messages : (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
             // An admin's profile is on her one page, /admin.
-            <NavLink key={l.to} to={admin && l.to === "/account" ? "/admin" : l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
+            <NavLink key={l.to} to={admin && l.to === "/account" ? "/admin" : l.to} current={l.to === (NAV_OF[page] ?? page)}>
+              {l.label}
+              {l.to === "/messages" && unread > 0 && <><Count value={unread} size="sm" className="air-nav-count" /><span className="sr-only">, {unread} unread</span></>}
+            </NavLink>
           ))}
           {/* Once her tier is known, so the word never changes under her. */}
           {(flag || adminRole) && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || adminRole ? "Membership" : "Upgrade"}</NavLink>}

@@ -78,6 +78,12 @@ export const newEventMail = (base: string, first: string, e: { title: string; wh
   text: body(hi(first), "", `${e.title} is on the calendar for ${constellation}: ${e.when}.`, "", `The event: ${base}/events/${e.slug}`),
 });
 
+/** message.received: a private message waits unread. Says who wrote, never what; `path` is the conversation (/messages?c=…). */
+export const messageMail = (base: string, first: string, writer: string, path: string): Mail => ({
+  subject: `${writer} sent you a message`,
+  text: body(hi(first), "", `${writer} sent you a private message on The Women's Collective. We don't put what she wrote in an email.`, "", `Read it and reply: ${base}${path}`),
+});
+
 /** Her daily or weekly summary: each notification she chose to get this way, as its own email would have said it. */
 export const summaryMail = (base: string, first: string, mode: "daily" | "weekly", items: { subject: string; text: string }[], footers: string[]): Mail => ({
   subject: mode === "daily" ? "Your day at The Women's Collective" : "Your week at The Women's Collective",
