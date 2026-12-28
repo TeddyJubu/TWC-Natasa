@@ -58,6 +58,8 @@ export class FakeService {
   offline = false;
   /** `reject`: the service refuses it (a token it won't take); `unreachable`: no road to it, which socket.io retries by itself. */
   socketsDown: false | "reject" | "unreachable" = false;
+  /** A connected socket that, very rarely, never hears an event: while this is on, nothing is pushed. */
+  dropEvents = false;
   connections = 0;
   refused = 0;
   /** Answers to hand out, in order, instead of the real ones, for the next calls to `POST …/messages`. */
@@ -87,6 +89,7 @@ export class FakeService {
     return m;
   }
   emit(users: string[], name: keyof ServerEvents, ...args: unknown[]) {
+    if (this.dropEvents) return;
     for (const s of this.sockets) if (s.connected && users.includes(s.user)) s.fire(name, ...args);
   }
   /** The newest socket of an account. */

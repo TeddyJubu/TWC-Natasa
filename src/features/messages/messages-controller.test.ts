@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeService, PEOPLE } from "@/test/fake-messages";
-import { keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, type ThreadData } from "./messages-controller";
+import { keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, SYNC_MS, type ThreadData } from "./messages-controller";
 import type { Conversation, Message } from "./wire";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); vi.setSystemTime(new Date("2026-12-20T15:00:00Z")); });
@@ -217,7 +217,7 @@ describe("the connection", () => {
     c.stop();
   });
 
-  it("asks every ten seconds while there is no socket, and not once there is", async () => {
+  it("asks every ten seconds while there is no socket, and no longer once there is", async () => {
     const { service, qc, c, start, flush } = await setup();
     service.socketsDown = "unreachable";
     service.say("ines", "me", "one", -9);
@@ -235,8 +235,53 @@ describe("the connection", () => {
     expect(service.connections).toBeGreaterThan(0);
     service.calls.length = 0;
     await vi.advanceTimersByTimeAsync(POLL_MS * 3);
-    expect(service.calls).toHaveLength(0);
+    // not every ten seconds any more: at most the one minute's asking falls in these thirty
+    expect(service.calls.filter((x) => x.path === "/v1/conversations").length).toBeLessThanOrEqual(1);
     c.stop();
+  });
+
+  it("asks again every minute while connected and visible, so an event the socket never delivered still shows", async () => {
+    const { service, qc, c, start } = await setup();
+    service.say("ines", "me", "one", -9);
+    await start();
+    const id = [...service.rooms.keys()][0]!;
+    await c.loadList(); await c.loadThread(id);
+    expect(service.socketOf("me")!.connected).toBe(true);
+    service.dropEvents = true;
+    const lost = service.say("ines", "me", "two", -1); // the socket is up, and never hears it
+    service.dropEvents = false;
+    await vi.advanceTimersByTimeAsync(SYNC_MS - 1_000);
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one"]);
+    service.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(service.calls.some((x) => new RegExp(`messages\\?after=${lost.id - 1}$`).test(x.path))).toBe(true);
+    expect(service.calls.some((x) => x.path === "/v1/conversations")).toBe(true);
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two"]);
+    expect(list(qc)[0]).toMatchObject({ unread: 2, last: { body: "two" } });
+    // asking again with nothing new changes nothing, and a message that did arrive by event is not doubled
+    service.say("ines", "me", "three", 0);
+    await vi.advanceTimersByTimeAsync(SYNC_MS + 100);
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two", "three"]);
+    c.stop();
+  });
+
+  it("does not ask the minute-by-minute while the page is hidden, nor once the controller has stopped", async () => {
+    const { service, c, start } = await setup();
+    service.say("ines", "me", "one", -9);
+    await start();
+    const id = [...service.rooms.keys()][0]!;
+    await c.loadList(); await c.loadThread(id);
+    let visible = false;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (visible ? "visible" : "hidden") });
+    service.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(SYNC_MS * 2 + 100); // hidden under five minutes: the socket stays, nobody asks
+    expect(service.calls).toHaveLength(0);
+    visible = true;
+    c.stop();
+    service.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(SYNC_MS * 2);
+    expect(service.calls).toHaveLength(0);
+    Reflect.deleteProperty(document, "visibilityState");
   });
 
   it("closes the socket after the tab has been hidden five minutes, and opens it again on return, fetching what it missed", async () => {

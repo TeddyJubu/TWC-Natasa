@@ -31,6 +31,8 @@ export class Store<T> {
 export const QUIET_MS = 10_000;
 /** With no socket, how often the page asks. */
 export const POLL_MS = 10_000;
+/** With a socket, how often the page asks anyway: a socket can, very rarely, be connected and still miss an event. */
+export const SYNC_MS = 60_000;
 /** After this many full pages of what was missed, the page reads the newest page afresh instead. */
 const CATCH_UP_PAGES = 10;
 
@@ -72,6 +74,7 @@ export class MessagesController {
   private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private quiet: ReturnType<typeof setTimeout> | undefined;
   private poll: ReturnType<typeof setInterval> | undefined;
+  private sync: ReturnType<typeof setInterval> | undefined;
   private running = false;
   private connected = false;
 
@@ -110,8 +113,8 @@ export class MessagesController {
     this.api.stop();
     this.live.stop();
     document.removeEventListener("visibilitychange", this.onVisible);
-    clearTimeout(this.quiet); clearInterval(this.poll);
-    this.quiet = this.poll = undefined;
+    clearTimeout(this.quiet); clearInterval(this.poll); clearInterval(this.sync);
+    this.quiet = this.poll = this.sync = undefined;
     this.typingTimers.forEach(clearTimeout);
     this.typingTimers.clear();
     this.connected = false;
@@ -125,10 +128,14 @@ export class MessagesController {
     this.quiet = this.poll = undefined;
     this.reconnecting.set(false);
     if (again || this.hasData()) void this.catchUp();
+    // Connected, she still asks once a minute while the page is visible: the list and what is newer than the newest message she has.
+    clearInterval(this.sync);
+    this.sync = setInterval(() => { if (this.connected && this.visible()) void this.catchUp(); }, SYNC_MS);
   }
 
   private onDown() {
     this.connected = false;
+    clearInterval(this.sync); this.sync = undefined;
     if (!this.running) return;
     this.quiet ??= setTimeout(() => { if (!this.connected) this.reconnecting.set(true); }, QUIET_MS);
     this.poll ??= setInterval(() => { if (!this.connected && this.visible()) void this.catchUp(); }, POLL_MS);
