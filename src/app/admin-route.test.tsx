@@ -639,6 +639,20 @@ describe("/admin", () => {
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Nell Ames"]);
     });
 
+    it("a draft account says it waits for its owner, offers no decision, and has its own filter", () => {
+      renderAdmin({ members: [member("d1", "Dora Finch", { status: "pending", draft: true, directory_visible: false, catalogue_number: null }), member("p1", "Pia Baker", { status: "pending" })] });
+      const all = card("All members");
+      const row = (name: string) => within(all).getByRole("rowheader", { name }).closest("tbody")!;
+      expect(within(row("Dora Finch")).getByText("Draft account")).toBeTruthy();
+      expect(within(row("Dora Finch")).getByText(/Private until its owner accepts it/)).toBeTruthy();
+      expect(within(row("Dora Finch")).queryByRole("button", { name: /Approve|Decline/ })).toBeNull();
+      expect(within(row("Pia Baker")).getByRole("button", { name: /Approve/ })).toBeTruthy();
+      chooseValue(within(all).getByLabelText("Status"), "draft");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Dora Finch"]);
+      chooseValue(within(all).getByLabelText("Status"), "pending");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Pia Baker"]);
+    });
+
     it("removes an imported record only once the admin confirms, and says why when it is refused (task M-9b)", async () => {
       renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
       const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tbody")!;

@@ -95,7 +95,7 @@ const conOf = ({ m, application }: ReturnType<typeof members>[number]) => conOfM
 const memberRow = (entry: ReturnType<typeof members>[number]) => {
   const { m, application, standing } = entry;
   return {
-    id: m.id, full_name: m.full_name, email: m.email, application_email: m.applicationEmail, status: m.status,
+    id: m.id, full_name: m.full_name, email: m.email, application_email: m.applicationEmail, status: m.status, draft_account: !!m.draft,
     tier: m.tier, tier_source: standing?.tierSource ?? null, founding_cohort: standing?.cohort ?? null, nonprofit_verified_at: standing?.nonprofitVerifiedAt ?? null,
     plan: planOf(application?.answers), neighborhood: m.neighborhood, constellation: named(conOf(entry)),
     business: m.business, role_title: m.role_title, specialty: m.specialty, listed: m.directory_visible, has_photo: m.avatar_path !== null,

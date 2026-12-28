@@ -121,7 +121,7 @@ export function draftFromApplication(
 export function prefillProfileFromApplication(
   db: DB,
   profileId: string,
-  opts: { fromApproval?: boolean } = {},
+  opts: { fromApproval?: boolean; /** An approved application not linked to her yet: a draft account's (draft-accounts.ts). */ applicationId?: string } = {},
 ): void {
   const profile = db.prepare(
     `select full_name, role_title, business, neighborhood, specialty, bio, looking_for, website,
@@ -139,8 +139,8 @@ export function prefillProfileFromApplication(
 
   const app = db.prepare(
     `select full_name, neighborhood, answers from applications
-     where user_id = ? and status = 'approved' order by created_at desc, id desc limit 1`,
-  ).get(profileId) as AppRow | undefined;
+     where ${opts.applicationId ? "id" : "user_id"} = ? and status = 'approved' order by created_at desc, id desc limit 1`,
+  ).get(opts.applicationId ?? profileId) as AppRow | undefined;
   if (!app) return;
 
   let answers: unknown = {};
