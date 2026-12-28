@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
+import { Refusal } from "@/app/refusal";
 import { Avatar, Button, Chip, Count, Empty, Flag, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, Portrait, QueryGate, Skeleton, Stamp, Stat, Table } from "@/ui";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -116,6 +117,12 @@ describe("a read that failed", () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
   it("without a way to retry has no button", () => {
+    cleanup();
+    render(<LoadError message="We couldn’t load your feed right now." error={new Refusal("Please sign in.", 401, "UNAUTHENTICATED")} onRetry={() => undefined} />);
+    expect(screen.getByRole("alert").textContent).toBe("You’ve been signed out.");
+    expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toMatch(/^\/auth\?next=/);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    cleanup();
     render(<LoadError message="No." />);
     expect(screen.queryByRole("button")).toBeNull();
   });

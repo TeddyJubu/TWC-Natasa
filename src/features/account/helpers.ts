@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { UNREACHABLE } from "@/app/api";
+import { isSignedOut } from "@/app/refusal";
 import type { Profile } from "@/features/members/queries";
 import type { ProfilePatch } from "@/features/members/mutations";
 
@@ -12,6 +13,8 @@ export const hoodStyle = (color?: string) => (color ? ({ "--hood": color } as Re
  */
 export const errorMessage = (error: unknown) =>
   error instanceof TypeError && /fetch|network|load failed/i.test(error.message) ? UNREACHABLE
+    // Her session ended elsewhere (a password changed on another device): what she typed stays on the page.
+    : isSignedOut(error) ? "You’ve been signed out. Log in again in another tab, then try again here: what you typed stays."
     : (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 
 /** The draft's fields that differ from the saved profile, text trimmed: exactly what Save sends. */

@@ -138,4 +138,8 @@ function refundQueuedElsewhere(db: DB, row: OneOffRow, reason: string | null) {
   logAudit(db, { actor: null, kind: "donation.refund_queued", subject: memberOf(row), detail: { payment: row.id, cents: row.cents, reason } });
 }
 
-export const donationPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere };
+function partlyRefunded(db: DB, row: OneOffRow, refunded: number) {
+  logAudit(db, { actor: null, kind: "donation.partly_refunded", subject: memberOf(row), detail: { payment: row.id, cents: row.cents, refunded } });
+}
+
+export const donationPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere, partlyRefunded };

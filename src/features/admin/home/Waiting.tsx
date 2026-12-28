@@ -30,7 +30,7 @@ export function Waiting() {
   const missing = KIND_LIST.filter((kind) => lists[kind].data === undefined);
   const failing = KIND_LIST.filter((kind) => lists[kind].isError);
   const read = {
-    data: missing.length ? undefined : true, isError: failing.length > 0,
+    data: missing.length ? undefined : true, isError: failing.length > 0, error: failing.length ? lists[failing[0]!].error : null,
     refetch: () => Promise.all([...new Set([...missing, ...failing])].map((kind) => lists[kind].refetch())),
   };
   return (

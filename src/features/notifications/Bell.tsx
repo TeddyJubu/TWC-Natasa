@@ -39,6 +39,12 @@ const target = (link: string) => {
   return { to: url.pathname, ...(Object.keys(search).length ? { search } : {}), hash: url.hash ? url.hash.slice(1) : undefined };
 };
 
+/** A link to the section already in the address moves nothing by itself: she has scrolled away, so the page goes back to it. */
+const again = (link: string) => {
+  const { pathname, search, hash } = window.location;
+  if (hash && link === pathname + search + hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: "start" });
+};
+
 export function NotificationBell({ className }: { className?: string }) {
   const [open, setOpen] = React.useState(false);
   const bell = useQuery(bellQuery);
@@ -85,6 +91,7 @@ export function NotificationBell({ className }: { className?: string }) {
             </TextButton>
           )}
         </div>
+        {mark.isError && "all" in mark.variables && unread > 0 && <p role="alert" className="air-bell-note">We couldn’t mark them read. Please try again.</p>}
         {bell.isError && !bell.data ? <p role="alert" className="air-bell-note">We couldn’t load your notifications.</p>
           : !bell.data ? <p role="status" className="air-bell-note">Loading…</p>
           : items.length === 0 ? <p className="air-bell-note"><strong>Nothing yet.</strong> We’ll put news for you here.</p>
@@ -99,7 +106,7 @@ export function NotificationBell({ className }: { className?: string }) {
                   time={<time dateTime={new Date(n.at).toISOString()} title={when(n.at)}>{now === null ? when(n.at) : ago(new Date(n.at).toISOString(), now)}</time>}
                   unread={!n.read}
                   landing={!n.read && n.at > seen}
-                  onClick={() => { if (!n.read) mark.mutate({ ids: [n.id] }); change(false); }}
+                  onClick={() => { if (!n.read) mark.mutate({ ids: [n.id] }); change(false); again(n.link); }}
                 >
                   {n.text}
                 </FeedCard>

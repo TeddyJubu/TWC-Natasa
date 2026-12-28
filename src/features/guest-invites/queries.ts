@@ -1,4 +1,6 @@
+import * as React from "react";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { newAttempt } from "@/app/api";
 import { acceptGuestInviteFn, adminGuestWaiverFn, bringGuestFn, inviteGuestFn, openGuestInviteFn, setGuestWaiverFn, withdrawGuestFn } from "./fns";
 import type { AdminGuestWaiver, BringGuestView, GuestInviteView } from "./guest-invites";
 
@@ -40,8 +42,10 @@ export function useWithdrawGuest(eventUid: string) {
 
 export function useAcceptGuestInvite(token: string) {
   const qc = useQueryClient();
+  // One mark for her page: pressed again after a lost answer, it is the same acceptance.
+  const [attempt] = React.useState(newAttempt);
   return useMutation({
-    mutationFn: (waiver: string): Promise<{ emailed: boolean }> => acceptGuestInviteFn({ data: { token, waiver } }),
+    mutationFn: (waiver: string): Promise<{ emailed: boolean }> => acceptGuestInviteFn({ data: { token, waiver, attempt } }),
     // A changed waiver is shown again to read; anything else leaves the page as it is.
     onError: (error) => { if ((error as { code?: string }).code === "WAIVER_CHANGED") void qc.invalidateQueries({ queryKey: ["guest-invites", "link", token] }); },
   });

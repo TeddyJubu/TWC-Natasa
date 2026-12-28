@@ -112,7 +112,7 @@ function CalendarPage() {
                 waits for the month (AirShell's `waiting`). */}
             {!known ? <Loading /> : (
               <>
-                {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => cal.refetch()} className="mb-6" />}
+                {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." error={cal.error} onRetry={() => cal.refetch()} className="mb-6" />}
                 {month
                   ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle lead={tabs} categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
                   : <MonthCalendarPlaceholder month={thisMonth} lead={tabs} />}

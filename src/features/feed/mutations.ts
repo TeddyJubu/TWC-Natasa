@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { postApi } from "@/app/api";
+import { postOnce, sendOnce } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
@@ -56,7 +56,7 @@ export function useCreatePost() {
       if (mentions?.length) form.set("mentions", JSON.stringify(mentions));
       if (quote) form.set("quote", quote);
       if (poll) form.set("poll", JSON.stringify(poll));
-      return postApi<{ id: string }>("/api/feed", form);
+      return postOnce<{ id: string }>("/api/feed", form);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["feed"] }),
     // Refused because her constellation isn't the one named: the feed is read again, so the composer names the new one.
@@ -76,7 +76,8 @@ export function useLove(postId: string) {
 export function useReply(postId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ body, mentions }: { body: string; mentions?: number[] }) => replyFn({ data: { postId, body, ...(mentions?.length ? { mentions } : {}) } }),
+    mutationFn: ({ body, mentions }: { body: string; mentions?: number[] }) =>
+      sendOnce(`reply:${postId}`, (attempt) => replyFn({ data: { postId, body, attempt, ...(mentions?.length ? { mentions } : {}) } })),
     onSuccess: (replies) => patchPost(qc, postId, (p) => ({ ...p, replies })),
     onError: goneToo(qc, postId),
   });

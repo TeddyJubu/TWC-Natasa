@@ -22,11 +22,11 @@ import { formatDate, humanizeKey, LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, typ
 
 // ---------- Shared states ----------
 
-type Loadable = { data: unknown; isError: boolean; refetch: () => unknown };
+type Loadable = { data: unknown; isError: boolean; error?: unknown; refetch: () => unknown };
 
 /** Names come from the members list; say so (with Try again) when it fails, rather than guessing. */
 export function NamesError({ members }: { members: Loadable }) {
-  return members.isError ? <LoadError message="We couldn’t load member names right now." onRetry={() => members.refetch()} /> : null;
+  return members.isError ? <LoadError message="We couldn’t load member names right now." error={members.error} onRetry={() => members.refetch()} /> : null;
 }
 
 /** What a change refused, in one line where it was asked: announced once, its words in wine. */
@@ -61,7 +61,7 @@ export function Item({ headingId, title, status, details, children }: {
           words would be narrower than 18rem (a phone) does the chip go under them. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-0.5">
-          <h3 id={headingId} className="text-base font-medium break-words text-ink">{title}</h3>
+          <h3 id={headingId} tabIndex={-1} className="outline-none text-base font-medium break-words text-ink">{title}</h3>
           {details}
         </div>
         <StatusChip status={status} />
@@ -167,8 +167,8 @@ export function DecisionMails({ name, welcome, decline, resendable = true }: Per
 }
 
 /** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
-export function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
-  return query.isError ? <LoadError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => query.refetch()} /> : null;
+export function MailsError({ query }: { query: { isError: boolean; error?: unknown; refetch: () => unknown } }) {
+  return query.isError ? <LoadError message="We couldn’t load the decision emails’ delivery states right now." error={query.error} onRetry={() => query.refetch()} /> : null;
 }
 
 
@@ -177,11 +177,12 @@ export function MailsError({ query }: { query: { isError: boolean; refetch: () =
  * approval that writes a welcome says where it goes (ADM-7), as Decline's dialog shows its email, or that the welcome
  * is paused and nobody is emailed.
  */
-function decisionConfirm(label: string, status: string, subject: string, welcomeTo: string | null | undefined, welcomePaused: boolean): string {
+function decisionConfirm(label: string, status: string, subject: string, welcomeTo: string | null | undefined, welcomePaused: boolean, approveNote?: string): string {
+  const also = approveNote ? ` ${approveNote}` : "";
   if (status === "pending") return `Undo decline for ${subject}? She’ll go back to pending.`;
-  if (status === "approved" && welcomeTo && welcomePaused) return `${label} ${subject}? The welcome email is paused, so none is sent.`;
-  if (status === "approved" && welcomeTo) return `${label} ${subject}? We’ll email the welcome to ${welcomeTo}.`;
-  return `${label} ${subject}?`;
+  if (status === "approved" && welcomeTo && welcomePaused) return `${label} ${subject}? The welcome email is paused, so none is sent.${also}`;
+  if (status === "approved" && welcomeTo) return `${label} ${subject}? We’ll email the welcome to ${welcomeTo}.${also}`;
+  return `${label} ${subject}?${status === "approved" ? also : ""}`;
 }
 
 
@@ -189,12 +190,14 @@ function decisionConfirm(label: string, status: string, subject: string, welcome
  * Buttons for every outcome except the current one; confirm first (CRM-071); disabled while a change is in flight.
  * With `declineTo` (a person, not a booking), Decline opens the dialog that shows the email and makes sending it a choice.
  */
-export function Decisions<S extends string, C extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, children }: {
+export function Decisions<S extends string, C extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, approveNote, children }: {
   current: C; options: { status: S; label: string }[]; subject: string; pending: boolean;
   /** `was` is `current` as it stood when she pressed, however long the question stayed open: what she decided on. */
   onDecide: (status: S, was: C, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null; memberId?: string };
   /** Where Approve's welcome is written: the application it is decided on. */
   welcomeTo?: string | null;
+  /** What else Approve does, said in its question. */
+  approveNote?: string;
   /** More buttons for the same row, after the decisions. */
   children?: React.ReactNode;
 }) {
@@ -214,7 +217,7 @@ export function Decisions<S extends string, C extends string>({ current, options
           busy={pending && pressed === o.status}
           onClick={() => {
             if (declineTo && o.status === "declined") setDeclining({ status: o.status, was: current });
-            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo, welcomePaused), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status, current); } });
+            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo, welcomePaused, approveNote), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status, current); } });
           }}
         >
           {o.label}
@@ -470,7 +473,7 @@ export function AnswerList({ entries }: { entries: AnswerEntry[] }) {
       {entries.map((e) => (
         <React.Fragment key={e.key}>
           <dt className="text-[13px] text-app-muted">{e.label}</dt>
-          <dd className="text-sm break-words text-ink"><AnswerValue value={e.value} /></dd>
+          <dd className="text-sm break-words whitespace-pre-line text-ink"><AnswerValue value={e.value} /></dd>
         </React.Fragment>
       ))}
     </dl>

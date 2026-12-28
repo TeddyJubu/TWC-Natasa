@@ -13,7 +13,7 @@ import {
   AUTOMATION_CHANGED, SWITCHED_CHANGED, GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
 } from "./automations.server";
 import { advanceRuns, APPROVED_SUBJECT, eventTopicOf, startAutomations, startRuns, stopAutomations, topicOf } from "./engine.server";
-import type { Graph } from "./graph";
+import { LIMITS, type Graph } from "./graph";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADA, ANA, BEA, CY, PEN] = ["ad", "a1", "b1", "c1", "e1"].map(id);
@@ -224,6 +224,11 @@ describe("the admin's functions", () => {
     const { id: copy } = duplicateAutomation(admin(), { id: aid });
     expect(getAutomation(admin(), { id: copy })).toMatchObject({ name: "Welcome (copy)", status: "draft", active: 0 });
     expect(runsOf(copy)).toEqual([]);
+    db.prepare("update automations set name = ? where id = ?").run("é".repeat(LIMITS.name), copy);
+    const { id: long } = duplicateAutomation(admin(), { id: copy });
+    expect(getAutomation(admin(), { id: long })!.name).toBe(`${"é".repeat(LIMITS.name - 7)} (copy)`);
+    db.prepare("delete from automations where id = ?").run(long);
+    db.prepare("update automations set name = 'Welcome (copy)' where id = ?").run(copy);
     const list = listAutomations(admin());
     expect(list.map((a) => [a.name, a.status, a.active, a.finished, a.emails])).toEqual([["Welcome (copy)", "draft", 0, 0, 0], ["Welcome", "on", 1, 0, 1]]);
   });
@@ -587,6 +592,17 @@ describe("manual enrolment and the member picker", () => {
     vi.runOnlyPendingTimers();
     expect(runsOf(aid)[0]).toMatchObject({ node_id: "w" });
     expect(mails().map((m) => m.subject)).toEqual(["Welcome, Cy"]);
+  });
+});
+
+describe("a member with no neighborhood yet", () => {
+  it("gets the band of the area her application came through, as the site shows it", () => {
+    make(welcome());
+    run("update profiles set neighborhood = null where id = ?", ANA);
+    run("insert into applications (id, user_id, full_name, email, neighborhood, answers) values ('app-ana', ?, 'Ana Lima', ?, 'Park Slope', ?)", ANA, `${ANA}@x.test`, JSON.stringify({ area: "brownstone-brooklyn" }));
+    approve(ANA);
+    advanceRuns(db, T0);
+    expect(JSON.parse(get<{ look: string }>("select look from outbox where kind = 'email' order by id").look)).toMatchObject({ hood: "sb" });
   });
 });
 

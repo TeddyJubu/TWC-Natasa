@@ -51,6 +51,13 @@ describe("who may ask whom", () => {
     throws(() => bookCoffee(as(GIA), { member: num(ANA) }), /Member/);
     expect(mails()).toEqual([]);
   });
+  it("answers one sent again after a lost answer as the first, once, and a new ask to her as too soon", () => {
+    const ask = { member: num(ANA), note: "Hello", attempt: "a1b2c3d4-e5f6-7890" };
+    expect(bookCoffee(as(CORA), ask)).toEqual({ sent: true });
+    expect(bookCoffee(as(CORA), ask)).toEqual({ sent: true });
+    expect(mails()).toHaveLength(1);
+    throws(() => bookCoffee(as(CORA), { ...ask, attempt: "another-attempt-0002" }), /recently/);
+  });
   it("asks only a listed member, never herself, with a short note", () => {
     throws(() => bookCoffee(as(CORA), { member: num(DORA) }), /couldn’t find/);
     throws(() => bookCoffee(as(CORA), { member: num(CORA) }), /your own profile/);

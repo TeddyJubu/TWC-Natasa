@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { postApi } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { useNarrow } from "@/app/layout/narrow";
 import { askConfirm } from "@/app/layout/confirm";
+import { errorMessage as messageOf } from "@/features/account/helpers";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { copySlug, placeFields } from "./event-copy";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
@@ -25,7 +27,6 @@ import {
   Button, ButtonLink, ConfirmDialog, CopyButton, Field, FileButton, type FilterOption, FilterPills, FormAlert, Input, Notice, Pager, QueryGate, Select, Table, Textarea, useToast,
 } from "@/ui";
 
-const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 
 // Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
@@ -263,6 +264,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   // Edited since it opened, was saved or took the latest copy: what the admin typed, not what the form follows by itself.
   // Counted, so a save clears it only when nothing was typed while it was on its way (that typing is still unsaved).
   const [edited, setEdited] = React.useState(false);
+  const [uploading, setUploading] = React.useState(false);
   const edits = React.useRef(0);
   const sentAt = React.useRef(0);
   const sentD = React.useRef(d);
@@ -382,7 +384,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         <p className="text-sm">Filled in from its old location, “{base.location}”. Check these before you save: what you save here is what visitors are shown.</p>
       )}
       {d.mode !== "online" && text("address", "Address", "Shown to everyone, with a map link.", d.mode === "hybrid")}
-      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it.")}
+      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it; with tickets sold here, only ticket holders and whoever you add.")}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field announce={false} label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
           {(p) => (
@@ -397,7 +399,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </Field>
       </div>
       {text("coverImageUrl", "Cover image address", "An https:// image link, or upload one below.")}
-      <CoverUpload stored={event?.coverImageUrl} onUploaded={(url) => set("coverImageUrl", url)} />
+      <CoverUpload stored={event?.coverImageUrl} onUploaded={(url) => set("coverImageUrl", url)} onBusy={setUploading} />
       <Field announce={false} label="Who can see it" hint={VISIBILITY_HINT[d.visibility]} error={errors.visibility}>
         <Select value={d.visibility} onValueChange={(v) => set("visibility", v as EventVisibility)}>
             {EVENT_VISIBILITIES.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}
@@ -445,7 +447,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           </Notice>
         )}
         {save.isError && !moved && <FormAlert className="w-full">{messageOf(save.error)}</FormAlert>}
-        <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={moved}>{event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</Button>
+        <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={moved || uploading}>{event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</Button>
       </div>
       {toastNode}
     </form>
@@ -458,13 +460,14 @@ const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
  * Uploads a cover to the site (shrunk in the browser first, checked and stripped on the server) and puts its address
  * in the field above; Save keeps it. No preview: the page shows the cover once the event is saved.
  */
-function CoverUpload({ onUploaded, stored }: { onUploaded: (url: string) => void; /** The saved event's cover: once it is the one uploaded, nothing is left to save. */ stored?: string | null }) {
+function CoverUpload({ onUploaded, onBusy, stored }: { onUploaded: (url: string) => void; /** Save waits for it: an event saved meanwhile would have no cover. */ onBusy: (busy: boolean) => void; /** The saved event's cover: once it is the one uploaded, nothing is left to save. */ stored?: string | null }) {
   const id = React.useId();
   const [state, setState] = React.useState<{ busy?: boolean; name?: string; url?: string; error?: string }>({});
   const pick = async (picked: File | undefined) => {
     if (!picked) return;
     if (!COVER_TYPES.includes(picked.type)) return setState({ error: "Please choose a JPG, PNG or WebP image." });
     setState({ busy: true, name: picked.name });
+    onBusy(true);
     try {
       const file = await resizeImage(picked, FEED_RESIZE);
       if (file.size > 5 * 1024 * 1024) throw new Error("That image is over 5 MB. Please choose a smaller one.");
@@ -476,6 +479,8 @@ function CoverUpload({ onUploaded, stored }: { onUploaded: (url: string) => void
       setState({ name: picked.name, url });
     } catch (error) {
       setState({ error: messageOf(error) });
+    } finally {
+      onBusy(false);
     }
     return undefined;
   };
@@ -549,7 +554,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
   const emails = !ended && !nobody;
   return (
     <>
-      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => setOpen(true)}>{finish ? "Finish cancelling" : "Cancel event"}</Button>}
+      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => { cancel.reset(); setOpen(true); }}>{finish ? "Finish cancelling" : "Cancel event"}</Button>}
       <ConfirmDialog
         form open={open} title={finish ? `Finish cancelling ${event.title}?` : `Cancel ${event.title}?`} confirmLabel={emails ? (finish ? "Email everyone" : "Cancel and email") : finish ? "Finish cancelling" : "Cancel event"} cancelLabel={finish ? "Not now" : "Keep it"} danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
@@ -591,7 +596,7 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
   };
   return (
     <>
-      <Button size="compact" onClick={() => setOpen(true)}>Add an RSVP</Button>
+      <Button size="compact" onClick={() => { add.reset(); setOpen(true); }}>Add an RSVP</Button>
       <ConfirmDialog form open={open} title="Add an RSVP" confirmLabel="Add RSVP" cancelLabel="Close" busy={add.isPending} error={add.isError && messageOf(add.error)} onClose={() => setOpen(false)} onConfirm={submit}>
         <p className="text-sm">An email that already answered is updated.</p>
         <Field label="Name" required error={errors.name}><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
@@ -678,10 +683,23 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   const list = useQuery({ ...adminCalWaitlistQuery(event.uid), retry: false });
   const narrow = useNarrow();
   const add = useMutation({
-    mutationFn: (person: { name: string; email: string }) =>
-      addCalRsvpFn({ data: { uid: event.uid, rsvp: { ...person, status: "GOING" }, ...(business ? { business } : {}) } }),
-    onSuccess: () => invalidateCal(queryClient),
+    mutationFn: ({ over, ...person }: { name: string; email: string; over: boolean }) =>
+      addCalRsvpFn({ data: { uid: event.uid, rsvp: { ...person, status: "GOING" }, waitlisted: true, ...(over && { over }), ...(business ? { business } : {}) } }),
+    // A refusal too: she may have left the list, which is then read again.
+    onSettled: () => invalidateCal(queryClient),
   });
+  const noRoom = event.capacity !== null && event.spotsLeft !== null && event.spotsLeft < 1;
+  const addAsGoing = async (r: { name: string; email: string }) => {
+    const ask = () => askConfirm(`This event is full. Add ${r.name} anyway, over its ${event.capacity === null ? "" : `${event.capacity} `}spots?`, "Add as going");
+    const person = { name: r.name, email: r.email };
+    if (noRoom && !(await ask())) return;
+    add.mutate({ ...person, over: noRoom }, {
+      // It filled up since this page was drawn: the same question, then her answer.
+      onError: (error) => {
+        if (!noRoom && error instanceof Refusal && error.code === "EVENT_FULL") void ask().then((yes) => { if (yes) add.mutate({ ...person, over: true }); });
+      },
+    });
+  };
   const rows = list.data ?? [];
   return (
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
@@ -707,7 +725,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
                 {!event.rsvp && event.status !== "CANCELLED" && (
                   <Button
                     variant="outline" size="compact" busy={add.isPending && add.variables?.email === r.email} busyLabel="Adding…"
-                    disabled={add.isPending && add.variables?.email !== r.email} onClick={() => add.mutate({ name: r.name, email: r.email })}
+                    disabled={add.isPending && add.variables?.email !== r.email} onClick={() => void addAsGoing(r)}
                   >
                     Add as going<span className="sr-only">: {r.name}</span>
                   </Button>

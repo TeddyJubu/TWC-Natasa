@@ -7,6 +7,7 @@ import { tx, type DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { checkEventRequest, type EventRequest } from "./event-request";
 import { eventFacts } from "./inbox-kinds";
@@ -138,17 +139,24 @@ const limits: Record<InboxForm, ReturnType<typeof rateLimit>> = {
   event: rateLimit(5, 10 * 60 * 1000),
 };
 
+/** A message whose answer was lost, sent again, is one message. */
+const once = replays<void>();
+
 /** POST /api/contact, /api/partnerships or /api/event-requests (JSON, ≤ 16 KB): size and the per-IP limit are checked before the body is read. */
 export function inboxRequest(c: Ctx, request: Request, kind: InboxForm): Promise<Response> {
   return respond(async () => {
     checkSize(request, 16 * 1024);
-    if (!limits[kind](clientIp(request.headers))) throw new HttpError("Too many messages from here. Please try again later.", 429);
+    const key = request.headers.get("idempotency-key");
+    const count = () => { if (!limits[kind](clientIp(request.headers))) throw new HttpError("Too many messages from here. Please try again later.", 429); };
+    // One already stored and sent again is answered, never counted; the same key with other words is counted below.
+    const again = once.has(key, [kind]);
+    if (!again) count();
     let input: unknown;
     try {
       input = await request.json();
     } catch {
       throw bad("message");
     }
-    receiveMessage(c, kind, input);
+    once(key, [kind], input, () => { if (again) count(); receiveMessage(c, kind, input); });
   });
 }

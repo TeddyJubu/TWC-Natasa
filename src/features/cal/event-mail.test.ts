@@ -3,6 +3,7 @@ import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import { addAdminRsvp, adminEvent, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
+import { refundEventTickets } from "@/features/tickets/queue.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
 import { checkEvent } from "./types";
@@ -75,6 +76,22 @@ describe("moving an event", () => {
     expect(text("dee@x.test")).toContain("You’re still on the waitlist, not on the list of who’s going");
     expect(text("fran@x.test")).toContain("Your invitation still stands: accept it with the link in the email that invited you.");
     for (const to of ["dee@x.test", "fran@x.test"]) expect(text(to)).not.toContain("Your answer still stands");
+    // Each is told why she is written to: Fran never said she was coming.
+    expect(text("ana@x.test")).toContain("because you RSVP'd to this event");
+    expect(text("fran@x.test")).toContain("because a member invited you to this event.");
+  });
+
+  it("sends a ticket holder to where she can change her answer: her account, or the link in her confirmation, never the event page", async () => {
+    const add = (id: string, email: string, kind: string) => db.prepare(
+      "insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at, paid_at) values (?, 'e1', ?, 'T', ?, 3000, 'seated', 0, 0, 1)").run(id, email, kind);
+    add("ticket-ana-000001", "ana@x.test", "member");
+    add("ticket-bea-000001", "bea@x.test", "guest");
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    await settled();
+    const text = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(text("ana@x.test")).toContain("Your ticket still stands. If you can't make it now, say so on your account: https://club.test/account");
+    expect(text("bea@x.test")).toContain("change it with the link in the email that confirmed your answer");
+    for (const to of ["ana@x.test", "bea@x.test"]) expect(text(to)).not.toContain("on the event page");
   });
 
   it("emails Going, Maybe and the waitlist once each, never Can't go", async () => {
@@ -155,6 +172,27 @@ describe("moving an event", () => {
     expect(await save(2, { visibility: "public" })).toBe(3);
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
     expect(await save(3, { description: "Bring a dish" })).toBe(0);
+  });
+
+  it("a cancel after a draft's move names the plan its people were told, not one they never heard of", async () => {
+    current = stored({ location: "The library" });
+    const known = current.startTime;
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime: future(9), endTime: future(9.1), title: "A new name" } });
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await settled();
+    const text = send.mock.calls.find((c) => c[0].to === "ana@x.test")![0].text as string;
+    const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: current.timeZone });
+    expect(text).toContain(day(known));
+    expect(text).not.toContain(day(current.startTime));
+    expect(text).not.toContain("A new name");
+  });
+
+  it("an event that is over, drafted and given a new day, tells nobody who came to the last one", async () => {
+    current = stored({ startTime: future(-3), endTime: future(-2.9) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime: future(3), endTime: future(3.1) } });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 2, event: { visibility: "public" } })).notified).toBe(0);
   });
 
   it("tells nobody when a draft comes back as it was", async () => {
@@ -358,6 +396,34 @@ describe("a stored mail that no longer holds is never sent (audit A-06, task E-1
     expect(queued.map((r) => [r.actor_id, JSON.parse(r.detail).reason])).toEqual([[ADMIN, "event_cancelled"], [ADMIN, "event_cancelled"]]);
   });
 
+  it("an event hidden from its buyers stops the payment pages still open for them, never a ticket already paid", async () => {
+    const add = (id: string, email: string, kind: string, status: string) => db.prepare(
+      "insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at, paid_at) values (?, 'e1', ?, 'T', ?, 3000, ?, 0, 0, ?)").run(id, email, kind, status, status === "open" ? null : 1);
+    add("ticket-mem-000001", "mem@x.test", "member", "open");
+    add("ticket-vis-000001", "vis@x.test", "guest", "open");
+    add("ticket-paid-00001", "paid@x.test", "guest", "seated");
+    const rows = () => db.prepare("select email, status, last_error from event_tickets order by email").all().map((r) => ({ ...r }));
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({}), visibility: "members" } });
+    expect(rows()).toEqual([
+      { email: "mem@x.test", status: "open", last_error: null }, { email: "paid@x.test", status: "seated", last_error: null }, { email: "vis@x.test", status: "expired", last_error: "event_closed" },
+    ]);
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { ...input({}), visibility: "draft" } });
+    expect(rows()[0]).toEqual({ email: "mem@x.test", status: "expired", last_error: "event_closed" });
+    expect(rows()[1]).toMatchObject({ status: "seated" });
+  });
+
+  it("a cancel mail names what is left of a ticket refunded in part, and both of two (an earlier one's refund had failed)", () => {
+    const text = (refund: { cents: number; price: number; tickets: number }) => cancelledMail({ title: "Supper", slug: "supper", startTime: future(2), endTime: future(2.1), timeZone: "America/New_York", location: null }, { name: "Ana", email: "a@x.test" }, "", refund).text;
+    expect(text({ cents: 1000, price: 3000, tickets: 1 })).toContain("The remaining $10 of your $30 ticket is refunded; it reaches your card");
+    expect(text({ cents: 6000, price: 6000, tickets: 2 })).toContain("Your 2 tickets are refunded: $60 in all; it reaches your card");
+    const add = (id: string, status: string, refunded: number) => db.prepare(
+      "insert into event_tickets (id, event_uid, email, name, kind, cents, refunded_cents, status, refund_reason, created_at, expires_at, paid_at) values (?, 'e9', 'ana@x.test', 'Ana', 'guest', 3000, ?, ?, ?, 0, 0, 1)",
+    ).run(id, refunded, status, status === "refund_failed" ? "dashboard" : null);
+    add("ticket-two-000001", "refund_failed", 1000);
+    add("ticket-two-000002", "seated", 0);
+    expect(refundEventTickets(db, "e9", null, 1).told.get("ana@x.test")).toEqual({ name: "Ana", cents: 5000, price: 6000, tickets: 2 });
+  });
+
   it("a cancel that emails nobody logs that no note went, whatever was typed", async () => {
     current = stored({ startTime: future(-2), endTime: future(-1.9) });
     await cancelAdminEvent(ctx(), { uid: "e1", note: "Rain, sorry" });
@@ -428,6 +494,10 @@ describe("cancelling an event", () => {
     expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(5);
     await settled();
     expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "fran@x.test", "mia@x.test"]);
+    const text = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(text("ana@x.test")).toContain("because you RSVP'd to this event");
+    expect(text("fran@x.test")).toContain("because a member invited you to this event.");
+    expect(text("mia@x.test")).toContain("because you invited a guest to this event.");
   });
 
   it("emails nobody when the event had already ended", async () => {

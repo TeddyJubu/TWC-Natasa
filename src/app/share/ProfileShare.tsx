@@ -71,7 +71,7 @@ function ShareDialog({ name, catalogueNumber, slug, onClose }: ProfileShareProps
   return (
     <Dialog
       size="sm" onClose={onClose} title={<>Share {name}’s profile</>}
-      description="Only signed-in members can open her page: anyone else who follows the link is told the page isn’t there."
+      description="Only signed-in members who can see her in the directory can open her page: anyone else who follows the link is told the page isn’t there."
     >
       <figure className="mx-auto w-[min(260px,100%)] bg-white p-3 text-center shadow-[inset_0_0_0_1px_var(--bl-air-line)]">
         <svg viewBox={`0 0 ${code.size + 8} ${code.size + 8}`} role="img" aria-label={`QR code for ${url}`} className="block h-auto w-full" shapeRendering="crispEdges">

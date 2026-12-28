@@ -1,7 +1,7 @@
 // The members' Zoom calendar: its shapes, its limits and its words for a month and a day (client-safe). A month is
 // 'YYYY-MM', a day 'YYYY-MM-DD' and a time 'HH:MM', all New York's; the club's Zooms have no set weekday or number a
 // month, so nothing here says one.
-import { monthKey, shiftMonth } from "@/features/cal/time";
+import { dayKey, monthKey, shiftMonth } from "@/features/cal/time";
 
 export const ZOOM_ZONE = "America/New_York";
 /** How many months ahead a member can ask for. */
@@ -32,6 +32,8 @@ export type AdminZoomHost = {
 };
 
 /** This month in New York. */
+/** Today in New York, "2026-12-24". */
+export const zoomToday = (now = new Date()) => dayKey(now.toISOString(), ZOOM_ZONE);
 export const thisMonth = (now = new Date()) => monthKey(now.toISOString(), ZOOM_ZONE);
 /** The months a member can ask for: the twelve after this one. */
 export const openMonths = (now = new Date()): string[] => Array.from({ length: MONTHS_AHEAD }, (_, i) => shiftMonth(thisMonth(now), i + 1));

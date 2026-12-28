@@ -42,6 +42,15 @@ beforeEach(() => {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Pen', 'pen@x.test', 1, ?, ?)`, PEN, now(), now());
 });
 
+describe("a new listing sent again after a lost answer", () => {
+  it("is one listing, with her newer words, or a new one when the first has gone", () => {
+    const again = (title: string) => saveMarketItem(as(ANA), { kind: "give", title, attempt: "b".repeat(32) }, NOON).items.map((i) => i.title);
+    expect([again("Linen"), again("Linen"), again("Linen cloth")]).toEqual([["Linen"], ["Linen"], ["Linen cloth"]]);
+    deleteMarketItem(as(ANA), { id: ownMarket(as(ANA), NOON).items[0]!.id }, NOON);
+    expect(again("Linen napkins")).toEqual(["Linen napkins"]);
+  });
+});
+
 describe("who reads a member's market", () => {
   it("approved members and admins, never a signed-out or pending caller, and nothing that would show an empty tab", () => {
     expect(tab(BEA, ANA)).toBeNull();

@@ -181,7 +181,7 @@ describe("ManageBooking on /booking/<uid>", () => {
     fireEvent.click(times()[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Move my booking" }));
     expect(await screen.findByText("Your booking has moved.")).toBeTruthy();
-    expect(posts).toEqual([{ url: "/api/booking/b1", body: { action: "reschedule", start: `${day}T15:00:00.000Z` } }]);
+    expect(posts).toEqual([{ url: "/api/booking/b1", body: { action: "reschedule", start: `${day}T15:00:00.000Z`, attempt: expect.stringMatching(/^[0-9a-f]{32}$/) } }]);
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({
       to: "/booking/$uid", params: { uid: "b2" }, search: { moved: 1 }, replace: true,
     }));

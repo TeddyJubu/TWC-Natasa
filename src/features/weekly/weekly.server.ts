@@ -9,7 +9,7 @@ import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from
 import { may, readsDirectory } from "@/server/entitlements";
 import { areaNames, constellationOf, reachOf } from "@/server/reach";
 import { lockedWording, tierHas } from "@/features/membership/plans";
-import { bad, isObject, oneOf } from "@/server/validate";
+import { bad, blank, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { retireHerWeeklyEmail, retireWeeklyEmail } from "./weekly-email.server";
@@ -59,13 +59,13 @@ function tabVisibility(db: DB, ids: string[], tab: WeeklyTab): Map<string, Visib
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-/** One trimmed line of at most `max` characters; "" when blank. */
+/** One trimmed line of at most `max` characters; "" when blank, invisible characters alone included. */
 function line(v: unknown, what: string, max: number): string {
   if (typeof v !== "string") throw bad(what);
   if (CONTROL.test(v)) throw new AccessError(`Please remove the control characters from ${what}.`, 400);
   const t = v.trim().replace(/\s+/g, " ");
   if ([...t].length > max) throw new AccessError(`Please keep ${what} to ${max} characters.`, 400);
-  return t;
+  return blank(t) ? "" : t;
 }
 
 /**
@@ -126,6 +126,8 @@ export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   // A page left open over Sunday night answers last week's question: refused, so she sees the new one.
   if (!q || (week !== undefined && week !== q.week)) throw new AccessError("That question has closed. Here’s this week’s.", 409, "WEEK_CLOSED");
   const answer = input.answer === null ? "" : line(input.answer, "your answer", WEEKLY_LIMITS.answer);
+  // Something typed that nobody could see: never read as taking her answer back.
+  if (answering && !answer) throw new AccessError("Write an answer first.", 400);
   if (answer && input.revision !== q.updated_at) throw new AccessError("The question has just been reworded. Here’s the new wording.", 409, "QUESTION_CHANGED");
   const choices = choicesOf(q.choices);
   if (answer && choices.length && !choices.includes(answer)) throw bad("answer");

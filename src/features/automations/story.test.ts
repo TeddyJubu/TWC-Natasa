@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { emptyGraph, parseGraph, problems, type Edge, type Graph, type GraphNode } from "./graph";
 import { sameGraph } from "./edit";
 import { RECIPES, nameFor } from "./recipes";
-import { MAIN, canMove, copyStep, dropStep, endSide, gist, insertStep, locate, moveStep, says, sideOf, spoken, stepsIn, timing, toStory, whenSent } from "./story";
+import { MAIN, canMove, copyStep, dropStep, endSide, gist, insertStep, lasting, locate, moveStep, says, sideOf, spoken, stepsIn, timing, toStory, whenSent } from "./story";
 
 const DAY = 86_400_000;
 const node = (id: string): GraphNode =>
@@ -136,6 +136,12 @@ describe("saying it", () => {
     const at = timing(g);
     expect(at.get("c")).toEqual({ min: 2 * DAY, max: 4 * DAY });
     expect([at.get("a")!, at.get("b")!, at.get("c")!].map(whenSent)).toEqual(["Right away", "Right away, or after 2 days", "After 2 to 4 days"]);
+  });
+
+  it("says a wait that isn't a whole number of days or hours as it is", () => {
+    const HOUR = 3_600_000;
+    expect([36 * HOUR, 1.5 * HOUR, 48 * HOUR, 60_000].map(lasting)).toEqual(["1 day and 12 hours", "1 hour and 30 minutes", "2 days", "1 minute"]);
+    expect(whenSent({ min: 36 * HOUR, max: 72 * HOUR })).toBe("After 1 day and 12 hours to 3 days");
   });
 
   it("says the whole automation in one sentence", () => {

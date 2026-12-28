@@ -350,6 +350,7 @@ describe("refunds, which are made in Stripe's dashboard", () => {
     await dashboardRefund(1000);
     await deliver();
     expect(last().status).toBe("seated");
+    expect(audit().at(-1)).toBe("donation.partly_refunded");
     fake.refundsPending(true);
     const made = await dashboardRefund(4000);
     await deliver();

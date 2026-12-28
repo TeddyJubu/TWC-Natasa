@@ -51,7 +51,7 @@ export function YourProfile({ me }: { me: Me }) {
             home adminRole userId={me.id} email={me.email} profile={own.profile} avatar={own.avatarUrl} logoUrl={own.logoUrl} coverUrl={own.coverUrl} hoodList={hoodList}
             applied={own.hasApplication === true} appliedAt={own.appliedAt} waitingPhoto={own.waitingPhoto} leads={leads} billing={billing}
           >
-            {state.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => state.refetch()} />}
+            {state.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." error={state.error} onRetry={() => state.refetch()} />}
           </ProfileEditor>
         )}
       </QueryGate>

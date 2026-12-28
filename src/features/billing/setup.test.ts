@@ -250,11 +250,11 @@ describe("the card, recorded only from Stripe's signed event", () => {
   });
 });
 
-describe("her account's claim", () => {
-  const verify = (id: string, email: string) => {
-    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
-  };
+const verify = (id: string, email: string) => {
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+};
 
+describe("her account's claim", () => {
   it("gives her account the customer of her newest card and supersedes the cards on her other applications", async () => {
     const first = apply("rosa@x.test", "member");
     const second = apply("rosa@x.test", "business");
@@ -390,5 +390,22 @@ describe("/join's answer and the admin's list", () => {
     expect(cards()).toEqual({ "a@x.test": "saved", "b@x.test": "none" });
     vi.stubEnv("PAYMENTS_ENABLED", "false");
     expect(cards()).toEqual({ "a@x.test": null, "b@x.test": null });
+  });
+
+  it("says card saved wherever approving would charge a card, a newer one on another application or not", async () => {
+    verify(ROSA, "rosa@x.test");
+    verify(ADMIN, "admin@x.test");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+    const send = (plan: "member" | "business") => submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan } }))!.id!;
+    const [first, second, third] = [send("member"), send("business"), send("member")];
+    await saveCard(first, "year", "member");
+    await saveCard(second, "year", "business");
+    run("update billing_setups set saved_at = saved_at + 1000 where application_id = ?", second);
+    claimBilling(db, ROSA);
+    const card = (id: string) => adminApplications(as(ADMIN)).find((a) => a.id === id)!.card;
+    // Her Member card is superseded by the Business one, yet it is what approving either Member application charges.
+    expect([first, second, third].map(card)).toEqual(["saved", "saved", "saved"]);
+    run("update applications set status = 'declined' where id = ?", first);
+    expect(card(third)).toBe("none");
   });
 });

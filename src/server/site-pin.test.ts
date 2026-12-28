@@ -88,6 +88,12 @@ describe("pinGate", () => {
     for (const path of ["/ACCOUNT", "/Admin/", "/API/Feed"]) expect((await get(path))!.status, path).toBe(401);
   });
 
+  it("leaves the share image open, which a link preview fetches after reading an open page, to reads only", async () => {
+    expect(await get("/og-image.jpg")).toBeNull();
+    expect(await get("/og-image.jpg?v=3")).toBeNull();
+    expect((await pinGate(new Request("http://club.test/og-image.jpg", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
+  });
+
   it("leaves the members' calendar feed open, since calendar apps send no cookie (its token is checked on every fetch)", async () => {
     for (const path of ["/api/calendar/abc.ics", "/api/calendar/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics"]) expect(await get(path)).toBeNull();
     for (const path of ["/api/calendar", "/api/calendarx/a.ics", "/calendar", "/_serverFn/open-calendarFeedFn"]) expect((await get(path))!.status).toBe(401);

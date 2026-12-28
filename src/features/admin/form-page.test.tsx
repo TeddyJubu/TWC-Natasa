@@ -15,7 +15,7 @@ import { CustomFormPanel } from "./FormPage";
 import type { FormTab } from "./format";
 
 const demoForm = (over: Record<string, unknown> = {}) => ({
-  id: "demo0001", name: "Salon RSVP (demo)", slug: "salon-rsvp", open: true, closed_message: "", intro: "", thanks: "", one_per_email: false, version: 1,
+  id: "demo0001", name: "Salon RSVP (demo)", slug: "salon-rsvp", old_slugs: [], open: true, closed_message: "", intro: "", thanks: "", one_per_email: false, version: 1,
   questions: [{ key: "name", type: "short", label: "Your name", required: true }], total: 0, newest_at: null, responses: [],
   opens_at: null, closes_at: null, max_responses: null, confirm: false, state: over.open === false ? "closed" : "open", ...over,
 });

@@ -1,4 +1,4 @@
-import { Refusal } from "@/app/refusal";
+import { Refusal, canRetry } from "@/app/refusal";
 import { codeFor } from "@/server/errors";
 
 /** What a post that never got an answer (offline, the connection dropped) says, as the `NETWORK` refusal. */
@@ -34,3 +34,27 @@ export async function postApi<T>(path: string, body: FormData | object, headers?
   }
   return data as T;
 }
+
+/** A send's own mark, random and known to her page alone: 32 hex digits. */
+export const newAttempt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** The marks of sends that never got their answer, by what they send to: the next try is the same send. */
+const unanswered = new Map<string, string>();
+
+/** Runs a send with its mark, which it keeps for the next one to the same `slot` only while the answer may have been lost. */
+export async function sendOnce<T>(slot: string, send: (attempt: string) => Promise<T>): Promise<T> {
+  const key = unanswered.get(slot) ?? newAttempt();
+  unanswered.delete(slot);
+  try {
+    return await send(key);
+  } catch (error) {
+    if (canRetry(error)) unanswered.set(slot, key);
+    throw error;
+  }
+}
+
+/**
+ * `postApi` for a form that must not be stored twice: when no answer came (or the server failed), the first try may have
+ * landed, so the next one carries the same Idempotency-Key and the server gives the first one's answer (replays.ts).
+ */
+export const postOnce = <T>(path: string, body: object): Promise<T> => sendOnce(path, (key) => postApi<T>(path, body, { "Idempotency-Key": key }));

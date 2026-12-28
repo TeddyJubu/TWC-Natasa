@@ -47,6 +47,15 @@ it("shows the server's refusal, and offers no draft once none are left", async (
   expect((screen.getByRole("button", { name: "Write a draft" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
+it("keeps the count of drafts left when a later try fails", async () => {
+  postApi.mockResolvedValueOnce({ draft: "Pots.", left: 2 }).mockRejectedValueOnce(new Refusal("We couldn’t reach the server.", 0, "NETWORK"));
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Write another" }));
+  await screen.findByText("We couldn’t reach the server.");
+  expect(screen.getByText(/2 drafts left today/)).toBeTruthy();
+});
+
 it("asks for a draft without submitting a form it sits in (the Lexicon editor saves on submit)", async () => {
   postApi.mockResolvedValue({ draft: "Pots.", left: 2 });
   const save = vi.fn((e: React.FormEvent) => e.preventDefault());

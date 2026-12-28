@@ -4,7 +4,7 @@
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { paymentsEnabled } from "@/server/stripe.server";
-import { endBusinessTrial, giveBusinessTrial, monthAfter, refundPayment, cancelForConduct } from "@/features/admin/billing-actions.server";
+import { endBusinessTrial, giveBusinessTrial, monthAfter, nextKey, refundPayment, cancelForConduct } from "@/features/admin/billing-actions.server";
 import { refundableUntil } from "@/features/admin/standing.server";
 import { REFUND_DAYS } from "@/features/billing/plans";
 import { LIVE } from "@/features/billing/sync.server";
@@ -26,7 +26,6 @@ function liveSubscription(db: DB, id: string): Live & { sub: string } {
   return sub as Live & { sub: string };
 }
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
-const queued = (db: DB, key: string) => !!db.prepare("select 1 from billing_jobs where idempotency_key = ?").get(key);
 const STRIPE_RECEIPT = "This site emails her nothing about it; Stripe may email her a receipt, as the club’s Stripe settings say.";
 const standingOutcome = (text: string): Outcome => ({ text, ok: true });
 
@@ -49,7 +48,7 @@ export const PAYMENT_OPS: Record<string, EveOperation> = {
           const sub = liveSubscription(db, s.id);
           const until = refundableUntil(s, Date.now());
           if (until === null) throw new AccessError(`Only a yearly payment can be refunded, within ${REFUND_DAYS} days of being paid, and only once.`, 409, "NOT_REFUNDABLE");
-          if (queued(db, `refund:${sub.invoice}`)) throw new AccessError("That payment has already been refunded.", 409, "ALREADY_REFUNDED");
+          if (!nextKey(db, "refund", "json_extract(payload, '$.invoice') = ?", sub.invoice ?? "", "first")) throw new AccessError("That payment has already been refunded.", 409, "ALREADY_REFUNDED");
           const cents = sub.cents ?? 0;
           return card(memberLabel(memberRow(db, s.id)), [
             { label: "Payment", before: `${dollars(cents)}, paid ${day(new Date(sub.paid_at ?? 0).toISOString())}`, after: `Refunded in full (${dollars(cents)})` },
@@ -58,7 +57,11 @@ export const PAYMENT_OPS: Record<string, EveOperation> = {
             { label: "Attended an included event since paying", after: i.attended ? "Yes: refunded anyway, as an exception" : "No" },
           ], { emails: null, notes: [
             `Refundable until ${day(new Date(until).toISOString())}.`,
-            "Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.",
+            "Her yearly payment is refunded in full, less anything Stripe’s dashboard already gave back, and she becomes a Guest unless an admin sets her tier.",
+            !!s.upgraded && "What she paid since to move to Business isn’t refunded.",
+            !!s.refund_failed && (s.refund_failed.startsWith("cancel-")
+              ? "The money has already gone back to her: this ends her subscription, and nothing is refunded twice."
+              : "The last refund didn’t go through. Look at the payment in Stripe’s dashboard first."),
             i.attended && "The exception is logged as an override.",
             STRIPE_RECEIPT,
           ] });
@@ -77,7 +80,7 @@ export const PAYMENT_OPS: Record<string, EveOperation> = {
           paymentsOn();
           const s = standingOf(db, i);
           const sub = liveSubscription(db, s.id);
-          if (queued(db, `cancel:conduct:${sub.id}`)) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");
+          if (!nextKey(db, "cancel_now", "json_extract(payload, '$.conduct') is true and json_extract(payload, '$.claim') = ?", sub.id, "first")) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");
           // As her Details offer it: not while a refund or another cancellation of it is under way (a refund ends it once it has gone through).
           if (s.refund_pending) throw new AccessError("A refund is under way; her subscription ends once it has gone through.", 409, "REFUND_PENDING");
           if (s.cancel_pending) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");

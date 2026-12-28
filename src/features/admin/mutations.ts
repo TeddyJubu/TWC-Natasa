@@ -104,7 +104,7 @@ async function saveLogoAfter(saved: string, slug: string, logo: File): Promise<s
 }
 
 /** A PNG or WebP logo at most 512px a side (still transparent); any other type is left for checkLogo to refuse. */
-const shrinkLogo = async (logo?: File) =>
+export const shrinkLogo = async (logo?: File) =>
   logo && (logo.type === "image/png" || logo.type === "image/webp") ? resizeImage(logo, LOGO_RESIZE) : logo;
 
 /** Inserts the row (no logo), then adds the logo. A duplicate slug or name fails before any upload. */

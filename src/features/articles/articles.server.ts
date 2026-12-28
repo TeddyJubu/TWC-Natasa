@@ -4,13 +4,14 @@
 // or an admin); a visitor or an account not yet approved reads one only while the Lexicon's "everyone" switch is on
 // (LEXICON_EVERYONE, off by default) and its author is listed, and otherwise gets a sign-in note, never its words.
 // Each article's first publishing posts it once to the feed. An admin removes one for good, with an audit_log row.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember, type Actor, type SignedIn } from "@/server/guard";
 import { allowance as tierAllowance, requireFeature } from "@/server/entitlements";
 import { reachOf } from "@/server/reach";
 import { checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
+import { replays } from "@/server/replays";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, blank, isObject, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
@@ -81,7 +82,7 @@ function own(db: DB, me: string, id: unknown): Row {
 export function myArticles(c: Ctx): MyArticles {
   const me = requireMember(c.db, c.actor);
   const rows = c.db.prepare("select * from articles where author_id = ? order by created_at desc").all(me.id) as Row[];
-  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body })), allowance: allowance(c.db, me) };
+  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body, revision: revisionOf(r) })), allowance: allowance(c.db, me) };
 }
 
 /** One article's address. Null (404) for a draft or a removed one, and for an author no longer in; a sign-in note for a reader who may not read it yet. */
@@ -211,7 +212,11 @@ export function liftArticleLimit(c: Ctx, input: unknown): Allowance {
 
 const slugify = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 
-export type ArticleInput = { id?: unknown; title: unknown; body: unknown; cover?: Uint8Array | null; removeCover?: boolean };
+/** Its words and cover as they stand, whatever its status: what `was` names. */
+const revisionOf = (r: Pick<Row, "title" | "body" | "cover">) => createHash("sha256").update(JSON.stringify([r.title, r.body, r.cover])).digest("hex").slice(0, 32);
+
+/** `was`: the revision she was editing; a save over newer words (another tab or device) is refused. */
+export type ArticleInput = { was?: unknown; id?: unknown; title: unknown; body: unknown; cover?: Uint8Array | null; removeCover?: boolean };
 
 /**
  * Saves her article: a new one starts as a draft with a fixed address; an edit keeps its address and status. A new
@@ -227,6 +232,9 @@ export function saveArticle(c: Ctx, input: ArticleInput): ArticleSummary & { bod
   if (blank(body)) throw new AccessError("Please write your article.", 400);
   if (body.length > MAX_BODY) throw new AccessError(`Please keep the article under ${MAX_BODY.toLocaleString("en-US")} characters.`, 400);
   const was = input.id ? own(c.db, me.id, input.id) : null;
+  if (was && input.was && input.was !== revisionOf(was)) {
+    throw new AccessError("This article was changed somewhere else after you opened it, so nothing was saved. Press Save changes again. If this comes back, copy your words, go back to your articles and open it again.", 409, "ARTICLE_CHANGED");
+  }
   const id = was?.id ?? randomUUID();
   const cover = input.cover ? `${me.id}/article-${id}-${randomUUID().slice(0, 8)}.${checkImage(input.cover, MAX_FEED_IMAGE_EDGE)}` : null;
   const keep = input.removeCover ? null : was?.cover ?? null;
@@ -255,7 +263,13 @@ export const MAX_ARTICLE_REQUEST = MAX_UPLOAD_BYTES + 128 * 1024;
 // 20 saves per member per 10 minutes, in memory (see rateLimit); members are vetted, this only stops a runaway.
 const saveLimit = rateLimit(20, 10 * 60 * 1000);
 
-/** POST /api/articles (FormData `id`, `title`, `body`, `cover`, `removeCover`): size, membership and the limit before the body is read. */
+/**
+ * A save sent again because its answer was lost is the one already made. With other words by then, it is a save of the
+ * same article, never a second draft: the page keeps one key for as long as its editor is open.
+ */
+const savedOnce = replays<ReturnType<typeof saveArticle>>();
+
+/** POST /api/articles (FormData `id`, `was`, `title`, `body`, `cover`, `removeCover`): size, membership and the limit before the body is read. */
 export function articleRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, MAX_ARTICLE_REQUEST);
@@ -265,8 +279,9 @@ export function articleRequest(c: Ctx, request: Request): Promise<Response> {
     const file = form.get("cover");
     if (file !== null && typeof file === "string" && file !== "") throw bad("upload");
     const bytes = file && typeof file !== "string" && file.size > 0 ? new Uint8Array(await file.arrayBuffer()) : null;
-    return saveArticle(c, {
-      id: form.get("id") || undefined, title: form.get("title") ?? "", body: form.get("body") ?? "", cover: bytes, removeCover: form.get("removeCover") === "on",
-    });
+    const article = { id: form.get("id") || undefined, was: form.get("was") || undefined, title: form.get("title") ?? "", body: form.get("body") ?? "", removeCover: form.get("removeCover") === "on" };
+    const asked = { ...article, cover: bytes && createHash("sha256").update(bytes).digest("hex") };
+    return savedOnce(request.headers.get("idempotency-key"), [me.id], asked, () => saveArticle(c, { ...article, cover: bytes }),
+      (first) => saveArticle(c, { ...article, id: first.id, was: undefined, cover: bytes }));
   });
 }

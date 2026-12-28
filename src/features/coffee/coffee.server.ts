@@ -9,6 +9,7 @@
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { allowance, requireFeature } from "@/server/entitlements";
 import { reachOf, readsMember } from "@/server/reach";
 import { logAudit } from "@/server/audit-log";
@@ -77,6 +78,13 @@ export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: tr
   const from = c.db.prepare(`select p.id, p.full_name, p.catalogue_number, u.email from profiles p join "user" u on u.id = p.id where p.id = ?`)
     .get(me.id) as Member | undefined;
   if (!from) throw new AccessError("We couldn’t find your profile.", 404);
+  return asked(input.attempt, [me.id], [to.id, note], () => ask(c, me, from, to, note, now));
+}
+
+/** One sent again because its answer was lost is the one already made, never refused as asked recently. */
+const asked = replays<{ sent: true }>();
+
+function ask(c: Ctx, me: ReturnType<typeof requireFeature>, from: Member, to: Member, note: string, now: number): { sent: true } {
   tx(c.db, () => {
     const perDay = allowance(c.db, me, "coffeeRequestsPerDay");
     const today = (c.db.prepare("select count(*) as n from coffee_requests where requester_id = ? and created_at > ?")

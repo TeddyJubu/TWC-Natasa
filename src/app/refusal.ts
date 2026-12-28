@@ -24,6 +24,9 @@ export class Refusal extends Error {
  */
 export const canRetry = (error: unknown): boolean => !(error instanceof Refusal) || error.status === 0 || error.status >= 500;
 
+/** Refused because nobody is signed in: on a member's page, a session ended since it was drawn. */
+export const isSignedOut = (error: unknown): boolean => error instanceof Refusal && error.status === 401 && error.code === "UNAUTHENTICATED";
+
 /** The refusal's own sentence, or `otherwise` for anything else, whose message (the router's or the browser's own) says nothing to her. */
 export const refusedWords = (error: unknown, otherwise: string): string => (error instanceof Refusal && error.message) || otherwise;
 
