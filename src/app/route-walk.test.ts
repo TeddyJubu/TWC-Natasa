@@ -98,7 +98,7 @@ describe("the route tree", () => {
 
   it("marks every page under _authenticated noindex in each spelling the router serves: none renders on the server, so the header is all a crawler sees", () => {
     const signedIn = routes.filter((route) => route.id.startsWith("/_authenticated/"));
-    expect(signedIn.map((route) => route.fullPath)).toEqual(expect.arrayContaining(["/account", "/account/billing", "/my-articles", "/rooms", "/admin"]));
+    expect(signedIn.map((route) => route.fullPath)).toEqual(expect.arrayContaining(["/account", "/account/billing", "/my-articles", "/rooms", "/messages", "/admin"]));
     for (const route of signedIn) for (const spelling of spellings(sample(route))) expect(isSignedInPage(spelling), `${spelling} (${route.id})`).toBe(true);
     // /directory has a visitor's page too, so it stands outside _authenticated, and still stays out of search.
     expect(routes.map((route) => route.id)).toContain("/directory");

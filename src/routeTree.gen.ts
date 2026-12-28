@@ -49,6 +49,7 @@ import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
+import { Route as AuthenticatedMessagesRouteImport } from './routes/_authenticated/messages'
 import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
 import { Route as AuthenticatedRoomsRouteImport } from './routes/_authenticated/rooms'
 import { Route as AuthenticatedZoomRouteImport } from './routes/_authenticated/zoom'
@@ -308,6 +309,11 @@ const AuthenticatedCalendarRoute = AuthenticatedCalendarRouteImport.update({
 const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
   id: '/feed',
   path: '/feed',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedMessagesRoute = AuthenticatedMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
@@ -666,6 +672,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
@@ -767,6 +774,7 @@ export interface FileRoutesByTo {
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
@@ -871,6 +879,7 @@ export interface FileRoutesById {
   '/_authenticated/account': typeof AuthenticatedAccountRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
+  '/_authenticated/messages': typeof AuthenticatedMessagesRoute
   '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
   '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
   '/_authenticated/zoom': typeof AuthenticatedZoomRoute
@@ -974,6 +983,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/calendar'
     | '/feed'
+    | '/messages'
     | '/my-articles'
     | '/rooms'
     | '/zoom'
@@ -1075,6 +1085,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/calendar'
     | '/feed'
+    | '/messages'
     | '/my-articles'
     | '/rooms'
     | '/zoom'
@@ -1178,6 +1189,7 @@ export interface FileRouteTypes {
     | '/_authenticated/account'
     | '/_authenticated/calendar'
     | '/_authenticated/feed'
+    | '/_authenticated/messages'
     | '/_authenticated/my-articles'
     | '/_authenticated/rooms'
     | '/_authenticated/zoom'
@@ -1609,6 +1621,13 @@ declare module '@tanstack/react-router' {
       path: '/feed'
       fullPath: '/feed'
       preLoaderRoute: typeof AuthenticatedFeedRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/messages': {
+      id: '/_authenticated/messages'
+      path: '/messages'
+      fullPath: '/messages'
+      preLoaderRoute: typeof AuthenticatedMessagesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/my-articles': {
@@ -2077,6 +2096,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
+  AuthenticatedMessagesRoute: typeof AuthenticatedMessagesRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
   AuthenticatedZoomRoute: typeof AuthenticatedZoomRoute
@@ -2089,6 +2109,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
+  AuthenticatedMessagesRoute: AuthenticatedMessagesRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
   AuthenticatedZoomRoute: AuthenticatedZoomRoute,

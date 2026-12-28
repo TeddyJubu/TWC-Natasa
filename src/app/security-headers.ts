@@ -1,7 +1,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
-import { appUrl, googleSignInOn, pinOpenHome, sitePinOn } from "@/server/config";
+import { appUrl, googleSignInOn, messagesOrigins, pinOpenHome, sitePinOn } from "@/server/config";
 import { PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
 import { hasPinCookie } from "@/server/pin-token";
 import { isSignedInPage } from "./signed-in-pages";
@@ -9,15 +9,20 @@ import { isSignedInPage } from "./signed-in-pages";
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
  * /media images, except the map's tiles, Luma's RSVP form in a frame and, only in a VITE_DOOP_SYNC=true build, the
- * /f/<slug> design-sync script, which also posts its capture to `https://doop.design`. Inline scripts run only with the page's `nonce`: SSR
+ * /f/<slug> design-sync script, which also posts its capture to `https://doop.design`, and, only while private messages are on,
+ * the messages service's own https and wss origins for `connect-src`. Inline scripts run only with the page's `nonce`: SSR
  * hydration's inline scripts carry it (the router's `ssr.nonce`, src/router.tsx), so an inline script injected into
  * the HTML on the way out doesn't run. Without a nonce (static files, the PIN page, API and server-function
  * responses) no inline script runs at all; `inline` (the dev server only, whose inline preamble has no nonce) allows
  * them. Styles stay 'unsafe-inline': components set inline `style` (e.g. `--hood`). A new external origin goes here,
  * with a test.
  */
-export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = false }: { doop?: boolean; nonce?: string; inline?: boolean } = {}): string {
+export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = false, messages = messagesOrigins() }: { doop?: boolean; nonce?: string; inline?: boolean; messages?: readonly string[] } = {}): string {
   const sync = doop ? ` ${DOOP_ORIGIN}` : "";
+  // Private messages (docs/agents/messages.md): the service's address and its socket, only while MESSAGES_URL and MESSAGES_SECRET
+  // are set. On every page, not only the signed-in ones: a single-page navigation keeps the first page's CSP, and a member
+  // reaches /messages by signing in on /auth and moving on without a reload.
+  const service = messages.map((origin) => ` ${origin}`).join("");
   const scripts = nonce ? ` 'nonce-${nonce}'` : inline ? " 'unsafe-inline'" : "";
   return [
     "default-src 'self'",
@@ -27,7 +32,7 @@ export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = fal
     "img-src 'self' data: blob:",
     // OpenFreeMap: the /account neighborhood map's style, vector tiles, glyphs and sprites (NeighborhoodMap.tsx), and the
     // streets of the directory's map (ConstellationMap.tsx).
-    `connect-src 'self'${sync} https://tiles.openfreemap.org`,
+    `connect-src 'self'${sync}${service} https://tiles.openfreemap.org`,
     "font-src 'self'",
     // Luma's RSVP form on an event page, only after someone taps for it (rsvp.tsx).
     "frame-src https://luma.com",

@@ -120,6 +120,8 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
         where member_id = :id or guest_email = :address)`);
       // A reply's, a mention's and a Guestbook note's mail name the other member, and their topics carry her id (with no account, none is hers).
       mine(`delete from ${mail} where :id <> '' and (${topic} like 'feed-reply:%' or ${topic} like 'feed-mention:%' or ${topic} like 'guestbook:%') and instr(${topic}, ':' || :id) > 0`);
+      // A private message's notice (messages) names the writer by her first name, and its topic ends in her id.
+      mine(`delete from ${mail} where :id <> '' and ${topic} like 'message:%' and instr(${topic}, ':' || :id) > 0`);
       // "Fay joined your constellation" names her to its other members.
       mine(`delete from ${mail} where ${topic} = 'new-member:' || :id`);
       // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.

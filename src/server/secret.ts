@@ -25,7 +25,8 @@ type Env = Record<string, string | undefined>;
  * stand-in. A warning when AI_HELPER is on without its key (the AI parts
  * stay off), and one when some of the GMAIL_* settings are set but they don't make a whole (admin Mail stays off; names
  * only), and one when some of the VAPID_* settings are set but they don't make a whole (browser push stays off). Outside
- * production it does nothing.
+ * production it does nothing. Private messages (MESSAGES_URL, MESSAGES_SECRET): a startup error unless both or neither are
+ * set, the address is an https origin with no path and the secret has at least 32 characters.
  */
 export function checkProductionEnv(env: Env = process.env, warn: (message: string) => void = console.warn): void {
   if (env.NODE_ENV !== "production") return;
@@ -67,6 +68,21 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
   }
   if (env.AI_HELPER === "true" && !env.ANTHROPIC_API_KEY?.trim()) {
     warn("[ai] AI_HELPER is true but ANTHROPIC_API_KEY isn't set: Help me write it and the You both summary stay off.");
+  }
+  // Private messages are all or nothing: the service's address and the key the site signs its notes with.
+  const [messagesUrl, messagesSecret] = [env.MESSAGES_URL?.trim(), env.MESSAGES_SECRET ?? ""];
+  if (messagesUrl || messagesSecret) {
+    if (!messagesUrl || !messagesSecret) throw new Error("MESSAGES_URL and MESSAGES_SECRET must both be set, or neither (private messages).");
+    let service: URL | null = null;
+    try {
+      service = new URL(messagesUrl);
+    } catch {
+      service = null;
+    }
+    if (service?.protocol !== "https:" || service.href !== `${service.origin}/`) {
+      throw new Error("MESSAGES_URL must be the messages service's https:// origin with no path (e.g. https://twc-messages.vercel.app).");
+    }
+    if (messagesSecret.length < 32) throw new Error("MESSAGES_SECRET must be at least 32 characters (generate one with `openssl rand -base64 32`).");
   }
   if (env.MEMBERSHIP_STRIPE_API_URL?.trim()) throw new Error("MEMBERSHIP_STRIPE_API_URL is for tests only: unset it in production.");
   if (!env.CF_EMAIL_ACCOUNT_ID || !env.CF_EMAIL_API_TOKEN) {
