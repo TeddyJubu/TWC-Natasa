@@ -221,7 +221,8 @@ test("the steps with the keyboard alone: one added with +, written, moved, and t
   await admin.keyboard.type("Hello");
   await admin.getByRole("textbox", { name: "Words" }).focus();
   await admin.keyboard.type("So glad you’re here.");
-  await expect(admin.getByRole("figure", { name: "What she’ll see" })).toContainText("So glad you’re here.");
+  // What she'll see is the mail itself, drawn by the server a moment after she stops typing.
+  await expect(admin.getByRole("figure", { name: "What she’ll see" }).frameLocator("iframe").getByText("So glad you’re here.")).toBeVisible();
   await press("Escape");
   await expect(step(admin, 2)).toBeFocused();
   await admin.getByRole("button", { name: "Add a step after the start" }).focus();
