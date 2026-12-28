@@ -2,8 +2,12 @@
 // Small helpers for this folder's tests: an HTTP client for one member and a Socket.IO listener that keeps what it heard.
 import { randomUUID } from "node:crypto";
 import { io, type Socket } from "socket.io-client";
+import { vi } from "vitest";
 import type { Conversation, Message, MessagePage } from "../../src/features/messages/wire.ts";
 import type { Started } from "./service.ts";
+
+// Each test starts a real Postgres (PGlite) of its own, about 2 to 4 seconds of it on the VPS: Vitest's 5 seconds is no limit for that.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 /** What a refusal's body adds to any answer's type. */
 export type Refused = { error?: string; code?: string };
