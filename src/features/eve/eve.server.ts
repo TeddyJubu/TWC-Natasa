@@ -17,6 +17,7 @@ import type { EveOperation, Outcome, Undo } from "./define.server";
 import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { dateContext, pageContext, recordPage } from "./page-context";
 import { doneLine } from "./proposal-change";
+import { flyerPicture, recordReadings } from "./flyer.server";
 import { uploadContext } from "./uploads.server";
 
 const ISSUER = "twc-app";
@@ -87,6 +88,8 @@ export function grantEve(actorId: string, sessionId: string, now = Date.now()): 
   grants.set(actorId, { session: sessionId, at: now });
   if (grants.size > 1_000) grants.delete(grants.keys().next().value as string);
 }
+/** When this admin's last message to Eve was sent (her grant is as old), or undefined: what makes "ask her first" a rule the server keeps. */
+export const lastMessageAt = (actorId: string): number | undefined => grants.get(actorId)?.at;
 /** For tests: no admin has granted Eve anything or has a note waiting for her. */
 export const resetEveGrants = () => { grants.clear(); notes.clear(); };
 
@@ -387,7 +390,8 @@ function changedOn(card: EveCard): { about?: string; fields?: string } {
 }
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
 const seenOf = (card: EveCard) => {
-  const whole = digest([card.target, card.rows, card.emails, card.notes, card.composer, card.batch]);
+  // The picture joins only the cards that have one, so every other card keeps the mark it always had.
+  const whole = digest([card.target, card.rows, card.emails, card.notes, card.composer, card.batch, ...(card.picture ? [card.picture] : [])]);
   // A batch keeps each item's own digest too, so a refusal can say which record changed.
   return card.batch?.length ? `batch:${whole}:${card.batch.map((item) => digest([item.target, item.rows, item.notes])).join(",")}` : whole;
 };
@@ -578,6 +582,9 @@ export async function toolRequest(db: DB, request: Request): Promise<Response> {
     if (body.action === "catalog") return { operations: eveCatalog() };
     if (body.action === "read") return { notice: UNTRUSTED_NOTICE, data: await readFor(c, body) };
     if (body.action === "propose") return propose(c, body.operation, body.input);
+    // A flyer's picture goes to Eve's service for the vision model to read, and only there: never into a tool's answer.
+    if (body.action === "flyer") return flyerPicture(c, body);
+    if (body.action === "flyer_read") return { notice: UNTRUSTED_NOTICE, data: await recordReadings(c, body) };
     throw new AccessError("Invalid request.", 400);
   });
 }

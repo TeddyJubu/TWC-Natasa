@@ -102,6 +102,17 @@
 .eve-batch-name { font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
 .eve-batch .eve-fields { max-height: none; overflow: visible; }
 .eve-thumb { display: block; width: min(100%, 10rem); height: auto; border: 1px solid var(--border); }
+/* A card with a picture to compare (an event flyer): it comes first, whole, and is a link to its full size. Beside the rows once the card is wide enough for both. */
+.eve-compare { container-type: inline-size; }
+.eve-compare-grid { display: flex; flex-direction: column; gap: 0.5rem; }
+.eve-flyer { display: block; border: 1px solid var(--border); background: var(--background); }
+.eve-flyer img { display: block; width: 100%; height: auto; max-height: min(28rem, 70dvh); object-fit: contain; }
+.eve-compare .eve-fields { max-height: none; overflow: visible; }
+@container (min-width: 36rem) {
+  .eve-compare-grid { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); align-items: start; gap: 0.75rem; }
+  .eve-flyer { position: sticky; top: 0; }
+}
+.eve-reads { font-size: 0.8125rem; color: var(--muted-foreground); }
 .eve-before { color: var(--muted-foreground); text-decoration: line-through; }
 .eve-same { color: var(--muted-foreground); }
 .eve-notes { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.8125rem; }

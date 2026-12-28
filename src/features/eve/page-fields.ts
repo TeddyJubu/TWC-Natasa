@@ -95,6 +95,11 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   set_member_photo: ["member", "imported", "application"],
   set_neighborhood_logo: ["slug"],
   set_event_cover: ["uid", "version", "business", "event.coverImageUrl"],
+  // A flyer's draft is the editor's new event, field by field, with the keys flat: the flyer and the admin's answers fill the facts.
+  create_event_from_flyer: fields<EventInput>({
+    title: true, slug: true, description: true, category: true, coverImageUrl: true, startTime: true, endTime: true, timeZone: true, location: true,
+    capacity: true, visibility: true, showAttendees: true, rsvp: true, mode: true, joinDetails: true, access: true,
+  }),
   remove_member: fields<Sent<typeof admin.removeMemberFn>>({ id: true, confirm: true }),
   remove_message: fields<Sent<typeof admin.removeMessageFn>>({ id: true, confirm: true }),
   set_founding_cohort: fields<Sent<typeof admin.setFoundingCohortFn>>({ id: true, cohort: true, was: true }),
@@ -157,6 +162,13 @@ export const FIELD_REASONS: Record<string, string> = {
   "switch_automation_off.on": "This one only switches off: switching an automation on is the owner's open decision.",
   "switch_automation_off.version": "The card reads the automation again at Confirm and refuses one that changed.",
   "remove_weekly_question.answers": "How many answers the page was showing: Eve's card counts them, and is read again at Confirm.",
+  ...Object.fromEntries(["title", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "coverImageUrl"].map((field) => [
+    `create_event_from_flyer.${field}`, "A fact of the flyer: the app takes it from its own reading, or from what the admin told Eve (answers), and never from a field the model retypes.",
+  ])),
+  "create_event_from_flyer.visibility": "A flyer only ever makes a draft: nobody else sees the event, and nobody is emailed, until the admin publishes it herself.",
+  ...Object.fromEntries(["slug", "capacity", "showAttendees", "rsvp"].map((field) => [
+    `create_event_from_flyer.${field}`, "Not on a flyer: the draft takes the editor's own starting value, and update_event changes it after the admin has looked.",
+  ])),
   "set_event_cover.event.coverImageUrl": "The cover is the picture attached in the chat: Eve sends the upload's opaque id, and the server stores it and saves its URL.",
 };
 

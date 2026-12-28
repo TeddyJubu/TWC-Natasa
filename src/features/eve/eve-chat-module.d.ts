@@ -15,7 +15,7 @@ declare module "@eve-chat" {
   /** One line of the conversation, as OpenUI's thread holds it. */
   export type ChatMessage = { id: string; role: "user" | "assistant" | "system" | "tool"; content: unknown; name?: string };
   /** One picture attached and not yet sent. */
-  export type PendingUpload = { key: string; file?: File; kind?: "member-photo" | "event-cover" | "neighborhood-logo"; name: string; preview?: string; bytes?: number; upload?: { id: string; kind: "member-photo" | "event-cover" | "neighborhood-logo"; bytes: number; width: number; height: number }; busy: boolean; error?: string };
+  export type PendingUpload = { key: string; file?: File; kind?: "member-photo" | "event-cover" | "neighborhood-logo" | "event-flyer"; name: string; preview?: string; bytes?: number; upload?: { id: string; kind: "member-photo" | "event-cover" | "neighborhood-logo" | "event-flyer"; bytes: number; width: number; height: number }; busy: boolean; error?: string };
   /** The chat as drawn, with no reads and no writes: the workbench draws it alone. */
   export const ChatView: ComponentType<{
     messages: ChatMessage[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;

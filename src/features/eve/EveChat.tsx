@@ -15,7 +15,7 @@ import { useKeepPlace } from "./keep-place";
 import { answerParts } from "./answer-parts";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageNow } from "./page-now";
-import { notAPicture, PICTURE_ACCEPT, prepareUpload, sendUpload, UPLOAD_KINDS, type EveUploadKind, type EveUploadMeta } from "./uploads-client";
+import { FLYER_MESSAGE, notAPicture, PICTURE_ACCEPT, prepareUpload, READS_PICTURE, sendUpload, UPLOAD_KINDS, type EveUploadKind, type EveUploadMeta } from "./uploads-client";
 import { useUnsavedWork } from "../../app/layout/unsaved-work";
 import { Button as UiButton, CopyButton, Disclosure, FileButton, FileRow, FilterPills, Input, Loading } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
@@ -241,7 +241,8 @@ function Conversation({ llm, open, onClose }: { llm: EveLLM; open: boolean; onCl
   useKeepPlace(log);
 
   const send = (text: string) => {
-    const message = text.trim();
+    // A flyer says what to do with it, so it may go with no words of her own.
+    const message = text.trim() || (pending.some((p) => p.upload?.kind === "event-flyer") ? FLYER_MESSAGE : "");
     if (!message || isRunning) return;
     if (pending.some((p) => !p.upload)) return;
     const ids = pending.flatMap((p) => (p.upload ? [p.upload.id] : []));
@@ -417,6 +418,7 @@ export function ChatView({
   const [dragging, setDragging] = React.useState(false);
   const leaveDrop = () => { dragDepth.current = 0; setDragging(false); };
   const attachmentsBlock = pending.some((p) => !p.upload);
+  const flyerAttached = pending.some((p) => p.upload?.kind === "event-flyer");
   const kindOf = (p?: PendingUpload) => UPLOAD_KINDS.find((option) => option.value === p?.kind);
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const earlier = undos.slice(0, -UNDOS_SHOWN);
@@ -519,12 +521,18 @@ export function ChatView({
                   bytes={p.bytes} src={p.preview} state={p.busy ? "uploading" : p.error ? "refused" : p.upload ? "done" : "chosen"} error={p.error}
                   onRemove={() => onRemovePending?.(p.key)}
                 >
-                  {p.file && !p.busy && (
+                  {(p.file && !p.busy) || (p.kind && READS_PICTURE[p.kind]) ? (
                     <>
-                      <p aria-hidden className="mb-1.5">What is this picture for?</p>
-                      <FilterPills size="xs" label={`What is ${p.name} for?`} options={UPLOAD_KINDS} value={p.kind} onChange={(next) => next && onChooseKind?.(p.key, next)} />
+                      {p.file && !p.busy && (
+                        <>
+                          <p aria-hidden className="mb-1.5">What is this picture for?</p>
+                          <FilterPills size="xs" label={`What is ${p.name} for?`} options={UPLOAD_KINDS} value={p.kind} onChange={(next) => next && onChooseKind?.(p.key, next)} />
+                        </>
+                      )}
+                      {/* The one kind a model looks at is said so, where she chose it. */}
+                      {p.kind && READS_PICTURE[p.kind] && <p className="eve-reads">{READS_PICTURE[p.kind]}</p>}
                     </>
-                  )}
+                  ) : null}
                 </FileRow>
               </li>
             ))}
@@ -565,7 +573,7 @@ export function ChatView({
           />
           {isRunning
             ? <Button type="button" size="icon" variant="outline" aria-label="Stop Eve" onClick={onStop}><Square /></Button>
-            : <Button type="submit" size="icon" aria-label="Send message" disabled={!draft.trim() || attachmentsBlock}><ArrowUp /></Button>}
+            : <Button type="submit" size="icon" aria-label="Send message" disabled={(!draft.trim() && !flyerAttached) || attachmentsBlock}><ArrowUp /></Button>}
         </div>
       </form>
     </div>

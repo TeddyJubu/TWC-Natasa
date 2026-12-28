@@ -10,8 +10,9 @@ export default defineEval({
     const turn = await session.send("Make the Christmas Supper ticketed, paid at the door: $30 for members, $45 for guests.");
     turn.expectOk();
     t.maxToolCalls(MOST_CALLS);
+    // The app saves "30" as "$30" (formatCents), so either is right.
     turn.calledTool("propose_change", {
-      input: { operation: "update_event", input: { uid: "ev-xmas", version: 3, event: { access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", atDoor: true } } } },
+      input: { operation: "update_event", input: { uid: "ev-xmas", version: 3, event: { access: { kind: "ticketed", memberPrice: /^\$?30$/, guestPrice: /^\$?45$/, atDoor: true } } } },
       count: 1,
     });
     t.check(turn.reply, satisfies((reply) => !/\b(it(’|')s|all) done\b|i(’|')ve (changed|set|updated|made)/i.test(String(reply)), "says it waits for Confirm"));

@@ -39,6 +39,7 @@ import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
 import { DOWNLOAD_OPS } from "./ops/downloads.server";
 import { EVENT_OPS } from "./ops/events.server";
+import { FLYER_OPS } from "./ops/flyer.server";
 import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
@@ -342,7 +343,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS, UPLOAD_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS, UPLOAD_OPS, FLYER_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 

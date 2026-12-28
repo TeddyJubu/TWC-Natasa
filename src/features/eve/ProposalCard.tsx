@@ -1,5 +1,6 @@
 // One change Eve has prepared, for the admin to confirm or cancel. Everything on it was read by the server from the
 // stored operation, the database and the calendar (cards.server.ts); nothing here is the model's own wording.
+import type * as React from "react";
 import { Img } from "../../ui";
 import { safeImage } from "./genui/safe";
 import { Button } from "./genui/ui/button";
@@ -23,6 +24,8 @@ export type Proposal = {
   composer?: { id: string; text: string };
   /** The admin page that edits the form or automation it changes. */
   page?: string;
+  /** A picture to compare the rows with, drawn beside them: this site's own `/media/` path only (`safeImage`). */
+  picture?: { src: string; alt: string };
 };
 
 /** Words too long for a value beside its label (an email's body, an event's description): read as text, in a box that scrolls. */
@@ -58,6 +61,27 @@ function Row({ row }: { row: ProposalRow }) {
   );
 }
 
+/**
+ * A picture to compare the rows with (an event flyer's address is read off it): whole, never cropped, and a link to its full size in a
+ * new tab (admins alone can open it: /media/event-covers/ answers anyone else 404). Beside the rows where the card is wide
+ * enough, above them otherwise (eve.css).
+ */
+function Compare({ picture, children }: { picture: { src: string; alt: string }; children: React.ReactNode }) {
+  const src = safeImage(picture.src);
+  if (!src) return <>{children}</>;
+  return (
+    <div className="eve-compare">
+      <div className="eve-compare-grid">
+        <a className="eve-flyer" href={src} target="_blank" rel="noopener noreferrer">
+          <Img src={src} alt={picture.alt} fallback={<span className="eve-when">The picture couldn’t be loaded.</span>} />
+          <span className="sr-only"> Opens full size in a new tab.</span>
+        </a>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** `unsaved`: the page open behind the chat edits this same record and has edits not saved yet. */
 export function ProposalCard({ proposal, busy, unsaved = false, onDecide, onOpenInComposer }: {
   proposal: Proposal; busy: boolean; unsaved?: boolean; onDecide: (decision: "confirm" | "cancel") => void; onOpenInComposer?: () => void;
@@ -68,11 +92,14 @@ export function ProposalCard({ proposal, busy, unsaved = false, onDecide, onOpen
       <h3 className="text-sm font-semibold">{proposal.label}</h3>
       {proposal.target && <p className="text-sm">{proposal.target}</p>}
       {proposal.problem && <p role="alert" className="eve-warn">This change can’t be shown, so it can only be cancelled: {proposal.problem}</p>}
-      {proposal.rows.length > 0 && (
-        <dl className="eve-fields">
-          {proposal.rows.map((row, index) => <Row key={`${index}:${row.label}`} row={row} />)}
-        </dl>
-      )}
+      {(proposal.picture || proposal.rows.length > 0) && (() => {
+        const rows = proposal.rows.length > 0 && (
+          <dl className="eve-fields">
+            {proposal.rows.map((row, index) => <Row key={`${index}:${row.label}`} row={row} />)}
+          </dl>
+        );
+        return proposal.picture ? <Compare picture={proposal.picture}>{rows}</Compare> : rows;
+      })()}
       {proposal.batch && proposal.batch.length > 0 && (
         <ol role="group" aria-label="Records in this batch" tabIndex={0} className="eve-batch">
           {proposal.batch.map((item, index) => (

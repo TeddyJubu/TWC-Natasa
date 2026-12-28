@@ -256,6 +256,13 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
       }
       return { url: storeUploadedCover(bytes) };
     }
+    // An event flyer: only ever kept for Eve's chat, which reads it and makes a draft event with it as its cover.
+    if (kind === "event-flyer") {
+      requireAdmin(c.db, c.actor);
+      if (form.get("eve") !== "1") throw bad("upload");
+      const { stageUpload } = await import("@/features/eve/uploads.server");
+      return stageUpload(c, "event-flyer", await fileBytes(form));
+    }
     // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet) or `application` (an approved one with no account).
     if (kind === "member-photo") {
       requireAdmin(c.db, c.actor);

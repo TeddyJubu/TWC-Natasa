@@ -36,6 +36,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/eve/eve.server.ts#decideProposal": "The admin's own Confirm, Cancel or Undo; the model can never reach it.",
   "features/eve/ops/downloads.server.ts#listDownloads": "The admin's own list of the download cards Eve made her; the files come from the pages' own downloads.",
   "features/eve/ops/downloads.server.ts#dismissDownload": "The admin's own Dismiss on a download card; the model can never reach it.",
+  "features/eve/flyer.server.ts#flyerPicture": "Hands an event flyer's picture to Eve's service for the vision model to read, at most three times; the model never sees it.",
+  "features/eve/flyer.server.ts#recordReadings": "Takes the two readings of a flyer back from Eve's service and decides what they say; a read, which changes nothing.",
   "features/eve/uploads.server.ts#stageUpload": "Stores a picture the admin attached in her chat, through the app's upload routes; Eve only ever gets its opaque id.",
   // The owner has not decided yet whether Eve gets these: each line goes, or gets its own reason, with that decision.
   ...each("Reading the chat rooms: the owner has not decided yet whether Eve reads them; an admin reads them on /rooms.", [

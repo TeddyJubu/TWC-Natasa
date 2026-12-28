@@ -191,6 +191,17 @@ export const PICTURE_PROPOSAL: Proposal = {
   id: "p3", label: "Change an event", area: "events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Thursday supper",
   rows: [{ label: "Cover image", before: "https://club.example.test/media/event-covers/old.webp", after: "None", beforeImage: "/media/covers/supper?v=1" }], emails: "", notes: ["No guest is emailed."], seen: "s3",
 };
+/** A flyer's card: the picture beside the rows (a `/media/` address the workbench stands in for), then the notes the server makes. */
+export const FLYER_PROPOSAL: Proposal = {
+  id: "p5", label: "Make a draft event from a flyer", area: "events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Event: Rooftop Supper",
+  rows: [
+    { label: "Title", after: "Rooftop Supper" }, { label: "Status", after: "Draft: only admins see it" }, { label: "Starts", after: "Thursday, March 5, 2099 at 7:00 PM" }, { label: "Ends", after: "9:30 PM" },
+    { label: "Where", after: "The Test Loft, 12 Example St, Brooklyn" }, { label: "Cover image", after: "The flyer, as attached" },
+  ],
+  emails: "", seen: "s5",
+  notes: ["Read the same both times: name, date, start time, end time, venue and address.", "End time comes from you, not the flyer: 9:30 PM. The flyer doesn’t print it.", "Already on the calendar that day: “Book night”. Check this isn’t the same event.", "Check the address against the flyer above.", "Saved as a draft: only admins see it until you publish it. Nobody is emailed.", "There is no Undo for this change."],
+  picture: { src: "/media/event-covers/showcase-flyer.png", alt: "The event flyer you attached, 1400 by 2000 pixels" },
+};
 export const UNSAVED_PROPOSAL: Proposal = {
   id: "p4", label: "Change an email automation's name or steps", area: "automations", notifies: false, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Automation: Welcome",
   rows: [{ label: "Name", before: "Welcome", after: "Welcome to the club" }], emails: "", notes: [], seen: "s4", page: "/admin/automations/a1",

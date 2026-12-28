@@ -121,3 +121,36 @@ describe("Eve's confirm card", () => {
     expect(decide).toHaveBeenCalledWith("cancel");
   });
 });
+
+describe("a card with the flyer beside its rows", () => {
+  const flyer = { ...proposal, label: "Make a draft event from a flyer", destructive: false, emails: "", notes: ["Check the address against the flyer above."], rows: [{ label: "Title", after: "Rooftop Supper" }], picture: { src: "/media/event-covers/abc.webp", alt: "The event flyer you attached, 1400 by 2000 pixels" } };
+
+  it("draws it whole, with its own alt text, as a link that opens it full size in a new tab, before the rows", () => {
+    render(<ProposalCard proposal={flyer} busy={false} onDecide={vi.fn()} />);
+    const image = screen.getByRole("img", { name: "The event flyer you attached, 1400 by 2000 pixels" });
+    expect(image.getAttribute("src")).toBe("/media/event-covers/abc.webp");
+    const link = image.closest("a")!;
+    expect(link.getAttribute("href")).toBe("/media/event-covers/abc.webp");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.textContent).toContain("Opens full size in a new tab.");
+    const compare = link.closest(".eve-compare")!;
+    expect(compare.contains(screen.getByText("Title"))).toBe(true);
+    expect(link.compareDocumentPosition(screen.getByText("Title")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Confirm: Make a draft event from a flyer" }).textContent).not.toContain("This may email or notify people.");
+  });
+
+  it("draws no picture that is not this site's, and still shows the rows; a card without one is as it was", () => {
+    render(<ProposalCard proposal={{ ...flyer, picture: { src: "https://evil.test/x.png", alt: "x" } }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("Title").nextElementSibling!.textContent).toBe("Rooftop Supper");
+    cleanup();
+    const { container } = render(<ProposalCard proposal={proposal} busy={false} onDecide={vi.fn()} />);
+    expect(container.querySelector(".eve-compare")).toBeNull();
+  });
+
+  it("keeps its picture when there are no rows to show beside it", () => {
+    render(<ProposalCard proposal={{ ...flyer, rows: [] }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.getByRole("img", { name: /event flyer/ })).toBeTruthy();
+  });
+});

@@ -35,6 +35,9 @@ without them.
     checked after deploy (README "Limits and retention"); confirm it before the policy states it as fact. Fireworks
     says it doesn't log or store prompts or answers for open models unless the customer opts in (docs.fireworks.ai,
     data handling, read 2026-12-25); it doesn't say there where its default endpoint runs, and offers a US-only one.
+    Fireworks also receives each event flyer an admin attaches in Eve's chat as an "Event flyer" (the picture itself,
+    read twice by the model to fill in a draft event; owner, 2026-12-28): no other picture an admin attaches (a member's
+    photo, an event cover, a neighborhood logo) is ever sent to it. A flyer may carry a venue's address and a host's name.
   - **Anthropic** — the Lexicon's AI parts (SYE-94, `docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`) send members' own words to
     Anthropic, but only while the server's `AI_HELPER` is on (off, nothing is sent): "Help me write it" sends the
     notes a member typed for her own draft, at her request; each "You both" sentence sends the facts two members share

@@ -7,7 +7,7 @@ import { renderWithQueries } from "@/test/dom";
 
 const uploads = vi.hoisted(() => ({
   prepareUpload: vi.fn(async (file: File) => file),
-  sendUpload: vi.fn(async (file: File, kind: string) => ({ id: (kind === "neighborhood-logo" ? "b" : "a").repeat(32), kind, bytes: file.size, width: 2, height: 2 })),
+  sendUpload: vi.fn(async (file: File, kind: string) => ({ id: (kind === "neighborhood-logo" ? "b" : kind === "event-flyer" ? "f" : "a").repeat(32), kind, bytes: file.size, width: 2, height: 2 })),
 }));
 vi.mock("./uploads-client", async (orig) => ({ ...(await orig<object>()), prepareUpload: uploads.prepareUpload, sendUpload: uploads.sendUpload }));
 
@@ -57,7 +57,7 @@ describe("attaching a picture in Eve's chat", () => {
     fireEvent.change(attach(), { target: { files: [png("astoria.png")] } });
     expect(await screen.findByText("What is this picture for?")).toBeTruthy();
     const pills = within(screen.getByRole("group", { name: "What is astoria.png for?" })).getAllByRole("button");
-    expect(pills.map((p) => [p.textContent, p.getAttribute("aria-pressed")])).toEqual([["Member photo", "false"], ["Event cover", "false"], ["Neighborhood logo", "false"]]);
+    expect(pills.map((p) => [p.textContent, p.getAttribute("aria-pressed")])).toEqual([["Member photo", "false"], ["Event cover", "false"], ["Neighborhood logo", "false"], ["Event flyer", "false"]]);
     fireEvent.change(field(), { target: { value: "Use this one" } });
     expect(sendButton().disabled).toBe(true);
     fireEvent.keyDown(field(), { key: "Enter" });
@@ -129,5 +129,55 @@ describe("attaching a picture in Eve's chat", () => {
     expect(screen.queryByText("What is this picture for?")).toBeNull();
     fireEvent.change(field(), { target: { value: "Hello" } });
     expect(sendButton().disabled).toBe(true);
+  });
+});
+
+describe("attaching an event flyer", () => {
+  it("says in one plain line that Eve reads it, only for this kind, and sends with no words of her own as the default message", async () => {
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.change(attach(), { target: { files: [png("poster.png")] } });
+    says("poster.png", "Member photo");
+    expect(await screen.findByText("Uploaded")).toBeTruthy();
+    expect(screen.queryByText("Eve reads this picture to fill in the event.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Remove poster\.png/ }));
+
+    fireEvent.change(attach(), { target: { files: [png("flyer.png")] } });
+    says("flyer.png", "Event flyer");
+    expect(await screen.findByText("Uploaded")).toBeTruthy();
+    expect(uploads.prepareUpload).toHaveBeenLastCalledWith(expect.any(File), "event-flyer");
+    expect(screen.getByText("Eve reads this picture to fill in the event.")).toBeTruthy();
+    expect(field().value).toBe("");
+    expect(sendButton().disabled).toBe(false);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({ message: "Make a draft event from this flyer.", uploads: ["f".repeat(32)] });
+  });
+
+  it("keeps her own words when she types some, and still needs words for any other kind", async () => {
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.change(attach(), { target: { files: [png("flyer.png")] } });
+    says("flyer.png", "Event flyer");
+    expect(await screen.findByText("Uploaded")).toBeTruthy();
+    expect(await sendMessage("It is a members-only supper")).toEqual({ message: "It is a members-only supper", uploads: ["f".repeat(32)] });
+
+    cleanup();
+    posts = [];
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.change(attach(), { target: { files: [png("cover.png")] } });
+    says("cover.png", "Event cover");
+    expect(await screen.findByText("Uploaded")).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(posts).toHaveLength(0);
+  });
+
+  it("does not send before the flyer is uploaded, even with no words needed", async () => {
+    uploads.sendUpload.mockImplementationOnce(() => new Promise(() => {}));
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.change(attach(), { target: { files: [png("flyer.png")] } });
+    says("flyer.png", "Event flyer");
+    await waitFor(() => expect(uploads.sendUpload).toHaveBeenCalled());
+    expect(sendButton().disabled).toBe(true);
+    expect(posts).toHaveLength(0);
   });
 });

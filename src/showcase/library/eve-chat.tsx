@@ -4,7 +4,7 @@ import type { Proposal } from "@/features/eve/ProposalCard";
 import portrait from "@/showcase/assets/member-elena.jpg";
 import { Loading } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
-import { EMAIL_PROPOSAL, ERROR_NOTICE, EVE_TALK, LINK, PICTURE_PROPOSAL, PROPOSAL, TODAY_BRIEF, TODAY_CAL_DOWN, TODAY_QUIET, UNDO, UNDOS, UNSAVED_PROPOSAL } from "@/showcase/admin-tools-fixtures";
+import { EMAIL_PROPOSAL, ERROR_NOTICE, EVE_TALK, FLYER_PROPOSAL, LINK, PICTURE_PROPOSAL, PROPOSAL, TODAY_BRIEF, TODAY_CAL_DOWN, TODAY_QUIET, UNDO, UNDOS, UNSAVED_PROPOSAL } from "@/showcase/admin-tools-fixtures";
 import type { BriefView } from "@/features/eve/TodayBrief";
 
 // The chat loads on its own, as it does on the admin pages, so its component kit stays out of the workbench's chunk.
@@ -53,11 +53,13 @@ const entry: Entry = {
       <State name="a picture attached: what is it for?"><Chat pending={picture({ file: FILE })} /></State>
       <State name="the picture uploading"><Chat pending={picture({ file: FILE, kind: "member-photo", busy: true })} /></State>
       <State name="the picture in"><Chat pending={picture({ kind: "member-photo", upload: { id: "a", kind: "member-photo", bytes: 210_000, width: 1200, height: 1600 } })} /></State>
+      <State name="an event flyer in: Eve reads it"><Chat pending={picture({ kind: "event-flyer", upload: { id: "f", kind: "event-flyer", bytes: 310_000, width: 1400, height: 2000 } })} /></State>
       <State name="the picture refused"><Chat pending={picture({ file: FILE, kind: "neighborhood-logo", error: "Please choose a PNG or WebP logo." })} /></State>
       <State name="a change to confirm"><Chat messages={EVE_TALK} proposals={[PROPOSAL]} /></State>
       <State name="confirming, on its way"><Chat messages={EVE_TALK} proposals={[PROPOSAL]} busy={PROPOSAL.id} /></State>
       <State name="an email to read whole"><Chat messages={asked} proposals={[EMAIL_PROPOSAL]} /></State>
       <State name="a picture that goes"><Chat messages={asked} proposals={[PICTURE_PROPOSAL]} /></State>
+      <State name="a flyer's draft event, beside the flyer"><Chat messages={asked} proposals={[FLYER_PROPOSAL]} /></State>
       <State name="the page has unsaved edits"><Chat messages={asked} proposals={[UNSAVED_PROPOSAL]} unsavedPage={UNSAVED_PROPOSAL.page} /></State>
       <State name="done, with Undo"><Chat messages={EVE_TALK} undos={[UNDO]} /></State>
       <State name="more than three to undo"><Chat messages={asked} undos={UNDOS} /></State>

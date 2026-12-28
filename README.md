@@ -930,6 +930,12 @@ export `FIREWORKS_API_KEY` in the shell, then `cd eve && node_modules/.bin/eve e
 `eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
 the server runs, every request still needs the app's token.
 
+Three of them, `flyer-clean`, `flyer-questions` and `flyer-answered`, check what Eve does with an event flyer (a clean
+reading becomes one `create_event_from_flyer` proposal; open questions become a question and no proposal; her answer then
+becomes one proposal that carries it). `read_flyer`, the tool that reads
+the picture, is stubbed there, so no picture is sent anywhere; in production it is the one tool that calls Fireworks
+with an image (an admin's attached "Event flyer" only, `FIREWORKS_API_KEY` from `eve.env`, as for the chat itself).
+
 #### Limits and retention
 
 Owner's answer, 2026-12-05 (audit A-37): a daily cap per admin, and conversations gone after 30 days.
