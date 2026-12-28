@@ -2,7 +2,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeService, PEOPLE } from "@/test/fake-messages";
-import { keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, SYNC_MS, type ThreadData } from "./messages-controller";
+import { emitAuthEvent } from "@/app/auth-events";
+import { controllerFor, keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, READ_RETRY_MS, SYNC_MS, type ThreadData } from "./messages-controller";
 import type { Conversation, Message } from "./wire";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); vi.setSystemTime(new Date("2026-12-20T15:00:00Z")); });
@@ -198,7 +199,7 @@ describe("the connection", () => {
     c.stop();
   });
 
-  it("fetches what was missed when the socket comes back: the list, and each open conversation after its newest", async () => {
+  it("fetches what was missed when the socket comes back: the list, and each open conversation", async () => {
     const { service, qc, c, start, flush } = await setup();
     service.say("ines", "me", "one", -9);
     await start();
@@ -211,7 +212,7 @@ describe("the connection", () => {
     service.calls.length = 0;
     socket.connect();
     await flush(); await flush(); await flush();
-    expect(service.calls.some((x) => /messages\?after=1$/.test(x.path))).toBe(true);
+    expect(service.calls.filter((x) => x.path.endsWith("/messages"))).toHaveLength(1);
     expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two", "three"]);
     expect(list(qc)[0]).toMatchObject({ unread: 3, last: { body: "three" } });
     c.stop();
@@ -248,13 +249,13 @@ describe("the connection", () => {
     await c.loadList(); await c.loadThread(id);
     expect(service.socketOf("me")!.connected).toBe(true);
     service.dropEvents = true;
-    const lost = service.say("ines", "me", "two", -1); // the socket is up, and never hears it
+    service.say("ines", "me", "two", -1); // the socket is up, and never hears it
     service.dropEvents = false;
     await vi.advanceTimersByTimeAsync(SYNC_MS - 1_000);
     expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one"]);
     service.calls.length = 0;
     await vi.advanceTimersByTimeAsync(1_100);
-    expect(service.calls.some((x) => new RegExp(`messages\\?after=${lost.id - 1}$`).test(x.path))).toBe(true);
+    expect(service.calls.some((x) => x.path.endsWith("/messages"))).toBe(true);
     expect(service.calls.some((x) => x.path === "/v1/conversations")).toBe(true);
     expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two"]);
     expect(list(qc)[0]).toMatchObject({ unread: 2, last: { body: "two" } });
@@ -393,5 +394,184 @@ describe("conversations", () => {
     const { c } = await setup();
     c.setDraft("a", "half a thought"); c.setDraft("b", "another");
     expect([c.draft("a"), c.draft("b"), c.draft("z")]).toEqual(["half a thought", "another", ""]);
+  });
+});
+
+describe("nothing lost", () => {
+  async function open(before = 1) {
+    const t = await setup();
+    for (let i = 0; i < before; i++) t.service.say("ines", "me", `old ${i + 1}`, -200 + i);
+    await t.start();
+    const id = [...t.service.rooms.keys()][0]!;
+    await t.c.loadList(); await t.c.loadThread(id);
+    const settle = async () => { for (let i = 0; i < 6; i++) await t.flush(); };
+    const words = () => thread(t.qc, id).messages.map((m) => (m.deleted ? "gone" : m.body));
+    return { ...t, id, settle, words };
+  }
+
+  it("still brings a message she missed when a later one reached her first", async () => {
+    const { service, c, id, settle, words } = await open();
+    const socket = service.socketOf("me")!;
+    socket.lose();
+    service.say("ines", "me", "missed", -3);
+    c.send(id, "mine"); // its answer comes before she has asked what she missed
+    await settle();
+    expect(words()).toEqual(["old 1", "mine"]);
+    socket.connect();
+    await settle();
+    expect(words()).toEqual(["old 1", "missed", "mine"]);
+    c.stop();
+  });
+
+  it("brings the first message of an empty conversation too", async () => {
+    const { service, c, qc, settle } = await open();
+    const room = service.room("me", "cara", "me");
+    await c.loadList(); await c.loadThread(room.id);
+    service.dropEvents = true; service.say("cara", "me", "first", -3); service.dropEvents = false;
+    service.say("cara", "me", "second", -2);
+    await c.catchUp(); await settle();
+    expect(thread(qc, room.id).messages.map((m) => m.body)).toEqual(["first", "second"]);
+    c.stop();
+  });
+
+  it("closes a gap longer than a page, with nothing missing", async () => {
+    const { service, c, settle, words } = await open(3);
+    const socket = service.socketOf("me")!;
+    socket.lose();
+    for (let i = 0; i < 95; i++) service.say("ines", "me", `new ${i + 1}`, -100 + i);
+    socket.connect(); await settle();
+    expect(words()).toEqual([...["old 1", "old 2", "old 3"], ...Array.from({ length: 95 }, (_, i) => `new ${i + 1}`)]);
+    c.stop();
+  });
+
+  it("keeps one unbroken run when far too much came, the rest under Earlier messages", async () => {
+    const { service, qc, c, id, settle, words } = await open(3);
+    const socket = service.socketOf("me")!;
+    socket.lose();
+    for (let i = 0; i < 500; i++) service.say("ines", "me", `new ${i + 1}`, -100);
+    socket.connect(); await settle(); await settle();
+    expect(words()).toEqual(Array.from({ length: 400 }, (_, i) => `new ${i + 101}`));
+    expect(thread(qc, id).earlier).toBe(true);
+    c.stop();
+  });
+
+  it("learns of a message deleted while it wasn't listening, in the older ones she has read back to as well", async () => {
+    const { service, c, qc, id, settle } = await open(60);
+    await c.loadEarlier(id);
+    expect(thread(qc, id).messages).toHaveLength(60);
+    const socket = service.socketOf("me")!, room = service.rooms.get(id)!;
+    socket.lose();
+    for (const at of [4, 58]) room.messages[at] = { ...room.messages[at]!, body: "", deleted: true };
+    socket.connect(); await settle();
+    expect(thread(qc, id).messages.flatMap((m, i) => (m.deleted ? [i] : []))).toEqual([4, 58]);
+    c.stop();
+  });
+
+  it("puts no hole in what she has when an older message, not read back to yet, is deleted", async () => {
+    const { service, c, qc, id } = await open(60);
+    const room = service.rooms.get(id)!;
+    service.emit(["me"], "deleted", { ...room.messages[2]!, body: "", deleted: true });
+    expect(thread(qc, id).messages).toHaveLength(40);
+    await c.loadEarlier(id);
+    expect(thread(qc, id).messages).toHaveLength(60);
+    c.stop();
+  });
+
+  it("keeps a message that comes while the conversation, or the list, is still loading", async () => {
+    const { service, qc, c, start, flush } = await setup();
+    service.say("ines", "me", "one", -9);
+    await start();
+    const id = [...service.rooms.keys()][0]!;
+    let release!: () => void;
+    const held = new Promise<void>((ok) => { release = ok; });
+    const real = service.fetch;
+    let hold = true;
+    service.fetch = async (input, init) => { const answer = await real(input, init); if (hold) await held; return answer; };
+    const c2 = new MessagesController({ site: service.site("me"), qc, fetch: (...a) => service.fetch(...a), loadIo: async () => ({ io: service.io }) });
+    c.stop(); c2.start(); await flush();
+    const both = Promise.all([c2.loadList(), c2.loadThread(id)]);
+    await flush();
+    service.say("ines", "me", "two", -1);
+    hold = false; release();
+    await both; await flush(); await flush();
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two"]);
+    expect(list(qc)[0]).toMatchObject({ unread: 2, last: { body: "two" } });
+    c2.stop();
+  });
+
+  it("sends one that failed before what she writes next, never after it", async () => {
+    const { service, c, id, settle, words } = await open();
+    service.offline = true;
+    c.send(id, "first"); await settle();
+    expect(c.outbox.get().get(id)).toMatchObject([{ state: "failed" }]);
+    service.offline = false;
+    c.send(id, "second"); await settle();
+    expect(words()).toEqual(["old 1", "first", "second"]);
+    c.stop();
+  });
+
+  it("sends a read mark that failed again after a while, not over and over", async () => {
+    const { service, c, id, settle } = await open();
+    const last = service.say("ines", "me", "new", -1);
+    const reads = () => service.calls.filter((x) => x.path.endsWith("/read")).length;
+    service.offline = true;
+    await c.markRead(id, last.id);
+    service.offline = false;
+    await c.markRead(id, last.id); await c.refreshList(); await c.markRead(id, last.id); await settle();
+    expect(reads()).toBe(0);
+    await vi.advanceTimersByTimeAsync(READ_RETRY_MS + 10);
+    expect(reads()).toBe(1);
+    expect(service.rooms.get(id)!.read.me).toBe(last.id);
+    c.stop();
+  });
+});
+
+describe("the session's one controller", () => {
+  const made = () => {
+    const service = new FakeService(PEOPLE);
+    service.say("ines", "me", "Hi", -9);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const options = { site: service.site("me"), fetch: ((...a: Parameters<typeof fetch>) => service.fetch(...a)) as typeof fetch, loadIo: async () => ({ io: service.io }) };
+    return { service, qc, id: [...service.rooms.keys()][0]!, get: () => controllerFor(qc, options) };
+  };
+  const settle = async () => { for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(0); };
+
+  it("keeps words that weren't sent when she leaves the page and comes back", async () => {
+    const { service, id, get } = made();
+    const c = get();
+    c.start(); await settle(); await c.loadList();
+    service.offline = true;
+    c.send(id, "Don’t lose me"); await settle();
+    c.stop(); // another page
+    const back = get();
+    back.start();
+    expect(back.outbox.get().get(id)).toMatchObject([{ body: "Don’t lose me", state: "failed", retry: true }]);
+    service.offline = false;
+    back.retry(id); await settle();
+    expect(service.rooms.get(id)!.messages.map((m) => m.body)).toEqual(["Hi", "Don’t lose me"]);
+    back.stop();
+  });
+
+  it("still sends what was on its way when she left", async () => {
+    const { service, id, get } = made();
+    const c = get();
+    c.start(); await settle();
+    c.send(id, "one"); c.send(id, "two"); c.stop();
+    await settle();
+    expect(service.rooms.get(id)!.messages.map((m) => m.body)).toEqual(["Hi", "one", "two"]);
+  });
+
+  it("ends when she signs out: an answer still on its way is not kept, and the next member gets her own", async () => {
+    const { service, qc, id, get } = made();
+    const c = get();
+    c.start(); await settle();
+    const late = Promise.allSettled([c.loadList(), c.loadThread(id)]);
+    emitAuthEvent("SIGNED_OUT");
+    qc.clear();
+    expect((await late).map((x) => x.status)).toEqual(["rejected", "rejected"]);
+    expect(qc.getQueryData(keys.list)).toBeUndefined();
+    expect(qc.getQueryData(keys.thread(id))).toBeUndefined();
+    expect(service.sockets.every((s) => s.closed)).toBe(true);
+    expect(get()).not.toBe(c);
   });
 });

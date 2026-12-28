@@ -37,10 +37,11 @@ export function NewMessage({ open, onClose, onOpened }: { open: boolean; onClose
       footer={<DialogClose>Cancel</DialogClose>}
     >
       <SearchField value={words} onValue={setWords} busy={waiting && !!words.trim()} aria-label="Member’s name" placeholder="Start typing a name" />
-      <div className="msg-picks" aria-live="polite">
+      <p role="status" className="sr-only">{typed && !waiting && found.data?.length ? `${found.data.length} ${found.data.length === 1 ? "member" : "members"} found` : ""}</p>
+      <div className="msg-picks">
         {!typed ? <p className="msg-none">Type a name to find a member.</p>
-          : found.isError ? <p className="msg-none">We couldn’t search just now. Try again in a moment.</p>
-          : found.data && found.data.length === 0 && !waiting ? <p className="msg-none">No member called “{typed}”. Members who aren’t listed in the directory don’t show here.</p>
+          : found.isError ? <p role="status" className="msg-none">We couldn’t search just now. Try again in a moment.</p>
+          : found.data && found.data.length === 0 && !waiting ? <p role="status" className="msg-none">No member called “{typed}”. Members who aren’t listed in the directory don’t show here.</p>
           : found.data && (
             <ul className="msg-pick-list">
               {found.data.map((p) => (

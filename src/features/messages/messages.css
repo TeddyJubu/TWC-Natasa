@@ -98,7 +98,7 @@
 
 /* ── One pane at a time ── */
 @media (max-width: 899px) {
-  .msg { --msg-h: calc(var(--msg-vh, 100dvh) - var(--twc-header-h, 64px) - 16px); grid-template-columns: minmax(0, 1fr); min-height: 360px; }
+  .msg { --msg-h: calc(var(--msg-vh, 100dvh) - var(--twc-header-h, 64px) - 16px); grid-template-columns: minmax(0, 1fr); min-height: 240px; }
   .msg[data-open] .msg-side, .msg:not([data-open]) .msg-main { display: none; }
   .msg-side { border-right: 0; }
   .msg-back { display: grid; }

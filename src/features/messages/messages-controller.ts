@@ -3,14 +3,16 @@
 // an outbox, one conversation at a time and in order; a failure keeps her words. Browser code with no server import: it
 // reaches the service through `createApi` and the site through `MessagesSite` (docs/agents/messages.md).
 import type { QueryClient } from "@tanstack/react-query";
+import { onAuthEvent } from "@/app/auth-events";
 import { canRetry, Refusal } from "@/app/refusal";
 import { byRecent, type Outgoing } from "./messages-format.ts";
 import { createApi, type Api, type ApiOptions } from "./messages-client.ts";
 import { createLive, type Live, type LoadIo } from "./messages-live.ts";
 import type { MessagesSite, Person } from "./site.ts";
-import { PAGE_SIZE, TYPING_MS, type Conversation, type Message, type MessagePage } from "./wire.ts";
+import { TYPING_MS, type Conversation, type Message, type MessagePage } from "./wire.ts";
 
-export type ThreadData = MessagePage;
+/** One conversation as the page holds it. `synced`: she has every message up to this id. Only a page read from the service moves it: a message that arrives alone says nothing of those before it. */
+export type ThreadData = MessagePage & { synced?: number };
 export const keys = {
   list: ["messages", "conversations"] as const,
   thread: (id: string) => ["messages", "thread", id] as const,
@@ -33,8 +35,10 @@ export const QUIET_MS = 10_000;
 export const POLL_MS = 10_000;
 /** With a socket, how often the page asks anyway: a socket can, very rarely, be connected and still miss an event. */
 export const SYNC_MS = 60_000;
-/** After this many full pages of what was missed, the page reads the newest page afresh instead. */
+/** After this many pages back without meeting what she had, the page keeps only what it has just read. */
 const CATCH_UP_PAGES = 10;
+/** A read mark that didn’t get through is sent again after this long. */
+export const READ_RETRY_MS = 15_000;
 
 export const newId = (): string => {
   const c = globalThis.crypto;
@@ -53,10 +57,14 @@ export function mergeMessages(have: readonly Message[], more: readonly Message[]
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
+/** A message that didn't go and may be tried again, on its way once more. */
+const again = (r: Outgoing): Outgoing => (r.state === "failed" && r.retry ? { ...r, state: "sending", error: undefined } : r);
+
 export type ControllerOptions = { site: MessagesSite; qc: QueryClient; fetch?: ApiOptions["fetch"]; loadIo?: LoadIo; visible?: () => boolean };
 
 export class MessagesController {
-  readonly site: MessagesSite;
+  /** The latest the page was given. */
+  site: MessagesSite;
   readonly qc: QueryClient;
   readonly api: Api;
   /** Reconnecting… is shown. */
@@ -77,12 +85,18 @@ export class MessagesController {
   private sync: ReturnType<typeof setInterval> | undefined;
   private running = false;
   private connected = false;
+  private ended = false;
+  /** Messages that came while a conversation's first page was on its way. */
+  private loading = new Map<string, Message[]>();
+  /** Goes up with each event, so a list asked for before one is asked for again. */
+  private news = 0;
+  private readTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor({ site, qc, fetch, loadIo, visible }: ControllerOptions) {
     this.site = site;
     this.qc = qc;
     this.visible = visible ?? (() => typeof document === "undefined" || document.visibilityState !== "hidden");
-    this.api = createApi(site, fetch ? { fetch } : {});
+    this.api = createApi({ session: () => this.site.session() }, fetch ? { fetch } : {});
     this.live = createLive(this.api, {
       connected: (again) => this.onConnected(again),
       down: () => this.onDown(),
@@ -100,8 +114,12 @@ export class MessagesController {
   me = () => this.api.me() ?? "";
 
   start() {
-    if (this.running) return;
+    if (this.running || this.ended) return;
     this.running = true;
+    // What she was told on an earlier visit to the page is asked afresh.
+    this.unavailable.set(new Set());
+    this.asked.clear();
+    this.people.update((p) => Object.fromEntries(Object.entries(p).filter(([, x]) => !x.gone)));
     this.api.start();
     this.live.start();
     document.addEventListener("visibilitychange", this.onVisible);
@@ -117,7 +135,26 @@ export class MessagesController {
     this.quiet = this.poll = this.sync = undefined;
     this.typingTimers.forEach(clearTimeout);
     this.typingTimers.clear();
+    this.typing.set(new Map());
+    this.readTimers.forEach(clearTimeout);
+    this.readTimers.clear();
+    this.reading.clear();
     this.connected = false;
+  }
+
+  /** She signed out: it stops for good, and an answer still on its way is never kept. */
+  end() {
+    this.ended = true;
+    this.stop();
+    this.outbox.set(new Map());
+  }
+
+  /** The service's answer, unless she signed out while it was on its way. */
+  private async ask<T>(...call: Parameters<Api["call"]>): Promise<T> {
+    if (this.ended) throw new Refusal("You’re signed out.", 401, "UNAUTHENTICATED");
+    const answer = await this.api.call<T>(...call);
+    if (this.ended) throw new Refusal("You’re signed out.", 401, "UNAUTHENTICATED");
+    return answer;
   }
 
   private onVisible = () => { if (this.visible()) void this.catchUp(); };
@@ -127,8 +164,8 @@ export class MessagesController {
     clearTimeout(this.quiet); clearInterval(this.poll);
     this.quiet = this.poll = undefined;
     this.reconnecting.set(false);
-    if (again || this.hasData()) void this.catchUp();
-    // Connected, she still asks once a minute while the page is visible: the list and what is newer than the newest message she has.
+    if (again || this.hasData()) void this.catchUp(true);
+    // Connected, she still asks once a minute while the page is visible: the list and the newest messages.
     clearInterval(this.sync);
     this.sync = setInterval(() => { if (this.connected && this.visible()) void this.catchUp(); }, SYNC_MS);
   }
@@ -146,18 +183,29 @@ export class MessagesController {
   // ── Reading ────────────────────────────────────────────────────────────────────────────────────────────────
 
   async loadList(): Promise<Conversation[]> {
-    const { conversations } = await this.api.call<{ conversations: Conversation[] }>("GET", "/v1/conversations");
+    const news = this.news;
+    const { conversations } = await this.ask<{ conversations: Conversation[] }>("GET", "/v1/conversations");
     const list = byRecent(conversations);
     this.qc.setQueryData(keys.list, list);
     void this.ensurePeople(list.map((c) => c.with));
+    if (news !== this.news && this.running) void this.refreshList(); // something came while it was on its way, and may not be in it
     return list;
   }
 
   async loadThread(id: string): Promise<ThreadData> {
-    const page = await this.api.call<MessagePage>("GET", `/v1/conversations/${id}/messages`);
-    const data = { messages: mergeMessages([], page.messages), earlier: page.earlier };
-    this.qc.setQueryData(keys.thread(id), data);
-    return data;
+    const arrived: Message[] = [];
+    this.loading.set(id, arrived);
+    try {
+      const page = await this.page(id);
+      const data: ThreadData = { messages: mergeMessages(page.messages, arrived), earlier: page.earlier, synced: page.messages.at(-1)?.id ?? 0 };
+      this.qc.setQueryData(keys.thread(id), data);
+      return data;
+    } finally { if (this.loading.get(id) === arrived) this.loading.delete(id); }
+  }
+
+  /** The newest page, or the one before a message. */
+  private page(id: string, before?: number): Promise<MessagePage> {
+    return this.ask<MessagePage>("GET", `/v1/conversations/${id}/messages${before === undefined ? "" : `?before=${before}`}`);
   }
 
   /** The page of messages before the oldest she has. */
@@ -165,8 +213,8 @@ export class MessagesController {
     const have = this.qc.getQueryData<ThreadData>(keys.thread(id));
     const oldest = have?.messages[0]?.id;
     if (!have || oldest === undefined) return;
-    const page = await this.api.call<MessagePage>("GET", `/v1/conversations/${id}/messages?before=${oldest}`);
-    this.qc.setQueryData<ThreadData>(keys.thread(id), (d) => d && { messages: mergeMessages(d.messages, page.messages), earlier: page.earlier });
+    const page = await this.page(id, oldest);
+    this.qc.setQueryData<ThreadData>(keys.thread(id), (d) => d && { ...d, messages: mergeMessages(d.messages, page.messages), earlier: page.earlier });
   }
 
   /** The list again, quietly: an answer replaces it, a failure leaves what she has. */
@@ -174,24 +222,37 @@ export class MessagesController {
     try { await this.loadList(); } catch { /* the next event or poll tries again */ }
   }
 
-  /** What came while she wasn't listening: the list, and every open conversation's messages after its newest. */
-  async catchUp(): Promise<void> {
+  /** What came while she wasn't listening: the list, and each conversation she has read (`whole`: all of it again, for what was deleted meanwhile). */
+  async catchUp(whole = false): Promise<void> {
+    if (this.ended) return;
     if (!this.hasData() && !this.qc.getQueryCache().findAll({ queryKey: ["messages", "thread"] }).length) return;
     const threads = this.qc.getQueryCache().findAll({ queryKey: ["messages", "thread"] }).map((q) => q.queryKey[2] as string);
-    await Promise.all([this.refreshList(), ...threads.map((id) => this.fetchAfter(id).catch(() => {}))]);
+    await Promise.all([this.refreshList(), ...threads.map((id) => this.fetchNew(id, whole).catch(() => {}))]);
   }
 
-  private async fetchAfter(id: string): Promise<void> {
-    for (let pages = 0; pages < CATCH_UP_PAGES; pages++) {
-      const have = this.qc.getQueryData<ThreadData>(keys.thread(id));
-      if (!have) return;
-      const newest = have.messages.at(-1)?.id;
-      if (newest === undefined) { await this.loadThread(id); return; }
-      const page = await this.api.call<MessagePage>("GET", `/v1/conversations/${id}/messages?after=${newest}`);
-      for (const m of page.messages) this.receive(m, true);
-      if (page.messages.length < PAGE_SIZE) return;
+  // From the newest page back until it meets what she surely has: never "after the newest", which may have come alone, ahead
+  // of one she missed. Reading the page again also brings what was deleted meanwhile.
+  private async fetchNew(id: string, whole: boolean): Promise<void> {
+    const have = this.qc.getQueryData<ThreadData>(keys.thread(id));
+    if (!have) return;
+    if (!have.messages.length) { await this.loadThread(id); return; }
+    const synced = have.synced ?? have.messages.at(-1)!.id;
+    const goal = whole ? Math.min(synced, have.messages[0]!.id) : synced;
+    let page = await this.page(id);
+    const newest = page.messages.at(-1)?.id ?? 0;
+    let got = page.messages;
+    for (let pages = 1; page.earlier && page.messages.length && page.messages[0]!.id > goal; pages++) {
+      if (pages === CATCH_UP_PAGES) { // so much came that what she had is left behind: its place is "Earlier messages"
+        const from = got[0]!.id;
+        this.qc.setQueryData<ThreadData>(keys.thread(id), (d) => d && { messages: mergeMessages(d.messages.filter((m) => m.id > from), got), earlier: true, synced: newest });
+        return;
+      }
+      page = await this.page(id, page.messages[0]!.id);
+      got = [...page.messages, ...got];
     }
-    await this.loadThread(id); // so much came that the newest page is the honest answer
+    const oldest = have.messages[0]!.id;
+    for (const m of got) if (m.id > synced || m.id >= oldest) this.receive(m, true);
+    this.qc.setQueryData<ThreadData>(keys.thread(id), (d) => d && { ...d, synced: Math.max(d.synced ?? 0, newest) });
   }
 
   /** The people behind these account ids, asked for once; one the site can't name comes back as gone. */
@@ -201,6 +262,7 @@ export class MessagesController {
     missing.forEach((id) => this.asked.add(id));
     try {
       const got = await this.site.people(missing);
+      if (this.ended) return;
       this.people.update((p) => ({ ...p, ...Object.fromEntries(got.map((x) => [x.id, x])) }));
       const named = new Set(got.map((x) => x.id));
       for (const id of missing) if (!named.has(id)) this.people.update((p) => ({ ...p, [id]: { id, name: "A member", area: "", gone: true } }));
@@ -213,9 +275,16 @@ export class MessagesController {
 
   /** A message, from an answer, an event or a catch-up: put where it belongs, once. */
   receive(m: Message, quiet = false) {
+    if (this.ended) return;
     const me = this.me();
+    if (!quiet) this.news += 1;
+    this.loading.get(m.conversationId)?.push(m);
     if (this.qc.getQueryData(keys.thread(m.conversationId))) {
-      this.qc.setQueryData<ThreadData>(keys.thread(m.conversationId), (d) => d && { ...d, messages: mergeMessages(d.messages, [m]) });
+      this.qc.setQueryData<ThreadData>(keys.thread(m.conversationId), (d) => {
+        // One from before what she has read back to (deleted just now, say) stays with the earlier ones: put in alone, it would leave a hole after it.
+        if (!d || (d.earlier && d.messages[0] && m.id < d.messages[0].id)) return d;
+        return { ...d, messages: mergeMessages(d.messages, [m]) };
+      });
     }
     if (m.from === me && m.clientId) this.settle(m.conversationId, m.clientId);
     const list = this.qc.getQueryData<Conversation[]>(keys.list);
@@ -231,6 +300,7 @@ export class MessagesController {
   }
 
   private onRead({ conversationId, by, messageId }: { conversationId: string; by: string; messageId: number }) {
+    this.news += 1;
     const list = this.qc.getQueryData<Conversation[]>(keys.list);
     const c = list?.find((x) => x.id === conversationId);
     if (!list || !c) return;
@@ -260,10 +330,10 @@ export class MessagesController {
 
   // ── Writing ───────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Shows her words at once as sending, and sends them after any before them in this conversation. */
+  /** Shows her words at once as sending, and sends them after any before them in this conversation: one that failed goes again first, never after. */
   send(conversationId: string, body: string): string {
     const clientId = newId();
-    this.setRows(conversationId, (rows) => [...rows, { clientId, body, createdAt: new Date().toISOString(), state: "sending", retry: true }]);
+    this.setRows(conversationId, (rows) => [...rows.map(again), { clientId, body, createdAt: new Date().toISOString(), state: "sending", retry: true }]);
     void this.pump(conversationId);
     return clientId;
   }
@@ -290,7 +360,7 @@ export class MessagesController {
         const row = this.outbox.get().get(conversationId)?.find((r) => r.state === "sending");
         if (!row) return;
         try {
-          const m = await this.api.call<Message>("POST", `/v1/conversations/${conversationId}/messages`, { clientId: row.clientId, body: row.body });
+          const m = await this.ask<Message>("POST", `/v1/conversations/${conversationId}/messages`, { clientId: row.clientId, body: row.body });
           this.receive(m);
           this.settle(conversationId, row.clientId); // an answer with no clientId still settles its own row
         } catch (e) {
@@ -316,7 +386,7 @@ export class MessagesController {
 
   /** Sends every one that failed, from the first, with the keys they had (so one that did arrive isn't sent twice). */
   retry(conversationId: string) {
-    this.setRows(conversationId, (rows) => rows.map((r) => (r.state === "failed" && r.retry ? { ...r, state: "sending" as const, error: undefined } : r)));
+    this.setRows(conversationId, (rows) => rows.map(again));
     void this.pump(conversationId);
   }
 
@@ -334,29 +404,36 @@ export class MessagesController {
     if (!list || !c || messageId <= c.myRead || (this.reading.get(conversationId) ?? 0) >= messageId) return;
     this.reading.set(conversationId, messageId);
     this.onRead({ conversationId, by: this.me(), messageId });
+    await this.postRead(conversationId, messageId);
+  }
+
+  // One that doesn't get through is sent again later by itself, not each time the page is drawn.
+  private async postRead(conversationId: string, messageId: number): Promise<void> {
+    clearTimeout(this.readTimers.get(conversationId));
+    this.readTimers.delete(conversationId);
     try {
-      const { myRead } = await this.api.call<{ myRead: number }>("POST", `/v1/conversations/${conversationId}/read`, { messageId });
+      const { myRead } = await this.ask<{ myRead: number }>("POST", `/v1/conversations/${conversationId}/read`, { messageId });
       this.onRead({ conversationId, by: this.me(), messageId: myRead });
-    } catch {
-      this.reading.delete(conversationId); // not marked: the next look at the foot tries again
-      void this.refreshList();
+    } catch (e) {
+      if (!this.running || !canRetry(e) || this.reading.get(conversationId) !== messageId) return;
+      this.readTimers.set(conversationId, setTimeout(() => void this.postRead(conversationId, messageId), READ_RETRY_MS));
     }
   }
 
   async setBlocked(conversationId: string, blocked: boolean): Promise<void> {
-    const c = await this.api.call<Conversation>(blocked ? "PUT" : "DELETE", `/v1/conversations/${conversationId}/block`);
+    const c = await this.ask<Conversation>(blocked ? "PUT" : "DELETE", `/v1/conversations/${conversationId}/block`);
     this.qc.setQueryData<Conversation[]>(keys.list, (list) => list && byRecent(list.map((x) => (x.id === c.id ? c : x))));
     if (!blocked) this.unavailable.update((s) => { const n = new Set(s); n.delete(conversationId); return n; });
   }
 
   async deleteMessage(id: number): Promise<void> {
-    this.receive(await this.api.call<Message>("DELETE", `/v1/messages/${id}`));
+    this.receive(await this.ask<Message>("DELETE", `/v1/messages/${id}`));
   }
 
   /** Begins a conversation with a member, by her catalogue number, and says which it is. */
   async open(number: number): Promise<string> {
     const { grant } = await this.site.grant(number);
-    const c = await this.api.call<Conversation>("POST", "/v1/conversations", { grant });
+    const c = await this.ask<Conversation>("POST", "/v1/conversations", { grant });
     await this.ensurePeople([c.with]);
     this.qc.setQueryData<Conversation[]>(keys.list, (list) => (list?.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : byRecent([c, ...(list ?? [])])));
     return c.id;
@@ -369,4 +446,20 @@ export class MessagesController {
     this.qc.setQueryDefaults(["messages", "draft"], { gcTime: Infinity, staleTime: Infinity });
     this.qc.setQueryData(keys.draft(id), text);
   }
+}
+
+const controllers = new WeakMap<QueryClient, MessagesController>();
+/** The session's one controller: leaving the page and coming back keeps what she wrote and hasn't been sent, and a message on its way still goes. A sign-out, here or in another tab, ends it. */
+export function controllerFor(qc: QueryClient, options: Omit<ControllerOptions, "qc">): MessagesController {
+  const had = controllers.get(qc);
+  if (had) return had;
+  const c = new MessagesController({ ...options, qc });
+  controllers.set(qc, c);
+  const off = onAuthEvent((event) => {
+    if (event !== "SIGNED_OUT") return;
+    off();
+    if (controllers.get(qc) === c) controllers.delete(qc);
+    c.end();
+  });
+  return c;
 }

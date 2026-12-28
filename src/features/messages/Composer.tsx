@@ -19,7 +19,7 @@ export function Composer({ name, text, onText, onSend, onTyping, inputRef }: {
     onSend(body);
   }
   return (
-    <form className="msg-in" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form method="post" className="msg-in" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div className="msg-in-box">
         <GrowText
           ref={inputRef} className={growField} value={text} maxLength={MAX_BODY} rows={1} aria-label={`Message to ${name}`} placeholder="Write a message"

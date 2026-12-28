@@ -74,3 +74,11 @@ Written with the site's code (`src/features/messages/`, task: private messages, 
 - **The security headers.** While on, `connect-src` also names the service's https and wss origins, on every page, not the signed-in ones only: a sign-in is a client-side move that keeps the first page's policy, so a signed-in-only list would block the socket for anyone who signed in on this tab. Off, the policy is what it was.
 - **Eve.** Nothing reads a conversation: no admin function does (`coverage.test.ts` holds the list), so Eve has no operation on them.
 - **A block is not hidden from a determined reader.** The blocked member is told only "You can’t write to … right now", the words for anyone who has left; but the other's name and profile link are still there, which a departed member's are not, so she can guess. Hiding it would mean pretending to send her words.
+
+## The page's own rules
+
+`messages-controller.ts`, each held by a test beside it.
+
+- **Nothing is skipped.** A message that arrives alone (an event, the answer to a send) says nothing of those before it, so only a page read from the service moves a conversation's `synced`. Catching up reads the newest page and goes back until it meets `synced`; after a reconnect it goes back over all she has loaded, which also brings what was deleted meanwhile. An event that comes while a list or a page is on its way is kept.
+- **Her words are never dropped quietly.** The session has one controller (`controllerFor`): leaving the page stops its socket and timers, not the sending, and what failed is there with Try again when she comes back. What failed goes before anything she writes after it. Closing the tab loses what was not sent, as it does a draft.
+- **A sign-out ends it**, in any tab: the socket closes and an answer still on its way is never put back in the cache.

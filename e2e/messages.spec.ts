@@ -154,6 +154,7 @@ test("on a phone it is one pane at a time, inside the screen, with Back", async 
   expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await phone.getByRole("button", { name: "Back to your conversations" }).click();
   await expect(phone.getByRole("list", { name: "Conversations" })).toBeVisible();
+  await expect(phone.getByRole("list", { name: "Conversations" }).getByRole("button", { name: a.name })).toBeFocused();
   await phone.context().unrouteAll({ behavior: "ignoreErrors" });
   await phone.context().close();
 });

@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { refusedWords } from "@/app/refusal";
 import { Button, Empty, Notice } from "@/ui";
 import { ConversationList } from "./ConversationList.tsx";
-import { MessagesController } from "./messages-controller.ts";
+import { controllerFor } from "./messages-controller.ts";
 import { NewMessage } from "./NewMessage.tsx";
 import { ThreadView } from "./ThreadView.tsx";
 import type { MessagesSite } from "./site.ts";
@@ -18,16 +18,9 @@ export type MessagesPageProps = { site: MessagesSite; open?: string; to?: number
 
 export function MessagesPage({ site, open, to, onOpen }: MessagesPageProps) {
   const qc = useQueryClient();
-  // The page may be given a new `site` object on every render; the controller keeps asking the latest.
-  const latest = React.useRef(site);
-  latest.current = site;
-  const [controller] = React.useState(() => new MessagesController({
-    qc,
-    site: {
-      session: () => latest.current.session(), people: (ids) => latest.current.people(ids), search: (w) => latest.current.search(w),
-      grant: (n) => latest.current.grant(n), report: (id, why) => latest.current.report(id, why),
-    },
-  }));
+  // The session's one, kept between visits to the page; the page may be given a new `site` object on every render, and it asks the latest.
+  const [controller] = React.useState(() => controllerFor(qc, { site }));
+  React.useEffect(() => { controller.site = site; }, [controller, site]);
   React.useEffect(() => { controller.start(); return () => controller.stop(); }, [controller]);
   return (
     <ControllerContext.Provider value={controller}>
@@ -65,11 +58,11 @@ function Panes({ open, to, onOpen }: { open?: string; to?: number; onOpen: (id: 
     );
   }, [to, c]);
 
-  // A phone's keyboard covers the page without resizing it: the panes follow what is actually in view (`--msg-vh`), so the box stays visible.
+  // A phone's keyboard covers the page without resizing it: the panes follow what is actually in view (`--msg-vh`), so the box stays visible. Times the scale, since zooming in is not a keyboard.
   React.useEffect(() => {
     const vv = window.visualViewport, el = stage.current;
     if (!vv || !el) return;
-    const fit = () => el.style.setProperty("--msg-vh", `${Math.round(vv.height)}px`);
+    const fit = () => el.style.setProperty("--msg-vh", `${Math.round(vv.height * vv.scale)}px`);
     fit();
     vv.addEventListener("resize", fit);
     return () => { vv.removeEventListener("resize", fit); el.style.removeProperty("--msg-vh"); };
@@ -84,13 +77,14 @@ function Panes({ open, to, onOpen }: { open?: string; to?: number; onOpen: (id: 
 
   const conv = open ? list.data?.find((x) => x.id === open) : undefined;
   const pick = (id: string) => { setFocus(touch ? "heading" : "composer"); onOpen(id); };
-  // Back: to the row she came from, so the keyboard picks up where it was.
-  const back = () => {
-    const id = open;
-    setFocus(undefined);
-    onOpen(null);
-    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id ?? "")}"]`)?.focus());
-  };
+  // Back: to the row she came from, so the keyboard picks up where it was, once the list is drawn again (the address may change a moment later).
+  const from = React.useRef<string | undefined>(undefined);
+  const back = () => { from.current = open; setFocus(undefined); onOpen(null); };
+  React.useEffect(() => {
+    if (open || !from.current) return;
+    stage.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(from.current)}"]`)?.focus();
+    from.current = undefined;
+  }, [open]);
 
   return (
     <div ref={stage} className="msg" data-open={open || undefined}>
