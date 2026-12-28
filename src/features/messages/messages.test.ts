@@ -236,7 +236,7 @@ describe("reporting a message", () => {
     expect(row!.message).toContain("Reported by: Nia Okafor");
     expect(row!.message).toContain(`Written by: Noor Haddad (member ${cat(NOOR)})`);
     expect(row!.message).toContain("Why: This is unkind.");
-    expect(row!.message).toContain("> She wrote this private sentence about a secret address, 14 Rose Street.\n> And a second line.");
+    expect(row!.message).toContain(words);
     // It asked the service as the site, for the one message, as its reader.
     expect(fake.calls.at(-1)).toMatchObject({ method: "GET", path: `/internal/messages/7?reader=${encodeURIComponent(NIA)}`, scope: "site" });
   });

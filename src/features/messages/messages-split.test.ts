@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 const dir = new URL("./", import.meta.url);
 const files = readdirSync(dir).filter((f) => /\.(tsx?|css)$/.test(f) && !/\.test\./.test(f));
 const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
-// What runs in the browser: the page and its client. wire.ts, site.ts (types) are shared with the server; token.ts, *.server.ts, fns.ts and site-client.ts are the site's.
-const browser = files.filter((f) => /\.(tsx?)$/.test(f) && !/^(token|fns|site-client)\.ts$/.test(f) && !/\.server\.ts$/.test(f));
+// What runs in the browser: the page and its client. wire.ts, site.ts (types) are shared with the server; token.ts, *.server.ts, fns.ts, queries.ts and site-client.ts are the site's.
+const browser = files.filter((f) => /\.(tsx?)$/.test(f) && !/^(token|fns|queries|site-client)\.ts$/.test(f) && !/\.server\.ts$/.test(f));
 
 describe("the page loads socket.io-client only when a page of messages is shown", () => {
   it("imports it only through a dynamic import, and only in messages-live.ts", () => {

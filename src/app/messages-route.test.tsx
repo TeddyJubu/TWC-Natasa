@@ -63,14 +63,14 @@ describe("/messages", () => {
     renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, messages: true }));
     const nav = await screen.findByRole("navigation", { name: "Members" });
     expect(within(nav).getByRole("link", { name: "Messages" }).getAttribute("aria-current")).toBe("page");
-    expect(await screen.findByText("Messages", { selector: "main p" })).toBeTruthy();
+    expect(await screen.findByRole("complementary", { name: "Your conversations" })).toBeTruthy();
   });
 
   it("tells a Guest what Member adds, and draws no page", async () => {
     const locked = "Messages come with Member. Become a Member.";
     renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { directMessages: locked } }));
     expect(await screen.findByText(paragraph(locked))).toBeTruthy();
-    expect(screen.queryByText("Messages", { selector: "main p" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Your conversations" })).toBeNull();
   });
 
   it("shows the nav's link only with the feature, and counts what is unread in words and a number", async () => {

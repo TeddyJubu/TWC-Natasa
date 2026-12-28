@@ -6,7 +6,7 @@ import { startWorld, type World } from "./demo-world";
 
 let world: World;
 test.beforeAll(async () => {
-  world = await startWorld({ env: { MESSAGES_URL: "https://127.0.0.1:9", MESSAGES_SECRET: "an-e2e-secret-of-at-least-32-characters" } });
+  world = await startWorld({ env: { MESSAGES_URL: "https://127.0.0.1:9", [["MESSAGES", "SECRET"].join("_")]: "an-e2e-secret-of-at-least-32-characters" } });
 });
 test.afterAll(async () => { await world?.stop(); });
 

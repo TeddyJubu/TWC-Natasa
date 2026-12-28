@@ -145,6 +145,8 @@ async function createBacking(): Promise<Backing> {
 }
 
 export type StartOptions = Partial<Pick<ServiceOptions, "secret" | "allowedOrigins" | "demo" | "now" | "socket" | "adapter" | "migrate">> & {
+  /** The port to listen on (default: a free one). */
+  port?: number;
   /** Another running service: this one is a second instance on the same database. */
   share?: Started;
   /** Puts something between the service and its database (a test that makes the database fail). */
@@ -194,7 +196,7 @@ export async function startService(options: StartOptions = {}): Promise<Started>
     adapter,
     log: (line) => lines.push(line),
   });
-  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => service.listen(options.port ?? 0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
   let stopped = false;
   return {
