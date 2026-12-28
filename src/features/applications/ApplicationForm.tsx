@@ -220,6 +220,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
   const [industry, setIndustry] = React.useState<string[]>([]);
   const [newsletter, setNewsletter] = React.useState("");
   const [partner, setPartner] = React.useState("no");
+  const [heard, setHeard] = React.useState(""); // held here: a saved draft can't set our Select through its input
   const [draftState, setDraftState] = React.useState<DraftState>(cleared ? "cleared" : "ready");
   const [restored, setRestored] = React.useState<DraftValues | null>(null);
   const [confirmingClear, setConfirmingClear] = React.useState(false);
@@ -235,6 +236,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
     savedDraft.current = values;
     setIndustry(values.industry ?? []);
     setPartner(values.partner?.[0] ?? "no");
+    setHeard(heardOptions.find((item) => item === values.heard?.[0]) ?? "");
     setRestored(values);
   }, [drafts]);
   // A second pass: the follow-up questions the draft opens exist only after the render above.
@@ -367,7 +369,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
 
         <Section index="07 — Final confirmation" title="Make it official." description="One final review, then send.">
           <div className="grid gap-[22px] sm:grid-cols-2">
-            <Field id="heard" label="How did you hear about us?" optional><Select name="heard" defaultValue=""><option value="">Choose one</option>{heardOptions.map((item) => <option key={item}>{item}</option>)}</Select></Field>
+            <Field id="heard" label="How did you hear about us?" optional><Select name="heard" value={heard} onValueChange={setHeard}><option value="">Choose one</option>{heardOptions.map((item) => <option key={item}>{item}</option>)}</Select></Field>
             <Field id="referrer" label="Name of the member who referred you" optional><Input name="referrer" /></Field>
             <Field id="signature" label="Electronic signature" hint="Type your full name to sign."><Input name="signature" required /></Field>
             <Field id="date" label="Date"><Input ref={dateInput} name="date" type="date" data-signing-date required /></Field>

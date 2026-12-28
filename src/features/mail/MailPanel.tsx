@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { cn } from "@/index";
 import {
-  Avatar, BackButton, Button, Count, DialogPresence, Drawer, Empty, FormAlert, Icon, IconButton, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger,
+  Avatar, BackButton, Button, Count, DialogPresence, Drawer, Empty, FormAlert, Icon, IconButton, LoadError, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger,
   Notice, QueryGate, SearchField, Select, Tab, TabList, TabPanel, Tabs, TextButton, Changing, type IconName,
 } from "@/ui";
 import { useSlide } from "@/ui/slide";
@@ -93,7 +93,17 @@ export function MailPanel({ message }: { message?: string } = {}) {
     if (text !== null) setPendingDraft({ id: message, text });
   }, [message]);
   const overview = useQuery(mailOverviewQuery(filter));
-  const data = overview.data;
+  // A choice that failed (a search, a mailbox) keeps the app as it was, search box and all: only the list says so, with
+  // its Try again, until this same choice answers.
+  const [last, setLast] = React.useState<MailOverview>();
+  if (overview.data && overview.data !== last) setLast(overview.data);
+  const data = overview.data ?? last;
+  const asked = JSON.stringify(filter);
+  const [failed, setFailed] = React.useState<{ on: string; error: unknown } | null>(null);
+  const answered = overview.data !== undefined && !overview.isPlaceholderData;
+  if (overview.isError && !answered && (failed?.on !== asked || failed.error !== overview.error)) setFailed({ on: asked, error: overview.error });
+  else if (failed && (answered || failed.on !== asked)) setFailed(null);
+  const listFailed = failed?.on === asked && data !== undefined;
   const draftFor = (key: string): Draft => ({
     draft: drafts[key] ?? "",
     setDraft: (text) => setDrafts((all) => ({ ...all, [key]: text })),
@@ -101,6 +111,7 @@ export function MailPanel({ message }: { message?: string } = {}) {
   });
   const state: MailState = {
     view, show, typed, q, order, address, openId, searching: typed.trim() !== q || (!!q && overview.isFetching), waiting: overview.isPlaceholderData,
+    failed: listFailed ? { error: failed.error, retry: () => overview.refetch() } : null,
     pickView: (next) => { setView(next); setOpenId(null); },
     pickAddress: (next) => { setAddress(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
@@ -117,7 +128,7 @@ export function MailPanel({ message }: { message?: string } = {}) {
   return (
     <section id="mail" aria-label="Mail" className="flex flex-col gap-3">
       {outcome && <Notice role="status" icon="mail">{outcome}</Notice>}
-      <QueryGate query={overview} what="mail" problem={overview.isError ? errorWords(overview.error) : undefined}>
+      <QueryGate query={{ data, isError: overview.isError && !listFailed, error: overview.error, refetch: overview.refetch }} what="mail" problem={overview.isError ? errorWords(overview.error) : undefined}>
         {(mail) => !mail.connected
           ? <Connect overview={mail} />
           : <><Connection overview={mail} /><MailApp overview={mail} state={state} /></>}
@@ -148,6 +159,8 @@ type MailState = {
   searching: boolean;
   /** Another mailbox, tab or order was chosen and the list on show is still the last one's. */
   waiting: boolean;
+  /** What was chosen last couldn't be read. */
+  failed: { error: unknown; retry: () => unknown } | null;
   pickView: (view: MailView) => void; pickAddress: (address: string) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
   forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
@@ -209,9 +222,11 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
   const back = React.useRef<string | null>(null);
   const fit = useFitToScreen<HTMLDivElement>(narrow ? "narrow" : single ? "single" : "three");
   const open = state.openId ? overview.messages.find((m) => m.id === state.openId) : undefined;
+  // Leaving a conversation puts the focus back on its row (MailList).
+  const leave = () => { back.current = state.openId; state.open(null); };
   const reader = state.openId
     ? <MailReader key={state.openId} id={state.openId} row={open} draftFor={state.draftFor} pendingDraft={state.pendingDraft} onPendingDraft={state.clearPendingDraft}
-        onForward={state.forward} onClose={() => state.open(null)} />
+        onForward={state.forward} onClose={leave} />
     : null;
   if (single) {
     // Below xl the panes would squeeze the conversation under 400px: the list and the conversation take turns, in
@@ -219,7 +234,7 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
     return (
       <div ref={fit} className={narrow ? "flex flex-col border-t border-ink" : cn("flex flex-col", fitted)}>
         {state.openId
-          ? <><BackRow label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />{reader}</>
+          ? <><BackRow label={boxLabel(state.view)} onBack={leave} />{reader}</>
           : <ListPane overview={overview} state={state} focusRow={back} lead={<MailboxDrawer overview={overview} state={state} />} />}
       </div>
     );
@@ -329,6 +344,8 @@ function MailboxDrawer({ overview, state }: { overview: MailOverview; state: Mai
   );
 }
 
+const LIST_HEADING = "mail-list-heading";
+
 function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview; state: MailState; focusRow: React.RefObject<string | null>; lead?: React.ReactNode }) {
   const unread = overview.counts[state.view]?.unread ?? 0;
   const title = boxLabel(state.view);
@@ -337,7 +354,7 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
     <Tabs value={state.show} onChange={state.setShow} className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-2 max-lg:gap-x-1.5 max-lg:px-0 lg:h-14 lg:flex-nowrap">
         {lead}
-        <h2 className="min-w-0 flex-1 truncate font-display text-[24px]/[1.2] text-ink">{title}</h2>
+        <h2 id={LIST_HEADING} tabIndex={-1} className="min-w-0 flex-1 truncate font-display text-[24px]/[1.2] text-ink outline-none">{title}</h2>
         <TabList label="Show" size="compact">
           <Tab value="all">All</Tab>
           <Tab value="unread" label={unread > 0 ? `Unread (${unread})` : undefined}>Unread{unread > 0 && <>{" ("}<Changing value={unread} roll>{unread}</Changing>)</>}</Tab>
@@ -400,8 +417,13 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     const id = focusRow.current;
     if (!id) return;
     focusRow.current = null;
-    list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`)?.focus();
-  }, [focusRow]);
+    const active = document.activeElement;
+    if (active && active !== document.body) return; // she has moved on meanwhile
+    // Her row, else (read since, so gone from Unread) the first one, else the list's heading.
+    const row = list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`) ?? list.current?.querySelector<HTMLButtonElement>("button[data-row]");
+    (row ?? document.getElementById(LIST_HEADING))?.focus();
+  });
+  if (state.failed) return <LoadError message={errorWords(state.failed.error)} error={state.failed.error} onRetry={state.failed.retry} className="m-4 max-lg:mx-0" />;
   if (rows.length === 0) {
     return <Nothing icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.address ? `Nothing for ${state.address} here.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
   }

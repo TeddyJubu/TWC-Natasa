@@ -19,9 +19,9 @@ import { isObject } from "@/server/validate";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
 import { changedTerms, planOffer, subscriptionOffer, subscriptionPrice } from "./price.server";
-import { appliedPlan, usableSetup } from "./start.server";
+import { appliedPlan, decided, usableSetup } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
-import { LIVE, applySubscription, upgradeLogged } from "./sync.server";
+import { LIVE, applySubscription, logUpgrade } from "./sync.server";
 
 type Env = Record<string, string | undefined>;
 const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
@@ -84,6 +84,8 @@ function whyNot(db: DB, userId: string, status: string, live: boolean, setup: Re
   if (live) return undefined;
   if (!setup) return db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null and status <> 'incomplete_expired'").get(userId) ? "ended" : undefined;
   if (status !== "approved") return undefined;
+  // Made an admin while her application waits: nothing failed, it waits for its approval (`startIfOwed`).
+  if (!decided(db, userId)) return undefined;
   if (changedTerms(db, userId, setup, now)) return "terms";
   return db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId) ? "setup" : "failed";
 }
@@ -100,6 +102,8 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
   const applied = appliedPlan(db, me.id);
   const setup = !sub && p.status !== "declined" && applied ? usableSetup(db, me.id) : undefined;
   const card = !!setup;
+  const offer = setup && isPlanKey(setup.plan) ? planOffer(p, setup.plan, now) : null;
+  const free = offer && "freeUntil" in offer ? offer.freeUntil : undefined;
   const why = whyNot(db, me.id, p.status, !!sub, setup, now);
   let payLink: string | null = null;
   // A card that can't be charged as it is (new terms, a start that gave up) is saved again there.
@@ -117,13 +121,15 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     tier: p.tier,
     ...(p.business_trial_until ? { trialUntil: Date.parse(p.business_trial_until) } : {}),
     price: price && sub && price.plan === sub.plan ? priceWording(price, subscriptionOffer(db, me.id)) : null,
-    nextChargeAt: holding ? nextCharge(sub!) : null,
+    // While a payment is past due that one is next: Stripe is trying it again, on days it doesn't say.
+    nextChargeAt: holding && sub!.status !== "past_due" ? nextCharge(sub!) : null,
     endsAt: holding ? sub!.cancel_at : null,
     cancelFrom,
     payLink,
     choices: !sub && !card && p.status !== "declined" && ownApplication(db, me.id) ? (Object.keys(CHOICES) as AppliedPlan[]).filter((plan) => plan !== applied)
       .map((plan) => ({ plan, price: priceWording({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }, planOffer(p, CHOICES[plan], now)) })) : [],
     cardSaved: card,
+    ...(free ? { freeUntil: free } : {}),
     ...(why ? { why } : {}),
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
     portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)
@@ -189,7 +195,8 @@ function record(db: DB, userId: string, sub: StripeSubscription, kind: string, d
   tx(db, () => {
     applySubscription(db, sub);
     // Her move to Business is one row, though Stripe's sync may have heard of it first (sync.server.ts).
-    if (kind !== "billing.upgraded" || !upgradeLogged(db, Number(detail.subscription))) logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
+    if (kind === "billing.upgraded") logUpgrade(db, userId, userId, detail);
+    else logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
     if (email) {
       const to = (db.prepare(`select email from "user" where id = ?`).get(userId) as { email: string } | undefined)?.email;
       if (to) notify(db, { kind: "payment.cancel_confirmed", to, userId, ...email });
@@ -215,7 +222,7 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
       chargesBefore(sub, at)
         ? `You asked to end your membership. Your plan has a minimum term, so your monthly payments continue until it ends on ${day(at)}, and nothing is charged after that.`
         : sub.status === "past_due"
-          ? `You asked to end your membership. It ends on ${day(at)}. Your last payment didn’t go through and is still due: Stripe will try it again, and nothing is charged after that.`
+          ? `You asked to end your membership. It ends on ${day(at)}. Your last payment didn’t go through and is still due: Stripe will try it again. If it never goes through, your membership ends sooner. Nothing else is charged.`
           : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
       "", `Changed your mind? Choose "Keep my membership" before then: ${appUrl(env)}/account/billing`,
       "", `Questions? Write to ${POLICY.cancelAddress}.`,
@@ -269,6 +276,8 @@ export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.n
  */
 export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise<{ upgraded: true }> {
   const { userId, sub } = actOn(c, env);
+  // Pressed in a tab left open since she moved: it is done already.
+  if (isPlanKey(sub.plan) && PLANS[sub.plan].tier === "business") return { upgraded: true };
   const plan = upgradePlan(c.db, userId, sub);
   if (!plan) throw new HttpError("Your membership can’t move to Business from here. Write to us and we’ll help.", 409, "NO_UPGRADE");
   const current = await retrieveSubscription(sub.stripe_subscription_id, { env });

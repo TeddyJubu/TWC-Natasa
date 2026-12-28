@@ -250,6 +250,36 @@ describe("POST /api/articles", () => {
   });
 });
 
+describe("a save over other words, or sent again", () => {
+  const send = (key: string, fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return articleRequest(as(CARA), new Request("http://app.test/api/articles", { method: "POST", body: form, headers: { "content-length": "100", "idempotency-key": key } }));
+  };
+  const mine = () => myArticles(as(CARA)).articles.map((a) => [a.title, a.body]);
+
+  it("makes one draft of a save whose answer was lost, with her newer words if she changed them", async () => {
+    const key = "1".repeat(32);
+    const [first, again] = [await (await send(key, { title: "Bread", body: "Flour." })).json(), await (await send(key, { title: "Bread", body: "Flour." })).json()];
+    expect(again.id).toBe(first.id);
+    expect(mine()).toEqual([["Bread", "Flour."]]);
+    expect((await (await send(key, { title: "Bread", body: "Flour and salt." })).json()).id).toBe(first.id);
+    expect(mine()).toEqual([["Bread", "Flour and salt."]]);
+  });
+
+  it("refuses words written over an older version, and takes them over the one that stands, whatever its status", async () => {
+    const a = write(CARA, "Bread", "Flour.");
+    const was = myArticles(as(CARA)).articles[0]!.revision!;
+    publishArticle(as(CARA), { id: a.id });
+    expect(myArticles(as(CARA)).articles[0]!.revision).toBe(was);
+    saveArticle(as(CARA), { id: a.id, was, title: "Bread", body: "Newer words." });
+    const refused = await send("2".repeat(32), { id: a.id, was, title: "Breads", body: "Flour." });
+    expect([refused.status, (await refused.json()).code]).toEqual([409, "ARTICLE_CHANGED"]);
+    expect(mine()).toEqual([["Bread", "Newer words."]]);
+    expect((await send("2".repeat(32), { id: a.id, was: myArticles(as(CARA)).articles[0]!.revision!, title: "Breads", body: "Newer words." })).status).toBe(200);
+  });
+});
+
 describe("the formatting subset", () => {
   it("draws paragraphs, subheadings, lists, bold, italic and https links, and nothing as HTML", () => {
     // A subheading or a list needs no blank line around it.

@@ -15,7 +15,7 @@ import { retireEmails } from "@/server/outbox";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { shiftMonth } from "@/features/cal/time";
 import {
-  MONTHS_AHEAD, NOTE_MAX, TOPIC_MAX, monthName, openMonths, thisMonth, type AdminZoomHost, type MyStandingZoom, type MyZoom, type ZoomMonth, type ZoomStatus,
+  MONTHS_AHEAD, NOTE_MAX, TOPIC_MAX, dayName, monthName, openMonths, thisMonth, zoomToday, type AdminZoomHost, type MyStandingZoom, type MyZoom, type ZoomMonth, type ZoomStatus,
 } from "./zoom";
 import { adminZoomMail, adminZoomWithdrawnMail, zoomConfirmedMail, zoomDayMail, zoomDeclinedMail, zoomTakenBackMail } from "./zoom-mail";
 
@@ -200,6 +200,10 @@ export function zoomPlan(db: DB, input: unknown, now = new Date()): ZoomPlan {
     time: input.time === undefined ? (input.date === undefined || input.date === held.date ? held.time : null) : input.time,
   });
   const moved = set.date !== row.zoom_date || set.time !== row.zoom_time;
+  // A confirmed Zoom that has been keeps its day; a new answer never names one already gone.
+  if (set.date && set.date < zoomToday(now) && (row.status !== "confirmed" || moved)) {
+    throw new AccessError(`${dayName(set.date, null)} has passed. Pick a day still ahead, or leave the day open.`, 409);
+  }
   return { row, status, ...set, kind: row.status !== "confirmed" ? "zoom.confirmed" : moved ? "zoom.rescheduled" : null };
 }
 

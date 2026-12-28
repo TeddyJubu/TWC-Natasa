@@ -36,7 +36,7 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
       </PopoverTrigger>
       <PopoverPanel look="soft" align="start" className="lex-metoo-pop" aria-label={`Members who share “${a.text}”`}>
         <h3>{a.text}</h3>
-        {list.isError ? <LoadError message="We couldn’t load them right now." onRetry={() => list.refetch()} /> : list.isPending ? <Loading /> : (
+        {list.isError ? <LoadError message="We couldn’t load them right now." error={list.error} onRetry={() => list.refetch()} /> : list.isPending ? <Loading /> : (
           <ul>
             {list.data.map((m) => (
               <li key={m.key}><TextLink look="quiet" to="/members/$slug" params={{ slug: m.slug }}>{m.name}</TextLink>{m.constellation && <span className="text-sb-muted"> · {conName(m.constellation)}</span>}</li>

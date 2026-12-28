@@ -7,9 +7,10 @@ import { now, tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
-import { activeLink, isBot, memberValues } from "./member-links.server";
+import { activeLink, alreadySent, isBot, memberValues } from "./member-links.server";
 import { checkSpotlight, INVALID_SPOTLIGHT, type IdentityField } from "./spotlight";
 
 const invalidLink = () => new HttpError(INVALID_SPOTLIGHT, 404);
@@ -84,6 +85,9 @@ export function alertSpotlight(db: DB, spotlightId: string): void {
 const limit = rateLimit(10, 10 * 60 * 1000);
 
 /** POST /api/spotlight (JSON, ≤ 128 KB: every answer at its full length in any script): size and the per-IP limit are checked before the body is read. */
+/** As for a review: a send repeated because its answer was lost is answered as the first was. */
+const once = replays<void>();
+
 export function spotlightRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, 128 * 1024);
@@ -95,9 +99,9 @@ export function spotlightRequest(c: Ctx, request: Request): Promise<Response> {
       throw bad("answers");
     }
     // The answer and its admin alert are one transaction: no stored answer without its alert (the outbox sends it).
-    tx(c.db, () => {
+    once(request.headers.get("idempotency-key"), [isObject(input) ? String(input.token) : ""], input, () => tx(c.db, () => {
       const id = submitSpotlight(c, input);
       if (id) alertSpotlight(c.db, id);
-    });
+    }), () => { throw alreadySent("answers"); });
   });
 }

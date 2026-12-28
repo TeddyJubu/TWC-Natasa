@@ -211,10 +211,13 @@ describe("/directory", () => {
     // At once for a visitor who asked for less motion (as the tests' own matchMedia says), eased for anyone else.
     expect(maps.at(-1)!.moves).toEqual([0]);
     const motion = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
-    fireEvent.click(screen.getByRole("button", { name: "All five constellations" }));
+    const back = screen.getByRole("button", { name: "All five constellations" });
+    back.focus();
+    fireEvent.click(back);
     motion.mockRestore();
     expect(maps.at(-1)!.moves).toEqual([0, 900]);
     expect(conSelect().textContent).toBe("All five constellations");
+    expect(document.activeElement?.id).toBe("directory-map"); // the button is gone (MEM-1)
     expect(map().querySelectorAll("[data-callout]")).toHaveLength(5);
   });
 
@@ -394,9 +397,11 @@ describe("/directory", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "nobody-here" } });
     expect(screen.getByText("No members match yet.")).toBeTruthy();
     expect(screen.getByText("Try another name, specialty or industry.")).toBeTruthy();
+    screen.getByRole("button", { name: "Show everyone" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
     expect((screen.getByRole("searchbox", { name: SEARCH }) as HTMLInputElement).value).toBe("");
     expect(conSelect().textContent).toBe("All five constellations");
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: SEARCH }));
   });
 
   it("tells a declined account the truth and where to ask, with no promise of entry and no cards", async () => {

@@ -82,12 +82,31 @@ export const sameQuestions = (a: QuestionsDraft, b: QuestionsDraft) =>
   a.name === b.name && a.intro === b.intro && a.thanks === b.thanks && JSON.stringify(questionsFromDraft(a.questions)) === JSON.stringify(questionsFromDraft(b.questions));
 
 /** A link name from a form name: what checkQuestions' slug rules accept (a–z, 0–9, single hyphens, ≤ 40). */
-export const slugFrom = (name: string) =>
-  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+export function slugFrom(name: string): string {
+  const whole = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const cut = (n: number) => whole.slice(0, n).replace(/-+$/, "");
+  // A copy's address keeps its "-copy" however long the name is: without it, it is the first form's own.
+  return whole.length > 40 && whole.endsWith("-copy") ? `${cut(35)}-copy` : cut(40);
+}
+
+/** The names a form can't take, as the table's own CHECK lists them (0005). */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set(["about", "admin", "api", "apply", "assets", "contact", "crm", "directory", "editing", "events", "fellowship", "forms", "f",
+  "index", "join", "login", "members", "message-sent", "new", "partnerships", "partnership", "privacy", "review", "robots", "sitemap",
+  "subscribed", "terms", "thanks", "thank-you", "newsletter", "spotlight", "membership", "internal", "static", "404", "media", "beacon", "places"]);
+
+/** The first address nobody has and the site doesn't keep: the one asked for, else with -2, -3 … after it, held to 40 characters. */
+export function freeSlug(slug: string, taken: Iterable<string>): string {
+  const held = new Set([...taken, ...RESERVED_SLUGS]);
+  if (!slug || !held.has(slug)) return slug;
+  for (let n = 2; ; n++) {
+    const next = `${slug.slice(0, 39 - String(n).length).replace(/-+$/, "")}-${n}`;
+    if (!held.has(next)) return next;
+  }
+}
 
 /** What a copy is made from: a custom form, or a built-in form's template (`built-in-copies.ts`). */
 export type FormSource = Pick<FormFields, "name" | "intro" | "thanks" | "questions"> & Partial<Pick<FormFields, "closed_message" | "one_per_email" | "max_responses" | "confirm">>;
-export const copyName = (from: FormSource) => `${from.name} (copy)`.slice(0, 80);
+export const copyName = (from: FormSource) => `${from.name.slice(0, 73).trimEnd()} (copy)`;
 /** Duplicate, on the page and through Eve: the source's words, questions and settings as a new form, closed and without its schedule. */
 // ponytail: the schedule isn't copied — an old form's dates are usually past; set new ones in Settings.
 export const copyOf = (from: FormSource, name: string, slug: string): CreateFormInput => ({

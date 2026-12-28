@@ -132,8 +132,19 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
 
 const tierOf = (plan: string) => (isPlanKey(plan) ? PLANS[plan].tier : null);
 /** Whether this subscription's move to Business is in the log: it is written once. */
-export const upgradeLogged = (db: DB, subscription: number): boolean =>
+const upgradeLogged = (db: DB, subscription: number): boolean =>
   !!db.prepare("select 1 from audit_log where kind = 'billing.upgraded' and json_extract(detail, '$.subscription') = ?").get(subscription);
+
+/**
+ * Her move to Business, logged once, however it is heard of (her press, or Stripe's sync). The application her start
+ * follows (`appliedPlan`) then says Business too, so a membership that ends later starts again as what she had.
+ */
+export function logUpgrade(db: DB, actor: string | null, userId: string, detail: Record<string, string | number | null>): void {
+  if (upgradeLogged(db, Number(detail.subscription))) return;
+  logAudit(db, { actor, kind: "billing.upgraded", subject: { type: "member", id: userId }, detail });
+  db.prepare(`update applications set answers = json_set(answers, '$.plan', 'business') where json_extract(answers, '$.plan') = 'member' and id = (select id from applications
+    where user_id = ? and closed_as is null and status <> 'declined' order by status = 'approved' desc, created_at desc, id desc limit 1)`).run(userId);
+}
 
 /** The `sync_subscription` job: retrieve the subscription as it is now, then apply it. */
 export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
@@ -149,8 +160,8 @@ export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
     applySubscription(db, read.data, Date.now(), invoices.data.data);
     const now = stored();
     // A move to Business paid later, on Stripe's page: no press of hers is left to record it.
-    if (before?.user_id && now && tierOf(before.plan) === "member" && tierOf(now.plan) === "business" && !upgradeLogged(db, now.id)) {
-      logAudit(db, { actor: null, kind: "billing.upgraded", subject: { type: "member", id: before.user_id }, detail: { subscription: now.id, from: before.plan, to: now.plan } });
+    if (before?.user_id && now && tierOf(before.plan) === "member" && tierOf(now.plan) === "business") {
+      logUpgrade(db, null, before.user_id, { subscription: now.id, from: before.plan, to: now.plan });
     }
   });
   return { done: true };

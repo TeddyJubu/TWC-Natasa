@@ -3,6 +3,7 @@
 // a list on hairlines, one small form that adds or changes a listing. What others may read is the server's to decide.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { newAttempt } from "@/app/api";
 import { askConfirm } from "@/app/layout/confirm";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -125,6 +126,7 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
 function ItemForm({ userId, start, offers, offerNote, onDone }: { userId: string; start: MarketItemInput; offers: boolean; offerNote?: string; onDone: () => void }) {
   const save = useSaveMarketItem(userId);
   const [draft, setDraft] = React.useState(start);
+  const [attempt] = React.useState(newAttempt);
   const ids = { kind: React.useId(), title: React.useId(), details: React.useId(), price: React.useId(), ends: React.useId() };
   const dirty = !same(draft, start);
   useUnsavedGuard(dirty, "your listing");
@@ -137,7 +139,7 @@ function ItemForm({ userId, start, offers, offerNote, onDone }: { userId: string
   }
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    save.mutate({ ...draft, endsOn: draft.endsOn || null }, { onSuccess: onDone });
+    save.mutate({ ...draft, ...(draft.id === undefined && { attempt }), endsOn: draft.endsOn || null }, { onSuccess: onDone });
   }
   return (
     <form onSubmit={submit} className="grid gap-4 border-t border-app-rule pt-4" aria-label={start.id === undefined ? "New listing" : "Change listing"}>

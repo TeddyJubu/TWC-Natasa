@@ -75,7 +75,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
   const noRefund = (
     <p className="text-sm">
-      Tickets aren’t refunded when you can’t go; write to <TextAnchor href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
+      Tickets aren’t refunded when you can’t go; write to <TextAnchor className="wrap-anywhere" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
     </p>
   );
   const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : ""}</p>;
@@ -112,8 +112,8 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
 const SAID: Record<TicketState, string> = {
   confirming: "Payment received. We’re saving your seat…",
   confirmed: "You’re going. Your ticket is in your email.",
-  refunding: "We couldn’t save your seat, so your ticket is being refunded in full. We’ll email you when it’s done; if no email comes within a few days, write to us.",
-  refunded: "We couldn’t save your seat, so your ticket was refunded in full. Our email says why.",
+  refunding: "Your ticket is being refunded in full, so you don’t have a seat. We’ll email you when it’s done; if no email comes within a few days, write to us.",
+  refunded: "Your ticket was refunded in full, so you don’t have a seat. Our email says why.",
   unknown: "We couldn’t find that payment. If you paid, your ticket email is on its way; if it doesn’t come, write to us.",
 };
 

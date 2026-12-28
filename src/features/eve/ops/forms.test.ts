@@ -53,6 +53,13 @@ it.each(COPY_FORMS)("the %s form is read as a template and copied as the page's 
   expect(JSON.parse(made.questions as string)).toEqual(BUILT_IN_COPIES[form].questions);
 });
 
+it("a second copy of the same form gets the next free address", async () => {
+  await confirm("copy_built_in_form", { form: "contact" });
+  const first = (db.prepare("select slug from custom_forms").get() as { slug: string }).slug;
+  expect((await confirm("copy_built_in_form", { form: "contact" })).done).toMatchObject({ ok: true });
+  expect(db.prepare("select slug from custom_forms where slug <> ?").get(first)).toEqual({ slug: `${first}-2` });
+});
+
 it("a copy takes the name and address sent, and one that is taken or a form that isn't built in gets no card", async () => {
   expect((await confirm("copy_built_in_form", { form: "contact", name: "Café questions" })).card.rows).toContainEqual({ label: "Web address", after: "/f/cafe-questions" });
   await expect(propose(ctx(), "copy_built_in_form", { form: "contact", name: "Other", slug: "cafe-questions" })).rejects.toThrow("That slug is already taken.");

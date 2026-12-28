@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { viewerQuery } from "@/features/members/queries";
 import type { ConId } from "@/features/directory/constellations";
 import { Button } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { setFollowFn } from "./fns";
 import { followsQuery } from "./queries";
 
@@ -43,7 +44,7 @@ export function FollowButton({ member, className }: {
         {following ? "Following" : "Follow"}<span className="sr-only"> {following ? `${member.name}. Press to stop following.` : member.name}</span>
       </Button>
       <span role="status" className="sr-only">{said}</span>
-      {change.isError && <span role="alert" className="twc-error">{(change.error as Error).message || "We couldn’t save that. Please try again."}</span>}
+      {change.isError && <span role="alert" className="twc-error">{errorMessage(change.error)}</span>}
     </>
   );
 }

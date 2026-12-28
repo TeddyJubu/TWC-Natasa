@@ -66,7 +66,7 @@ const oneOfEach = (): Lists => ({
   applications: [application("a1", "Theo Brandt", "2026-11-01T15:00:00Z", { duplicate: "applications" })],
   inbox: [message("i1", "Ana Ruiz", "2026-11-02T15:00:00Z")],
   reviews: [{ id: "r1", member_id: "m9", full_name: "Ines Moreau", answers: { business_practice: "Moreau Studio", email: "ines@x.test" }, created_at: "2026-11-03T15:00:00Z" }],
-  bookings: [{ id: "b1", user_id: "m1", preferred_date: "2026-12-18", preferred_time: "Morning", notes: "Natural light, please.", status: "requested", created_at: "2026-11-04T15:00:00Z", payment_id: "t1", included_year: null, payment_status: "seated", payment_cents: 7500 }],
+  bookings: [{ id: "b1", user_id: "m1", preferred_date: "2026-12-18", preferred_time: "Morning", notes: "Natural light, please.", status: "requested", created_at: "2026-11-04T15:00:00Z", payment_id: "t1", included_year: null, payment_status: "seated", payment_cents: 7500, payment_refunded_cents: 0 }],
   zoom: [{ id: "z1", userId: "m8", name: "Lu Chen", email: "lu@x.test", tier: "member", active: true, month: "2027-01", past: false, topic: "Pricing handmade work", note: "I have a spreadsheet.", preferredDate: "2027-01-14", preferredTime: "18:30", date: null, time: null, status: "requested", createdAt: Date.parse("2026-11-05T15:00:00Z") }],
 });
 const none = (): Lists => ({ applications: [], inbox: [], reviews: [], bookings: [], zoom: [] });

@@ -82,7 +82,7 @@ function AccountPage() {
     );
   }
 
-  const refreshFailed = profileState.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />;
+  const refreshFailed = profileState.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." error={profileState.error} onRetry={() => profileState.refetch()} />;
 
   return (
     <AppPage trail={false}>

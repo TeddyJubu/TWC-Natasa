@@ -43,22 +43,24 @@ export type OneOffRow = {
 export { listRefunds };
 
 /** What an event's handling needs read from Stripe first, outside the webhook's transaction. */
-export type OneOffFacts = { succeeded?: number };
+export type OneOffFacts = { succeeded?: number; counted?: number };
 
 /**
- * For a `refund.failed` on a refunded row here: how much of the payment Stripe's refunds that succeeded add up to. A
- * read Stripe may answer later is a 503, so Stripe sends the event again.
+ * For a `refund.failed` on a row here with a refund recorded: how much of the payment Stripe's refunds that succeeded add
+ * up to, and with those still on their way (`counted`, as a charge's own total counts them). A read Stripe may answer
+ * later is a 503, so Stripe sends the event again.
  */
 export async function refundFacts(db: DB, event: StripeEvent, env: Env): Promise<OneOffFacts> {
   const intent = event.data.object.payment_intent;
   if (event.type !== "refund.failed" || typeof intent !== "string") return {};
-  if (!db.prepare("select 1 from event_tickets where payment_intent_id = ? and status = 'refunded'").get(intent)) return {};
+  if (!db.prepare("select 1 from event_tickets where payment_intent_id = ? and status <> 'refunding' and refunded_cents > 0").get(intent)) return {};
   const read = await listRefunds(intent, { env });
   if (!read.ok) {
     if (retryable(read.code)) throw new HttpError("Stripe couldn't be read just now.", 503);
     return {};
   }
-  return { succeeded: read.data.data.filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0) };
+  const sum = (stands: (status: string) => boolean) => read.data.data.filter((r) => stands(r.status)).reduce((total, r) => total + r.amount, 0);
+  return { succeeded: sum((s) => s === "succeeded"), counted: sum((s) => s !== "failed" && s !== "canceled") };
 }
 
 export type WorkDeps = { refund: typeof createRefund; retrieve: typeof retrieveRefund; listRefunds: typeof listRefunds; env: Env };
@@ -152,7 +154,7 @@ export const isOneOffEvent = ({ type, data: { object } }: StripeEvent): boolean 
 export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent, now = Date.now(), facts: OneOffFacts = {}): boolean {
   const object = event.data.object;
   if (event.type === "charge.refunded") return refundedInStripe(db, purposes, object, now);
-  if (event.type === "refund.failed") return refundFailedLater(db, purposes, object, facts.succeeded);
+  if (event.type === "refund.failed") return refundFailedLater(db, purposes, object, facts);
   const id = rowIdOf(object);
   const session = typeof object.id === "string" ? object.id : null;
   // A Checkout naming no row here and without the club's mark is another business's, in an account shared with it
@@ -200,14 +202,23 @@ function refundedInStripe(db: DB, purposes: Purposes, charge: Record<string, unk
  * A refund Stripe had called done failed afterwards (a closed card, say; TIX-3, TWCN-18): the money is back in the
  * club's balance. A `refunded` row on its payment is `refund_failed` again, its refunded total less the failed amount,
  * and the admins are told as for any failed refund. A row still being refunded is the worker's, which reads the
- * refund's own status. False when no refunded row has the payment (a membership's: the caller alerts the admins).
+ * refund's own status. A part refunded in Stripe's dashboard that failed comes off the row's total, so the next refund
+ * asks for all that is left, and the row stands. False when the caller has the admins to tell: that part, or a payment
+ * no row has (a membership's).
  */
-function refundFailedLater(db: DB, purposes: Purposes, refund: Record<string, unknown>, succeeded?: number): boolean {
+function refundFailedLater(db: DB, purposes: Purposes, refund: Record<string, unknown>, { succeeded, counted }: OneOffFacts): boolean {
   const amount = typeof refund.amount === "number" && Number.isSafeInteger(refund.amount) && refund.amount > 0 ? refund.amount : 0;
   const row = db.prepare("select * from event_tickets where payment_intent_id = ?").get(String(refund.payment_intent)) as OneOffRow | undefined;
   const purpose = row && purposes[row.purpose];
   if (!row || !purpose) return false;
-  if (row.status !== "refunded") return row.status === "refunding";
+  if (row.status === "refunding") return true;
+  if (row.status !== "refunded") {
+    // Without Stripe's word a row whose own refund failed can't tell that one from the part before it: left as it is.
+    const left = counted ?? (row.status === "refund_failed" ? row.refunded_cents : Math.max(0, row.refunded_cents - amount));
+    if (left >= row.refunded_cents) return row.refunded_cents > 0 || row.status === "refund_failed";
+    db.prepare("update event_tickets set refunded_cents = ? where id = ?").run(left, row.id);
+    return false;
+  }
   // Stripe's refunds on the payment, read before the transaction (`refundFacts`), are the word: a replacement that
   // already went through still covers it, and several parts that failed each count. Without them (an event replayed
   // with no read), the failed amount is taken off what was recorded.

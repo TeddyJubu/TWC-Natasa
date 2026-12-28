@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
 import { Refusal } from "@/app/refusal";
@@ -456,6 +456,7 @@ describe("/join draft", () => {
     fillMinimum();
     fireEvent.click(within(screen.getByRole("group", { name: /sponsor or community partner/i })).getByRole("radio", { name: "Yes" }));
     type(/describe your interest/i, "Hosting a bread class.");
+    chooseValue(field(/how did you hear about us/i), "Word of mouth");
     fireEvent.click(within(screen.getByRole("group", { name: /receive news/i })).getByRole("radio", { name: "Yes" }));
     expect(Object.keys(saved()!.values)).not.toEqual(expect.arrayContaining(["signature"]));
     for (const name of ["signature", "date", "newsletter", "newsletter-consent", "guidelines", "final-confirmation", "fax-number", "area"]) {
@@ -466,6 +467,7 @@ describe("/join draft", () => {
     renderSignedOut();
     await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[name="full-name"]')!.value).toBe("Rosa Diaz"));
     expect(field(/describe your interest/i).value).toBe("Hosting a bread class.");
+    expect(field(/how did you hear about us/i).textContent).toContain("Word of mouth");
     expect((byLabel("Food and hospitality") as HTMLInputElement).checked).toBe(true);
     expect(field(/electronic signature/i).value).toBe("");
     expect((byLabel(/by submitting, i confirm/i) as HTMLInputElement).checked).toBe(false);

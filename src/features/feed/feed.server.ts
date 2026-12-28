@@ -3,7 +3,7 @@
 // not an admin) drops out of the feed with her posts, loves and replies, and her photos stop being served
 // (canSeeFeedFolder). A post stays in its writer's constellation, whoever reads (reach.ts; owner's answer, 2026-12-19):
 // the feed, a shared link, loves, replies and photos all ask it. Bodies and photo descriptions are plain text, never HTML.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { afterCommit, tx, type DB } from "@/server/db";
 import { logAudit } from "@/server/audit-log";
@@ -20,6 +20,7 @@ import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
 import { EDIT_MINUTES, FEED_FILTERS, FEED_KINDS, FEED_SCOPES, MAX_ALT, MAX_CHOICE, MAX_CHOICES, MAX_MENTIONS, MAX_PHOTOS, MAX_POST, MAX_QUERY, MAX_REPLY, MIN_CHOICES, POLL_DAYS, type FeedKind } from "./kinds";
+import { replays } from "@/server/replays";
 import { retireEmails } from "@/server/outbox";
 import { mentionTopic, replyTopic, tellLove, tellMentions, tellQuote, tellReply } from "@/features/notifications/tell.server";
 import { mentionPattern, tagSearched, tagsIn, type Mention } from "./text";
@@ -534,6 +535,9 @@ export function love(c: Ctx, input: unknown): PostLoves {
   return lovesOf(c.db, me.id, [postId]).get(postId)!;
 }
 
+/** A reply sent again because its answer was lost is the one already there. */
+const repliedOnce = replays<void>();
+
 /** Replies as her; returns the post's replies. */
 export function reply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
@@ -541,12 +545,12 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const postId = livePost(c, input.postId);
   const body = written(input.body, "reply", MAX_REPLY);
   if (!body) throw new AccessError("Write a reply first.", 400);
-  tx(c.db, () => {
+  repliedOnce(input.attempt, [me.id, postId], { body, mentions: input.mentions }, () => tx(c.db, () => {
     const id = randomUUID();
     c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(id, postId, me.id, body);
     tellReply(c.db, postId, me.id);
     saveMentions(c, { postId, replyId: id, author: me.id, body, sent: input.mentions });
-  });
+  }));
   return repliesOf(c, me.id, isAdmin(c.db, me), [postId]).get(postId)!;
 }
 
@@ -592,6 +596,8 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
 export const MAX_FEED_REQUEST = MAX_PHOTOS * MAX_UPLOAD_BYTES + 64 * 1024;
 // ponytail: 10 posts per member per 10 minutes, in memory (see rateLimit); members are vetted, this only stops a runaway.
 const postLimit = rateLimit(10, 10 * 60 * 1000);
+/** A post sent again because its answer was lost is the one already up. */
+const postedOnce = replays<{ id: string }>();
 
 /**
  * POST /api/feed (FormData `kind`, `body`, `to`, then `photo` + `alt` pairs): size, membership and the per-member limit are
@@ -614,6 +620,8 @@ export function feedRequest(c: Ctx, request: Request): Promise<Response> {
       if (v === null) return undefined;
       try { return JSON.parse(str(v, name, 2000)) as unknown; } catch { throw bad(name); }
     };
-    return createPost(c, { kind: form.get("kind"), body: form.get("body") ?? "", photos, to: form.get("to") ?? undefined, mentions: json("mentions"), quote: form.get("quote") ?? undefined, poll: json("poll") });
+    const post = { kind: form.get("kind"), body: form.get("body") ?? "", to: form.get("to") ?? undefined, mentions: json("mentions"), quote: form.get("quote") ?? undefined, poll: json("poll") };
+    const asked = { ...post, photos: photos.map((p) => [createHash("sha256").update(p.bytes).digest("hex"), p.alt]) };
+    return postedOnce(request.headers.get("idempotency-key"), [me.id], asked, () => createPost(c, { ...post, photos }));
   });
 }

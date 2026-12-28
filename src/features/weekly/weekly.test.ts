@@ -138,6 +138,9 @@ describe("answering", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?" });
     expect(answerWeekly(as(ANA), { answer: "  Everything,   toasted " })!.mine).toBe("Everything, toasted");
     expect(() => answerWeekly(as(ANA), { answer: "x".repeat(161) })).toThrow(/160/);
+    // Nothing anyone could see: refused, and what she had answered stays.
+    expect(() => answerWeekly(as(ANA), { answer: "\u200b\u200b\u2060" })).toThrow("Write an answer first.");
+    expect(weeklyQuestion(as(ANA))!.mine).toBe("Everything, toasted");
     expect(() => answerWeekly(as(ANA), { answer: "a\u0007b" })).toThrow("Please remove the control characters from your answer.");
   });
   it("is refused against wording that has since changed, so no answer sits under words she never saw", () => {

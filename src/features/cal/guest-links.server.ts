@@ -32,7 +32,7 @@ export function guestLink(db: DB, token: unknown, now = Date.now()): GuestLink |
  * Uses a link: every link she holds for the event is retired with it. Its stamp, to give them back with
  * (`releaseGuestLink`) if the change fails; null when it was already used (two tabs) or has run out meanwhile.
  */
-export function useGuestLink(db: DB, link: GuestLink, now = Date.now()): number | null {
+export function takeGuestLink(db: DB, link: GuestLink, now = Date.now()): number | null {
   return tx(db, () => {
     const taken = db.prepare("update guest_rsvp_links set used_at = ? where id = ? and used_at is null and expires_at > ?").run(now, link.id, now);
     if (!taken.changes) return null;

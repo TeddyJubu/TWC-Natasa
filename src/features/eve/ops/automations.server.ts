@@ -9,6 +9,7 @@
 import {
   automationOptions, automationRuns, createAutomation, deleteAutomation, duplicateAutomation, getAutomation, listAutomations, saveAutomation, setAutomationStatus, stopRun,
 } from "@/features/automations/automations.server";
+import { ART_KEYS, ART_LABELS } from "@/features/automations/art";
 import { nodeName, outline, place, portName, readingOrder, type Choice } from "@/features/automations/edit";
 import {
   CONDITION_FIELDS, LIMITS, MERGE_TAGS, NODE_LABELS, TRIGGERS, WAIT_UNITS, defaultConfig, nextOf, parseGraph, portsOf, problems, triggerOf,
@@ -27,20 +28,26 @@ import { read, write, type EveOperation, type Outcome } from "../define.server";
 
 const quoted = (values: readonly string[]) => values.map((v) => `"${v}"`).join(" | ");
 /** The graph's shape for the model, from graph.ts's own lists, so it never drifts from what parseGraph reads. */
-const GRAPH = `{ nodes: [{ id: a short lower-case name such as "welcome" (a-z, 0-9, - or _, at most 40 characters; unique), kind: "trigger" | "email" | "reply" | "wait" | "wait_reply" | "condition", config }], edges: [{ from: node id, port: "next" (a condition's are "yes" and "no"), to: node id }] } (config by kind: trigger { trigger: ${quoted(Object.keys(TRIGGERS))} }; email { subject (at most ${LIMITS.subject} characters), body: plain text, at most ${LIMITS.body} characters, which may use ${Object.keys(MERGE_TAGS).map((t) => `{{${t}}}`).join(", ")} }; reply { body: plain text, at most ${LIMITS.body} characters, sent as a reply in the sender's conversation with the subject "Re: their subject" }; wait { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days); wait_reply { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days: how long it waits for their reply before it stops; a reply moves it on at once); condition { field: ${quoted(Object.keys(CONDITION_FIELDS))}, value: "" for has_photo and directory_listed, a neighborhood's slug from get_automation_options, a whole number of days for member_days, or for sender_email the text their email address must contain (capitals ignored) }. A member trigger (member.approved, event.going, manual) uses email, wait and member conditions (has_photo, directory_listed, neighborhood, member_days). The email.received trigger (a new conversation at a club address; replies resume its waiting run) uses reply, wait_reply and sender_email, never email, wait or a member condition. Exactly one trigger; each way out carries at most one arrow, none leads into the trigger or back to a step already passed; a way out with no arrow ends the run there; at most ${LIMITS.nodes} nodes. Leave out x and y: the canvas lays the steps out, and steps already on it keep their places)`;
+const GRAPH = `{ nodes: [{ id: a short lower-case name such as "welcome" (a-z, 0-9, - or _, at most 40 characters; unique), kind: "trigger" | "email" | "reply" | "wait" | "wait_reply" | "condition", config }], edges: [{ from: node id, port: "next" (a condition's are "yes" and "no"), to: node id }] } (config by kind: trigger { trigger: ${quoted(Object.keys(TRIGGERS))} }; email { subject (at most ${LIMITS.subject} characters), body: plain text, at most ${LIMITS.body} characters, which may use ${Object.keys(MERGE_TAGS).map((t) => `{{${t}}}`).join(", ")}, art: optional, the picture under the headline (${quoted(ART_KEYS)}; "" for none; left out, a step already there keeps its own) }; reply { body: plain text, at most ${LIMITS.body} characters, sent as a reply in the sender's conversation with the subject "Re: their subject" }; wait { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days); wait_reply { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days: how long it waits for their reply before it stops; a reply moves it on at once); condition { field: ${quoted(Object.keys(CONDITION_FIELDS))}, value: "" for has_photo and directory_listed, a neighborhood's slug from get_automation_options, a whole number of days for member_days, or for sender_email the text their email address must contain (capitals ignored) }. A member trigger (member.approved, event.going, manual) uses email, wait and member conditions (has_photo, directory_listed, neighborhood, member_days). The email.received trigger (a new conversation at a club address; replies resume its waiting run) uses reply, wait_reply and sender_email, never email, wait or a member condition. Exactly one trigger; each way out carries at most one arrow, none leads into the trigger or back to a step already passed; a way out with no arrow ends the run there; at most ${LIMITS.nodes} nodes. Leave out x and y: the canvas lays the steps out, and steps already on it keep their places)`;
 
 /** Why a graph written in words can't be read, for the model to fix: parseGraph only says that it can't. */
 const UNREADABLE = "That graph couldn’t be read. Each node needs a unique id (a-z, 0-9, - or _, at most 40 characters), a kind (trigger, email, reply, wait, wait_reply or condition) and its config; each arrow goes from a node’s way out (next, or a condition’s yes or no) to another node, one arrow per way out and none into the trigger; at most 40 nodes. Read get_automation for one as stored.";
 
 /**
  * The graph as it would be saved: read by parseGraph, then its cards placed. A node sent with numbers for both x and y
- * keeps them; one already on the canvas (`stored`) stays where it was; the rest are laid out.
+ * keeps them; one already on the canvas (`stored`) stays where it was; the rest are laid out. An email already there
+ * sent without `art` keeps its picture: she may not know it has one.
  */
 function drawn(raw: unknown, stored?: Graph): Graph {
   const graph = parseGraph(raw);
   if (!graph) throw new AccessError(UNREADABLE, 400);
   const nodes = isObject(raw) && Array.isArray(raw.nodes) ? raw.nodes : [];
   const given = new Set(nodes.filter((n) => isObject(n) && typeof n.id === "string" && typeof n.x === "number" && typeof n.y === "number").map((n) => (n as { id: string }).id));
+  const unsaid = new Set(nodes.filter((n) => isObject(n) && !(isObject(n.config) && "art" in n.config)).map((n) => (n as { id?: unknown }).id));
+  for (const node of graph.nodes) {
+    const was = stored?.nodes.find((n) => n.id === node.id);
+    if (node.kind === "email" && was?.kind === "email" && was.config.art && unsaid.has(node.id)) node.config = { ...node.config, art: was.config.art };
+  }
   return place(graph, given, stored);
 }
 
@@ -78,6 +85,11 @@ function sentBy(node: GraphNode | undefined): { what: string; text: string }[] {
   return [{ what: "email subject", text: mail.subject || "None yet" }, { what: "email words", text: mail.text.trim() || "None yet" }];
 }
 
+/** A step's config for an undo: an email without a picture says so, since one left out keeps what is there. */
+const whole = (node: GraphNode) => (node.kind === "email" ? { ...node.config, art: node.config.art ?? "" } : node.config);
+
+const picture = (node: GraphNode | undefined) => (node?.kind === "email" && node.config.art ? ART_LABELS[node.config.art] : "None");
+
 /** Says whose details fill the emails on the card, and for which tags; nothing when they use none. */
 function sampleNote(nodes: GraphNode[]): string | false {
   const words = nodes.flatMap((n) => (n.kind === "email" ? [n.config.subject, n.config.body] : [])).join("\n");
@@ -90,6 +102,7 @@ function stepRows(graph: Graph, choices: Choice[]): CardRow[] {
   return readingOrder(graph).flatMap((node, i): CardRow[] => [
     { label: `Step ${i + 1}`, after: line(graph, node, choices) },
     ...sentBy(node).map(({ what, text }) => ({ label: `Step ${i + 1}, ${what}`, after: text })),
+    ...(picture(node) === "None" ? [] : [{ label: `Step ${i + 1}, email picture`, after: picture(node) }]),
   ]);
 }
 
@@ -101,6 +114,7 @@ function changedStep(was: Graph, now: Graph, node: GraphNode, choices: Choice[])
   return [
     { label: `Step ${number}`, before: prior ? line(was, prior, choices) : "None", after: line(now, node, choices) },
     ...sentBy(node).map(({ what, text }) => ({ label: `Step ${number}, ${what}`, before: before.find((b) => b.what === what)?.text ?? "None", after: text })),
+    ...(picture(prior) === picture(node) ? [] : [{ label: `Step ${number}, email picture`, before: picture(prior), after: picture(node) }]),
   ];
 }
 
@@ -281,7 +295,7 @@ function readStep(c: Ctx, i: unknown) {
 function withStep(c: Ctx, i: In): In {
   const a = getAutomation(c, { id: i.id });
   const node = stepIn(a, i.nodeId);
-  const takes: Record<string, unknown> = { ...defaultConfig(node.kind) };
+  const takes: Record<string, unknown> = { ...defaultConfig(node.kind), ...(node.kind === "email" ? { art: "" } : {}) };
   const refused = () => new AccessError(`Those settings can’t be read. A “${NODE_LABELS[node.kind]}” step’s config takes ${Object.keys(takes).join(" and ")}, as create_automation describes them; send only the ones that change. Nothing was saved.`, 400);
   const sent = i.config;
   if (!isObject(sent) || !Object.keys(sent).length) throw refused();
@@ -292,8 +306,8 @@ function withStep(c: Ctx, i: In): In {
   const graph = parseGraph({ nodes: a.graph.nodes.map((n) => (n.id === node.id ? { ...n, config } : n)), edges: a.graph.edges });
   // parseGraph cuts a text that is too long: refused here, so what she is told was saved is what was sent.
   const read: Record<string, unknown> = { ...graph?.nodes.find((n) => n.id === node.id)?.config };
-  if (!graph || Object.entries(config).some(([key, value]) => read[key] !== value)) throw refused();
-  return { id: a.id, version: i.version, graph };
+  if (!graph || Object.entries(config).some(([key, value]) => (read[key] ?? "") !== value)) throw refused();
+  return { id: a.id, version: i.version, graph: { ...graph, nodes: graph.nodes.map((n) => ({ ...n, config: whole(n) })) } };
 }
 
 const stepCard: CardSpec = {
@@ -425,7 +439,7 @@ export const AUTOMATION_OPS: Record<string, EveOperation> = {
       // What puts it back: the name and the graph as saved now (every card in its place), on the version this save makes.
       undo: (c, i) => {
         const was = getAutomation(c, { id: i.id });
-        return { operation: "update_automation", input: { id: was.id, version: was.version + 1, name: was.name, ...(i.graph === undefined ? {} : { graph: was.graph }) } };
+        return { operation: "update_automation", input: { id: was.id, version: was.version + 1, name: was.name, ...(i.graph === undefined ? {} : { graph: { ...was.graph, nodes: was.graph.nodes.map((n) => ({ ...n, config: whole(n) })) } }) } };
       },
     }),
   update_automation_step: write("automations", "Change one step of an email automation", `{ id, version, nodeId, config } (version and nodeId: as get_automation or get_automation_step gave them; config: only the settings that change, as create_automation describes them for that kind of step; every other step stays as it is. Adding, removing or joining steps is update_automation's. One that is on is saved only without problems, and its trigger can't change until it is off)`,
@@ -433,7 +447,7 @@ export const AUTOMATION_OPS: Record<string, EveOperation> = {
       card: stepCard,
       undo: (c, i) => {
         const was = getAutomation(c, { id: i.id });
-        return { operation: "update_automation_step", input: { id: was.id, version: was.version + 1, nodeId: i.nodeId, config: stepIn(was, i.nodeId).config } };
+        return { operation: "update_automation_step", input: { id: was.id, version: was.version + 1, nodeId: i.nodeId, config: whole(stepIn(was, i.nodeId)) } };
       },
     }),
   switch_automation_off: write("automations", "Switch an email automation off", "{ id } (it only switches off: its runs keep their place; switching one on is the admin's own on the builder)",

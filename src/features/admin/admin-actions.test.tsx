@@ -10,9 +10,11 @@ import { fake } from "@/test/fake-fns";
 vi.mock("@/features/admin/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
+// jsdom draws no images: what a pick is made smaller to is the test's (null: as it was).
+const resize = vi.hoisted(() => ({ to: null as File | null, asked: 0 }));
 vi.mock("@/app/resize-image", async (orig) => ({
   ...(await orig<typeof import("@/app/resize-image")>()),
-  resizeImage: (file: File) => Promise.resolve(file),
+  resizeImage: async (file: File) => { resize.asked++; return resize.to ?? file; },
 }));
 vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: () => undefined }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -41,6 +43,7 @@ const action = (over: Record<string, unknown> = {}) => ({
   id: "la1", application_id: "a1", member_id: null, kind: "call", action_date: "2026-11-01", note: "Intro",
   removed_at: null, author_name: "Natasa", created_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:00:00Z", ...over,
 });
+const STANDING = { tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: null, application: null }, tier: "member", payments: true, subscription: null, trial: null, price: null };
 const counts = { inbox: 0, applications: 1, reviews: 0, bookings: 0, zoom: 0, mail: false };
 
 function seed(over: Record<string, unknown> = {}): [readonly unknown[], unknown][] {
@@ -78,6 +81,24 @@ describe("destructive admin confirms", () => {
     fireEvent.click(remove);
     await waitFor(() => expect(fake.calls).toContainEqual(["removeApplicationFn", { id: "a1", confirm: true }]));
     expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("a removed application hands focus to the next one, not to nothing", async () => {
+    renderPanel(<ApplicationsPanel />, { applications: [application("a1", "Pia Baker", { created_at: "2026-11-02T15:00:00Z" }), application("a2", "Lena Ortiz")] });
+    const remove = within(card("Applications")).getByRole("button", { name: "Remove Pia Baker’s application" });
+    remove.focus();
+    fake.results = [null, [application("a2", "Lena Ortiz")]];
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByText("Pia Baker")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("application-a2"));
+  });
+
+  it("Remove member names what she has paid for besides her membership, which isn't refunded", async () => {
+    renderPanel(<MembersPanel />, { standings: { u1: { ...STANDING, bought: { tickets: 2, ticketCents: 6000, headshotCents: 2000 } } } });
+    const details = within(memberRow(/Rosa Diaz/)).getByText("Details").closest("details")!;
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(details).getByRole("button", { name: "Remove member" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/also paid for 2 event tickets \(\$60\) and a headshot session \(\$20\)\. Removing her refunds nothing/), "Remove member", true));
   });
 
   it("Remove member asks first and sends confirm: true only after confirming", async () => {
@@ -142,6 +163,22 @@ describe("logged actions remove and restore", () => {
 });
 
 describe("a successful neighborhood logo upload", () => {
+  it("judges a logo by the size it is sent at, never by the photo she picked", async () => {
+    const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
+    renderPanel(<NeighborhoodsPanel />, { neighborhoods: [hood] });
+    const form = within(screen.getByRole("form", { name: "Add a neighborhood" }));
+    const input = screen.getByLabelText(/Upload a logo/, { selector: "#hood-new-logo" });
+    const big = new File([new Uint8Array(3_000_000)], "big.png", { type: "image/png" });
+    resize.to = new File(["small"], "big.webp", { type: "image/webp" });
+    fireEvent.change(input, { target: { files: [big] } });
+    await waitFor(() => expect(resize.asked).toBe(1));
+    expect(form.getByText("Selected: big.png")).toBeTruthy();
+    expect(form.queryByRole("alert")).toBeNull();
+    // Too big even so (a browser that can't make it smaller): she hears of it on the pick.
+    resize.to = null;
+    fireEvent.change(input, { target: { files: [big] } });
+    expect((await form.findByRole("alert")).textContent).toMatch(/2 MB/);
+  });
   it("creates the neighborhood, posts the logo to /api/neighborhood-logos, and clears the form", async () => {
     const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
     renderPanel(<NeighborhoodsPanel />, { neighborhoods: [hood] });

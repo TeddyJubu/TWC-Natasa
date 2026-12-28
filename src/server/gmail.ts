@@ -79,7 +79,7 @@ export function openToken(sealed: string, key: Buffer): string | null {
 // ---------- refusals ----------
 
 export const gmailUnavailable = () => new HttpError("Gmail didn’t answer. Try again in a minute.", 502, "GMAIL_UNAVAILABLE");
-export const gmailDisconnected = () => new HttpError("Gmail is disconnected. Connect it again on this page.", 409, "GMAIL_DISCONNECTED");
+export const gmailDisconnected = () => new HttpError("Gmail is disconnected. Connect it again on the Mail page.", 409, "GMAIL_DISCONNECTED");
 export const gmailRefused = () => new HttpError("Gmail refused that. Try again, or open the message in Gmail.", 502, "GMAIL_REFUSED");
 /** Google's per-user quota is used up for the moment (a quota 403 or a 429): wait and go on, never a refusal. */
 export const gmailBusy = () => new HttpError("Gmail asked the site to slow down. Try again in a minute.", 503, "GMAIL_BUSY");

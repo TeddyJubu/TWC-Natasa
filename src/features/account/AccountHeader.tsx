@@ -5,7 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { initials } from "@/index";
 import { Button, DialogClose, DialogShell, Flag, FormAlert, Icon, PhotoPicker, TextButton, TextLink, Toggle } from "@/ui";
-import { introsQuery, type Profile } from "@/features/members/queries";
+import { introsQuery, viewerQuery, type Profile } from "@/features/members/queries";
 import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import { BADGES } from "@/features/badges/rules";
@@ -62,7 +62,9 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const number = approved && profile.catalogue_number !== null ? `No. ${profile.catalogue_number}` : null;
   const standing = [number, since && `Since ${since}`].filter(Boolean).join(" · ");
   const hood = profile.neighborhood?.trim();
-  const con = hood ? conOf(hood) : undefined;
+  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
+  // Until she picks a neighborhood, the area her application came through, as her posts and her page say.
+  const con = hood ? conOf(hood) : viewer?.constellation;
   const sky = con && CONSTELLATIONS.find((c) => c.name === conName(con))?.star;
   const work = [profile.role_title.trim(), profile.business.trim()].filter(Boolean).join(" · ");
   const place = con && [conName(con), sky].filter(Boolean).join(" · ");
@@ -83,7 +85,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
           {/* Its camera is always there, not only on hover: a touch screen has no hover to say the portrait can be changed. */}
           <PhotoPicker
             ref={picker} id={PORTRAIT_ID} src={avatar} fallback={initials(profile.full_name)} accept="image/jpeg,image/png,image/webp" busy={upload.isPending}
-            label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => upload.mutate(file!)}
+            label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => { remove.reset(); upload.mutate(file!); }}
           />
           <div className="me-id__standing">
             <p className="me-id__flags">{flags.map((f) => <Flag key={f} look={adminOnly ? "solid" : "dashed"}>{f}</Flag>)}</p>
@@ -91,7 +93,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
             {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
             {avatar && (
               <TextButton look="tool" className="me-id__off" disabled={upload.isPending} aria-busy={remove.isPending || undefined}
-                onClick={() => { if (!remove.isPending) void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); }); }}>
+                onClick={() => { if (!remove.isPending) void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) { upload.reset(); remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); } }); }}>
                 {remove.isPending ? "Removing…" : "Remove portrait"}
               </TextButton>
             )}
@@ -200,6 +202,7 @@ function HomePost({ userId, hood, approved, hoodList }: { userId: string; hood: 
 function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile; avatar?: string; applied: boolean; appliedAt?: string }) {
   const [open, setOpen] = React.useState(false);
   const approved = profile.status === "approved";
+  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
   return (
     <>
       <Button onClick={() => setOpen(true)}><span aria-hidden>✦</span> Show my card</Button>
@@ -207,7 +210,7 @@ function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile;
         <div className="lex-dialog me-carddialog">
           <DialogClose bare className="lex-dialog-x" aria-label="Close your member card">×</DialogClose>
           <MemberIdCard facts={{
-            name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "",
+            name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "", constellation: viewer?.constellation,
             status: approved ? "approved" : "pending", applied, catalogueNumber: profile.catalogue_number, appliedAt,
           }} />
         </div>

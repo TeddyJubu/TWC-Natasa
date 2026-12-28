@@ -13,6 +13,7 @@ import { enqueueJob } from "@/features/billing/jobs.server";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
 import { subscriptionPrice } from "@/features/billing/price.server";
 import type { SubscriptionPrice } from "@/features/billing/price";
+import { TICKET_STANDS } from "@/features/tickets/queue.server";
 import { noSuch } from "./admin.server";
 
 export type TierSource = "admin" | "payment";
@@ -36,6 +37,11 @@ export type BillingStanding = {
    * or cancelled for the Code of Conduct): Refund needs a live subscription, so giving it back is done in Stripe.
    */
   ended?: { paidAt: number; cents: number; until: number };
+  /**
+   * Event tickets she has paid for here and that stand (past events' too: only the calendar knows an event's date) and
+   * a paid headshot still ahead: removing her refunds none of them.
+   */
+  bought?: { tickets: number; ticketCents: number; headshotCents: number };
   /** Her Business trial month: when it ends and what she goes back to ('payment' or the tier an admin had set). */
   trial: { until: string; returnTo: string } | null;
   /** Her live (else newest) subscription's plan, status and the price it was made at, as stored from Stripe (SYE-77). */
@@ -100,18 +106,31 @@ export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_p
   return until > now ? until : null;
 }
 
+/** The payment she was not given back when her membership ended. Its newest refund job is the word: one still pending at Stripe queues another, which may fail; a `cancel-` failure did give the money back. */
 function endedPayment(db: Ctx["db"], r: Row, now: number): BillingStanding["ended"] {
   if (r.sub_plan) return undefined;
   const last = db.prepare(`select plan, latest_paid_at as paidAt, latest_paid_cents as cents from subscriptions s
-    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0 and not exists (select 1 from billing_jobs j
-      where j.kind = 'refund' and j.status <> 'failed' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id)
+    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0
+      and coalesce((select j.status = 'failed' and coalesce(j.last_error, '') not like 'cancel-%' from billing_jobs j
+        where j.kind = 'refund' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id order by j.id desc limit 1), 1)
     order by latest_paid_at desc limit 1`).get(r.id, now - REFUND_DAYS * DAY_MS) as { plan: string; paidAt: number; cents: number } | undefined;
   if (!last || !isPlanKey(last.plan) || PLANS[last.plan].period !== "year") return undefined;
   return { paidAt: last.paidAt, cents: last.cents, until: last.paidAt + REFUND_DAYS * DAY_MS };
 }
 
+/** What she has paid for on the site besides her membership and that still stands; undefined for nothing. */
+export function boughtBy(db: Ctx["db"], id: string, now = Date.now()): BillingStanding["bought"] {
+  const t = db.prepare(`select count(*) as tickets, coalesce(sum(cents - refunded_cents), 0) as cents from event_tickets where purpose = 'ticket' and ${TICKET_STANDS}
+    and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(id, id) as { tickets: number; cents: number };
+  const h = db.prepare(`select coalesce(sum(t.cents - t.refunded_cents), 0) as cents from headshot_bookings b join event_tickets t on t.id = b.payment_id
+    where b.user_id = ? and b.preferred_date >= ? and (t.status = 'seated' or (t.status = 'refund_failed' and t.refund_reason = 'dashboard'))`)
+    .get(id, new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" })) as { cents: number };
+  return t.tickets || h.cents ? { tickets: t.tickets, ticketCents: t.cents, headshotCents: h.cents } : undefined;
+}
+
 export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => {
   const ended = endedPayment(db, r, now);
+  const bought = boughtBy(db, r.id, now);
   return {
     tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
     confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
@@ -124,6 +143,7 @@ export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStandi
       refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}), ...(r.refund_failed ? r.refund_failed.startsWith("cancel-") ? { refundMade: true as const } : { refundFailed: true as const } : {}),
     } : null,
     ...(ended && { ended }),
+    ...(bought && { bought }),
     price: subscriptionPrice(db, r.id),
     trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
   };

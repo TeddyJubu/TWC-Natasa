@@ -32,7 +32,7 @@ function NewGathering() {
           <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <BackLink to="/admin/$section" params={{ section: "events" }}>Back to events</BackLink>
             {!from ? <Card title="Details"><EventEditorForm business={business} /></Card>
-              : source.isError ? <div className="air-rows"><InlineError message={refusedWords(source.error, "We couldn’t load that event right now.")} onRetry={() => source.refetch()} /></div>
+              : source.isError ? <div className="air-rows"><InlineError message={refusedWords(source.error, "We couldn’t load that event right now.")} error={source.error} onRetry={() => source.refetch()} /></div>
               : !source.data ? <Loading>Loading the event…</Loading>
               : <Card title="Details"><EventEditorForm key={source.data.uid} template={source.data} business={business} /></Card>}
           </div>

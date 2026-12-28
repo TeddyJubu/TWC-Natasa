@@ -3,9 +3,10 @@
 // edits here and puts into the field herself. Nothing is saved until she saves the editor or her profile. Rendered only while the
 // server says the helper is on for her (`helperStateQuery`).
 import * as React from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
 import { Button, Dialog, DialogClose, DialogPresence, Field, FormAlert, Textarea, TextButton } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { asSentence, HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
 const leftLine = (left: number | null) => (left === null ? "" : left === 1 ? "1 draft left today." : `${left} drafts left today.`);
 
@@ -36,11 +37,15 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
 }) {
   const [notes, setNotes] = React.useState(current.slice(0, NOTES_MAX));
   const [draft, setDraft] = React.useState<string | null>(null);
+  const [last, setLast] = React.useState<number | null>(null);
+  const qc = useQueryClient();
   const write = useMutation({
     mutationFn: () => postApi<Draft>("/api/lexicon/help", { prompt, notes }),
-    onSuccess: (d) => setDraft(d.draft),
+    onSuccess: (d) => { setDraft(d.draft); setLast(d.left); },
+    // A draft that failed may count too: what is left is the server's to say.
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["lexicon-ai", "helper"] }); },
   });
-  const remaining = write.data ? write.data.left : left;
+  const remaining = last === null || left === null ? left : Math.min(last, left);
   const { max, oneLine } = HELP_FIELDS[prompt];
   return (
     // Rendered outside the editor's form, which its button sits in: a form may not hold another. In the shell's ground, so
@@ -59,7 +64,7 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
         <Field label="Your notes" count={[...notes].length} max={NOTES_MAX}>
           <Textarea value={notes} maxLength={NOTES_MAX} rows={3} disabled={write.isPending} onChange={(e) => setNotes(e.currentTarget.value)} />
         </Field>
-        {write.isError && <FormAlert>{(write.error as Error).message || "We couldn’t write a draft. Please try again."}</FormAlert>}
+        {write.isError && <FormAlert>{errorMessage(write.error)}</FormAlert>}
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           {remaining !== null && <p role="status" className="mr-auto text-xs text-app-muted">{leftLine(remaining)}</p>}
           <Button type="submit" size="compact" variant={draft === null ? "primary" : "outline"} busy={write.isPending} busyLabel="Writing…" disabled={!notes.trim() || remaining === 0}>

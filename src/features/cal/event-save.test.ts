@@ -130,6 +130,19 @@ describe("a change is laid over the stored event", () => {
   });
 });
 
+describe("an event hidden by a save Cal refuses", () => {
+  it.each([["draft", ["expired", "expired"]], ["members", ["expired", "open"]]])("closes its payment pages with it: made %s", async (visibility, left) => {
+    const ticket = db.prepare("insert into event_tickets (id, purpose, subject, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ticket', 'e1', 'e1', ?, 'X', ?, 3000, 'open', 1, ?)");
+    ticket.run("ticket-guest-00001", "g@x.test", "guest", Date.now() + 600_000);
+    ticket.run("ticket-member-0001", "m@x.test", "member", Date.now() + 600_000);
+    patchStatus = 400;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility } })).rejects.toThrow();
+    quiet.mockRestore();
+    expect(db.prepare("select status from event_tickets order by id").all().map((r) => (r as { status: string }).status)).toEqual(left);
+  });
+});
+
 describe("a change names the version it was loaded at", () => {
   const whole = (e: RawEvent, over: object) => ({
     title: e.title, slug: e.slug, description: e.description, category: e.category, coverImageUrl: e.coverImageUrl, startTime: e.startTime, endTime: e.endTime,

@@ -37,6 +37,7 @@ export function GatheringsList({ userId }: { userId: string }) {
       {(eventsState.isError || plansState.isError) && (
         <LoadError
           message="We couldn’t load upcoming events."
+          error={eventsState.error ?? plansState.error}
           onRetry={() => Promise.all([eventsState, plansState].filter((s) => s.isError).map((s) => s.refetch()))}
         />
       )}
@@ -136,6 +137,9 @@ function Ticket({ ev, plan, ready, busy, sending, onChange }: {
                 <Chip>Maybe</Chip>
                 {ev.ticketed ? null : ev.full ? joinWaitlist("Join the waitlist") : seat()}
               </>
+            ) : plan?.ticket ? (
+              // She said she can't go, and her ticket is still paid for: the event's page has the way back.
+              <TextLink look="tool" to="/events/$slug" params={{ slug: ev.slug || ev.id }}>{named("You have a ticket", "to")}</TextLink>
             ) : ev.onSale ? (
               // Bought on the event's own page (SYE-79); a full one is sold out, and has no waitlist.
               ev.full ? <span className="me-quiet">Sold out</span>

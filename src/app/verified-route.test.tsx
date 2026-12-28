@@ -90,7 +90,7 @@ describe("/verified", () => {
 
   it("any other resend failure reads generic, never the server's words", async () => {
     search.mockReturnValue({ error: "INVALID_TOKEN" });
-    auth.sendVerificationEmail.mockResolvedValue({ data: null, error: { message: "Email mismatch", code: "EMAIL_MISMATCH", status: 400 } });
+    auth.sendVerificationEmail.mockResolvedValue({ data: null, error: { message: "Unlucky mismatch", code: "SOMETHING_ELSE", status: 400 } });
     renderWithQueries(<Page />);
     await resend();
     const alert = await screen.findByRole("alert");
@@ -98,6 +98,13 @@ describe("/verified", () => {
     expect(alert.textContent).not.toContain("mismatch");
     expect(screen.getByLabelText(/email/i).getAttribute("aria-describedby")).toBe(alert.id);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+  it("tells someone signed in to another account to sign out first, since asking again can't work", async () => {
+    search.mockReturnValue({ error: "INVALID_TOKEN" });
+    auth.sendVerificationEmail.mockResolvedValue({ data: null, error: { message: "Email mismatch", code: "EMAIL_MISMATCH", status: 400 } });
+    renderWithQueries(<Page />);
+    await resend();
+    expect((await screen.findByRole("alert")).textContent).toBe("This browser is signed in to a different account. Sign out of it first, then ask for the link again.");
   });
   it("a resend that gets no answer gives the button back and says it couldn't reach the server (A-50)", async () => {
     search.mockReturnValue({ error: "INVALID_TOKEN" });

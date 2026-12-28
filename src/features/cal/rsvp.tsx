@@ -121,6 +121,19 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
   const form = React.useRef<HTMLFormElement>(null);
   const [checks, setChecks] = React.useState(0);
+  // What she typed before this page's script arrived stays hers: it is read off the form the server drew.
+  React.useLayoutEffect(() => {
+    const drawn = form.current;
+    if (initial || !drawn) return;
+    const typed = (selector: string) => drawn.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value ?? "";
+    const chosen = RSVP_STATUSES.find((s) => s === typed("input[type=radio]:checked"));
+    if (chosen) setStatus(chosen);
+    if (typed("[autocomplete=name]")) setName(typed("[autocomplete=name]"));
+    if (typed("[type=email]")) setEmail(typed("[type=email]"));
+    if (typed("[type=number]")) setPlusOnes(typed("[type=number]"));
+    if (typed("textarea")) setNote(typed("textarea"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page wakes up
+  }, []);
   React.useEffect(() => {
     if (checks) form.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
   }, [checks]);
@@ -152,8 +165,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       if (forgetCount(event.uid) !== asked) return;
       // The end first: nothing is kept on a device that can't also keep when to forget it.
       if (keepUntil(event.uid, event.endTime)) storeRsvp(event.uid, rsvp, saved.uid);
-      // Going takes her off the waitlist, on the server and so on this device too.
-      if (saved.status === "GOING") forgetWaitlist(event.uid);
+      // Going and Can't go take her off the waitlist, on the server and so on this device too.
+      if (saved.status === "GOING" || (saved.status === "NOT_GOING" && waitlistedHere(event.uid) === rsvp.email.trim().toLowerCase())) forgetWaitlist(event.uid);
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], saved.emailed ? { joining: !!saved.joining } : null);
     } catch (error) {
@@ -362,7 +375,7 @@ function MemberTicket({ event }: { event: CalEvent }) {
             <p className="text-sm">{!out ? "Your ticket is paid for." : isFull(event) ? "Your ticket is paid for, but your seat was taken and this event is full now." : "Your ticket is still paid for, so you can take your seat again."}</p>
             {out && !isFull(event) && <Button className="w-fit" busy={again.isPending} busyLabel="Saving…" onClick={() => again.mutate()}>I can go after all</Button>}
             {!out && <AddToCalendar entry={calendarEntry(event)} />}
-            {again.isError && <Notice tone="danger">{(again.error as Error).message || "Something went wrong. Please try again."}</Notice>}
+            {again.isError && <Notice tone="danger">{errorMessage(again.error)}</Notice>}
           </div>
         );
       }}
@@ -387,15 +400,19 @@ function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.
   // A ticket she paid for stays hers when online sales are switched off.
   if (!children && mine.data?.ticket) return <MemberTicket event={event} />;
   const status = mine.data?.status;
+  const refund = mine.data?.refund;
   const coming = status === "GOING" || status === "MAYBE";
   return (
     <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none empty:hidden">
-      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : "You said you can’t go."}</RsvpOutcome>}
+      {/* Can't go is also what a refund leaves in Cal, so it is hers only when she just said it. */}
+      {status && <RsvpOutcome>{coming ? refund ? "Your refund" : CONFIRMED[status] : out.isSuccess ? "You said you can’t go." : "You’re not on the list for this event."}</RsvpOutcome>}
       {coming && (
         <>
-          <p className="text-sm">You’re on the list without a ticket, and your answer stands.</p>
-          <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>
-          <AddToCalendar entry={calendarEntry(event)} />
+          <p className="text-sm">{refund === "under_way" ? "Your ticket is being refunded. Once the refund has gone through you’re off the list, and we’ll email you."
+            : refund === "failed" ? "We’re refunding your ticket, but the refund didn’t go through and we’re looking into it. Questions? Write to info@thewomenscollective.club."
+            : "You’re on the list without a ticket, and your answer stands."}</p>
+          {!refund && <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>}
+          {!refund && <AddToCalendar entry={calendarEntry(event)} />}
         </>
       )}
       {out.isError && <Notice tone="danger">{errorMessage(out.error)}</Notice>}
@@ -409,7 +426,7 @@ function MembersLogIn({ slug }: { slug: string }) {
 }
 
 /** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
-function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp }) {
+export function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp }) {
   const [open, setOpen] = React.useState(false);
   const frame = React.useRef<HTMLIFrameElement>(null);
   React.useEffect(() => { if (open) frame.current?.focus(); }, [open]);
@@ -492,7 +509,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         <div ref={outcome} tabIndex={-1} className="scroll-my-5 flex flex-col gap-4 outline-none">
           <RsvpOutcome>{WAITLISTED}</RsvpOutcome>
           <p className="text-sm">{waiting}</p>
-          <p className="text-sm">{WAITLIST_NEXT}</p>
+          <p className="text-sm">{WAITLIST_NEXT} If you’ve been given a place since, the email that says so has your RSVP.</p>
           <Button variant="outline" size="caps" className="w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</Button>
         </div>
       ) : saved && !editing ? (
@@ -557,7 +574,7 @@ function MemberRsvp({ event }: { event: CalEvent }) {
             <RsvpOutcome>
               {status && status !== "NOT_GOING" ? CONFIRMED[status] : waitlisted ? WAITLISTED : status ? CONFIRMED[status] : full ? "This event is full." : "Tap your answer."}
             </RsvpOutcome>
-            {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}</p>}
+            {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}. If you change your answer, the {plusOnes === 1 ? "place for your guest goes" : `places for your ${plusOnes} guests go`} with it.</p>}
             {waitlisted && status !== "GOING" && <p className="text-sm">{WAITLIST_NEXT}</p>}
             <div role="group" aria-label="Your answer" className={ANSWERS}>
               {RSVP_STATUSES.map((s) => (

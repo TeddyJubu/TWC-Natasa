@@ -20,7 +20,9 @@ export type HighlightCandidate = {
   guaranteed: boolean; overdue: boolean;
   facts: HighlightFacts;
 };
-export type HighlightPick = { week: string; memberId: string; name: string; pickedBy: string | null; pickedAt: string };
+export type HighlightPick = { week: string; memberId: string; name: string; pickedBy: string | null; pickedAt: string;
+  /** This week's or a later one's member who is no longer listed, or whose plan can't be picked: her card isn't marked. */
+  unlisted?: true };
 export type AdminHighlights = { current: string; picks: HighlightPick[]; candidates: HighlightCandidate[] };
 
 /** Her facts as plain lines, ready to paste. */

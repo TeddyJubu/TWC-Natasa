@@ -8,13 +8,15 @@
 // itself (never before PAID_FROM), the founding cohorts' never before 1 January 2028.
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
-import { tx, type DB } from "@/server/db";
+import { afterCommit, tx, type DB } from "@/server/db";
+import { hasAdminRole } from "@/server/guard";
 import { notifyAdmins } from "@/server/notify";
 import {
   cancelSubscription, createSubscription, listSubscriptions, paymentsEnabled, pricesByLookupKey, retryable,
   type StripeErrorCode, type StripeSubscription,
 } from "@/server/stripe.server";
 import { isAppliedPlan } from "@/features/membership/plans";
+import { closeMemberPages, expireTicketCheckouts } from "@/features/tickets/queue.server";
 import { claimBilling } from "./claim-billing";
 import { holdForTerms } from "./reconfirm.server";
 import { MAX_TRIES, enqueueJob, type Job, type JobResult } from "./jobs.server";
@@ -59,10 +61,36 @@ export function usableSetup(db: DB, userId: string): Setup | undefined {
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
+/** Whether an admin decided on her: an account made an admin is approved by that alone (admin-emails.ts), which agrees to no plan. */
+export const decided = (db: DB, userId: string) => !hasAdminRole(db, userId)
+  || !!db.prepare("select 1 from applications where user_id = ? and status = 'approved' and closed_as is null").get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
 
 /**
- * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved, she has a card
+ * An approved member who takes a plan through /join again (she joined before plans, or wants the other one) saves her
+ * card on that new application, which no one can approve: she is a member already. Its plan becomes the one she is
+ * approved on, as if chosen on her billing page (`choosePlan`). Only while nothing runs, for an application of hers sent
+ * after her approval, and only her newest card: one saved while she waited keeps to the plan she was approved on, and one
+ * from before her last subscription, or before a plan she has chosen since, is history.
+ */
+function adoptPlan(db: DB, userId: string): void {
+  const mine = db.prepare(`select id, json_extract(answers, '$.plan') as plan, coalesce(reviewed_at, created_at) as at from applications
+    where user_id = ? and status = 'approved' and closed_as is null order by created_at desc, id desc limit 1`).get(userId) as { id: string; plan: unknown; at: string } | undefined;
+  if (!mine || hasLive(db, userId)) return;
+  const newer = db.prepare(`select a.id, json_extract(a.answers, '$.plan') as plan from billing_setups s join applications a on a.id = s.application_id
+    where a.user_id = ? and a.status = 'pending' and a.closed_as is null and julianday(a.created_at) > julianday(?)
+      and s.saved_at is not null and s.superseded_at is null
+      and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = ? and sub.stripe_subscription_id is not null), -1)
+      and julianday(s.saved_at / 1000.0, 'unixepoch') > coalesce((select max(julianday(l.at)) from audit_log l where l.kind = 'billing.plan_chosen' and l.subject_type = 'member' and l.subject_id = ?), 0)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, mine.at, userId, userId) as { id: string; plan: unknown } | undefined;
+  if (!newer || !isAppliedPlan(newer.plan) || newer.plan === mine.plan) return;
+  db.prepare("update applications set answers = json_set(answers, '$.plan', ?) where id = ?").run(newer.plan, mine.id);
+  logAudit(db, { actor: null, kind: "billing.plan_chosen", subject: { type: "member", id: userId }, detail: { application: mine.id, plan: newer.plan } });
+}
+
+/**
+ * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved (an admin, on an
+ * application someone approved: being made an admin starts no plan), she has a card
  * saved at the terms she qualifies for now (else she is asked to confirm them, `holdForTerms`), no live subscription
  * and no start already waiting. Each start is its own generation (its key names the audit
  * row that records it), so an approval, an undo and a second approval are three. Returns whether one was queued.
@@ -70,8 +98,9 @@ const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profile
 export function startIfOwed(db: DB, userId: string, reason: string, env: Env = process.env, now = Date.now()): boolean {
   if (!paymentsEnabled(env)) return false;
   return tx(db, () => {
-    if (!approved(db, userId)) return false;
+    if (!approved(db, userId) || !decided(db, userId)) return false;
     claimBilling(db, userId, now);
+    adoptPlan(db, userId);
     const setup = usableSetup(db, userId);
     if (hasLive(db, userId) || !setup) return false;
     // Her card was confirmed at other terms than she qualifies for now: she is asked to confirm, and nothing starts.
@@ -88,7 +117,8 @@ export function startIfOwed(db: DB, userId: string, reason: string, env: Env = p
  * After a decision on her (an application's review or her own status), inside its transaction. Approved: a member who
  * chose a paid plan holds tier guest from payment until her subscription is active (an admin's tier stays hers), and
  * her start is queued when she has a card. Anything else: her waiting starts are voided and a live subscription is
- * cancelled now (`cancel_now`), which the sync turns into guest. Nothing while payments are off.
+ * cancelled now (`cancel_now`), which the sync turns into guest, and her open ticket pages for members-only events
+ * close. Nothing while payments are off.
  */
 export function billingDecision(db: DB, userId: string, env: Env = process.env, now = Date.now()): void {
   if (!paymentsEnabled(env)) return;
@@ -110,6 +140,8 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
       return;
     }
     db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'start_subscription' and status = 'queued'").run(now, userId);
+    const pages = closeMemberPages(db, userId, now);
+    if (pages.length) afterCommit(db, () => void expireTicketCheckouts(pages, env));
     for (const sub of db.prepare(`select id, stripe_subscription_id, stripe_customer_id from subscriptions where user_id = ? and status in ${LIVE_SQL}`).all(userId) as { id: number; stripe_subscription_id: string | null; stripe_customer_id: string }[]) {
       enqueueJob(db, { kind: "cancel_now", userId, payload: { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, claim: sub.id }, key: `cancel:${sub.id}:${now}` }, now);
     }

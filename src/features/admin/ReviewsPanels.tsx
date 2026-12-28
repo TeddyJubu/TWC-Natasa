@@ -1,6 +1,7 @@
 // /admin/reviews and /admin/spotlight: members' answers to their personal review and Spotlight links. Nothing here
 // changes a profile or publishes anything.
 import { useQuery } from "@tanstack/react-query";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Card, MailTo } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { Button, Disclosure, QueryGate } from "@/ui";
@@ -14,17 +15,23 @@ import { meta } from "./kit-shared";
 export function MemberReviewsPanel() {
   const reviews = useQuery(adminReviewsQuery);
   const list = reviews.data ?? [];
+  // A review handled takes its button with it: focus goes to the next one, else the page (MEM-1).
+  const land = useFocusLanding();
+  const leaving = (i: number) => {
+    const next = (list[i + 1] ?? list[i - 1])?.id;
+    land(() => (next && document.getElementById(`review-${next}`)) || document.getElementById("main"));
+  };
   return (
     <Card id="reviews" title="Member reviews" subtitle={reviews.data ? `${list.length} waiting · answers from personal review links` : "Answers from personal review links"}>
       <QueryGate query={reviews} what="member reviews" rows={3}>
-        {list.length === 0 ? <Empty>Nothing waiting.</Empty> : list.map((r) => <ReviewRow key={r.id} review={r} />)}
+        {list.length === 0 ? <Empty>Nothing waiting.</Empty> : list.map((r, i) => <ReviewRow key={r.id} review={r} onLeaving={() => leaving(i)} />)}
       </QueryGate>
     </Card>
   );
 }
 
 /** Nothing here changes her profile: a person applies corrections and removals by hand (OPS-020, OPS-089). */
-export function ReviewRow({ review: r }: { review: AdminReview }) {
+export function ReviewRow({ review: r, onLeaving }: { review: AdminReview; onLeaving?: () => void }) {
   const done = useMarkReviewDone();
   const name = r.full_name || "Unnamed member";
   const entries = reviewEntries(r.answers);
@@ -38,7 +45,7 @@ export function ReviewRow({ review: r }: { review: AdminReview }) {
       <MutationError mutation={done} />
       <div>
         <Button variant="outline" size="compact" aria-label={`Mark the review from ${name} as handled`} busy={done.isPending}
-          onClick={() => done.mutate(r.id)}>
+          onClick={() => { onLeaving?.(); done.mutate(r.id); }}>
           Mark handled
         </Button>
       </div>

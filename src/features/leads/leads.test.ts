@@ -83,6 +83,16 @@ describe("the lead form", () => {
     }
   });
 
+  it("is one message, one email and one of her day's two when it is sent again after a lost answer", () => {
+    next += 20;
+    const [biz, reader] = [member(next, "Bea Biz", "business"), member(next + 1, "Rosa Reader")];
+    const again = (message: string) => sendLead(as(reader), { slug: slug(biz), message, attempt: "a".repeat(32) }, NOW);
+    expect([again("Hi"), again("Hi")]).toEqual([{ sent: true }, { sent: true }]);
+    expect([all("select message from profile_leads"), leadMail()].map((r) => r.length)).toEqual([1, 1]);
+    again("Hi, and one more thing");
+    expect(all("select message from profile_leads")).toHaveLength(2);
+  });
+
   it("caps a pair and a sender a day, and stops emailing an owner past her day's cap while still storing", () => {
     next += 40;
     const [biz, reader] = [member(next, "Bea", "business"), member(next + 1, "Rosa")];

@@ -1,7 +1,7 @@
 // Member review links on the client: admin reads and writes (requireAdmin on the server), and the token holder's
 // POST /api/review. The minted URL lives only in the mint mutation's result: shown once, never cached or refetched.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { postApi } from "@/app/api";
+import { postOnce } from "@/app/api";
 import { adminReviewsFn, adminSpotlightsFn, markReviewDoneFn, memberReviewHistoryFn, mintReviewLinkFn, reviewLinkStatesFn, revokeReviewLinkFn } from "./fns";
 import type { ReviewAnswers } from "./schema";
 import type { Purpose } from "./member-links.server";
@@ -49,7 +49,7 @@ export function useMarkReviewDone() {
 }
 
 export type ReviewSubmission = ReviewAnswers & { token: string; honeypot: string };
-export const sendReview = (input: ReviewSubmission) => postApi<void>("/api/review", input);
+export const sendReview = (input: ReviewSubmission) => postOnce<void>("/api/review", input);
 
 export type SpotlightSubmission = Record<string, string> & { token: string; honeypot: string };
-export const sendSpotlight = (input: SpotlightSubmission) => postApi<void>("/api/spotlight", input);
+export const sendSpotlight = (input: SpotlightSubmission) => postOnce<void>("/api/spotlight", input);
