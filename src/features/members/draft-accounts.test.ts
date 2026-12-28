@@ -115,6 +115,21 @@ describe("staying a draft", () => {
   });
 });
 
+describe("taking them back", () => {
+  it("keeps a draft an admin has worked on, with what was written on it", () => {
+    for (const name of ["plain", "noted", "logged", "corrected", "pictured"]) apply(`${name}@x.test`);
+    createDraftAccounts(db);
+    db.prepare("insert into admin_notes (member_id, body) values (?, 'Called; will accept this week.')").run(idOf("noted@x.test"));
+    db.prepare("insert into logged_actions (member_id, kind, action_date, note) values (?, 'call', '2026-12-28', 'Left a message.')").run(idOf("logged@x.test"));
+    db.prepare("insert into admin_actions (action, member_id, detail) values ('neighborhood', ?, 'Harlem')").run(idOf("corrected@x.test"));
+    db.prepare("update profiles set avatar_path = id || '/avatar-1.png' where id = ?").run(idOf("pictured@x.test"));
+    expect(removeDraftAccounts(db)).toBe(1);
+    expect(db.prepare(`select email from "user" order by email`).all().map((r) => r.email)).toEqual(["corrected@x.test", "logged@x.test", "noted@x.test", "pictured@x.test"]);
+    expect(get("select count(*) as n from admin_notes")).toEqual({ n: 1 });
+    expect(get("select count(*) as n from logged_actions")).toEqual({ n: 1 });
+  });
+});
+
 describe("accepting it", () => {
   beforeEach(() => {
     apply("rosa@x.test");

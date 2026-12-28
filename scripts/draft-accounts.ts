@@ -3,7 +3,8 @@
  * application is approved and who has no account. Each stays private and switched off until its owner accepts it. Sends
  * no mail. Prints counts, never a name or an address.
  *
- * A dry run unless `--apply`. `--remove` takes back the drafts nobody has accepted instead. Runs on Node; back the
+ * A dry run unless `--apply`. `--remove` takes back the drafts nobody has accepted instead, except
+ * those an admin has given a photo, a note or an action. Runs on Node; back the
  * database up first (README "Backup"). Running it again adds only who is new.
  *
  *   node --experimental-strip-types scripts/draft-accounts.ts [--db <twc.db>] [--remove] [--apply]

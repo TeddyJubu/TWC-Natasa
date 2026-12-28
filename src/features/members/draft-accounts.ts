@@ -60,11 +60,14 @@ export function createDraftAccounts(db: DB, { dryRun = false } = {}): DraftRepor
   }, dryRun ? "rollback" : "commit");
 }
 
-/** Takes back every draft nobody accepted (the script's `--remove`); her application and imported record stay. One an admin gave a photo is kept, so no file is orphaned. */
+/** Takes back every draft nobody accepted (the script's `--remove`); her application and imported record stay. One an admin has worked on (a photo, a note, a logged or recorded action) is kept, as the 30-day purge keeps it: deleting it would take that with it. */
 export function removeDraftAccounts(db: DB, { dryRun = false } = {}): number {
   return tx(db, () => {
     const removed = Number(db.prepare(`delete from "user" where id in (select u.id from "user" u join profiles p on p.id = u.id
-      where ${DRAFT} and p.avatar_path is null)`).run().changes);
+      where ${DRAFT} and p.avatar_path is null
+        and not exists (select 1 from admin_notes n where n.member_id = u.id)
+        and not exists (select 1 from logged_actions l where l.member_id = u.id)
+        and not exists (select 1 from admin_actions x where x.member_id = u.id))`).run().changes);
     if (removed) logAudit(db, { actor: null, kind: "account.drafts_removed", detail: { accounts: removed } });
     return removed;
   }, dryRun ? "rollback" : "commit");
