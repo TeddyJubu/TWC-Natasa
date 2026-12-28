@@ -51,3 +51,6 @@ live-check-out/
 # The component workbench (scripts/component-lab.mjs)
 .lab-url
 .shots/
+
+# The messages demo, built (bun run messages:demo)
+messages/demo/dist

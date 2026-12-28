@@ -1,0 +1,108 @@
+/* /messages (docs/agents/messages.md): her conversations beside the open one, in the Rooms chat's look: the signed-in
+   ground's ink edge and square corners, Plex capitals for who and when, the pill for the box she writes in. Tokens only.
+   Under 900px it is one pane at a time, with Back; a phone's keyboard shrinks --msg-vh (MessagesPage), so the box stays in view. */
+.msg {
+  --msg-h: clamp(480px, calc(100dvh - 360px), 780px);
+  position: relative; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); height: var(--msg-h); min-height: 0;
+  border: 1.5px solid var(--bl-air-navy); background: var(--bl-air-paper);
+}
+.msg-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1.5px solid var(--bl-air-navy); }
+.msg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.msg-list-wrap { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; padding-top: 14px; }
+.msg-list-wrap > :is(.msg-side-h, .ui-search, .air-empty, .msg-none) { margin-inline: 14px; }
+.msg-side-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.msg-none { padding: 8px 0; font-size: 14px; line-height: 1.45; color: var(--bl-air-muted); }
+.msg-empty { margin: 14px; }
+
+/* The one line that says the socket is down for longer than a moment. It takes no room until it is there. */
+.msg-conn { position: absolute; top: 8px; left: 50%; z-index: 4; translate: -50% 0; margin: 0; padding: 0; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-navy); pointer-events: none; }
+.msg-conn[data-on] { padding: 2px 12px; border: 1.5px solid var(--bl-air-navy); background: var(--bl-air-paper); }
+.msg-opening { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; background: var(--bl-air-paper); }
+
+/* ── Her conversations ── */
+.msg-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--bl-air-line); }
+.msg-row, .msg-pick {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 12px 14px;
+  border-bottom: 1px solid var(--bl-air-line); text-align: left; color: var(--bl-air-navy); cursor: pointer; touch-action: manipulation;
+}
+.msg-pick { min-height: 64px; padding-inline: 8px; }
+.msg-row[aria-current="true"] { background: var(--bl-air-tint); box-shadow: inset 4px 0 0 var(--bl-air-navy); }
+@media (hover: hover) { .msg-row:hover, .msg-pick:hover { background: var(--bl-air-sky); } .msg-row[aria-current="true"]:hover { background: var(--bl-air-tint); } }
+.msg-row:focus-visible, .msg-pick:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.msg-row-main { display: grid; gap: 1px; min-width: 0; }
+.msg-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.msg-row-name { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.msg-row[data-unread] .msg-row-name { font-weight: 800; }
+.msg-row-ago { flex-shrink: 0; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.msg-row-area { overflow: hidden; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; color: var(--bl-air-muted); }
+.msg-row-last { overflow: hidden; font-size: 14px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; color: var(--bl-air-muted); }
+.msg-row[data-unread] .msg-row-last { color: var(--bl-air-navy); font-weight: 600; }
+.msg-row-last[data-gone] { font-style: italic; }
+.msg-badge { display: grid; place-items: center; min-width: 24px; height: 24px; padding-inline: 7px; border-radius: 12px; background: var(--bl-air-navy); color: var(--bl-air-paper); font: 600 12px/1 var(--font-sans); }
+.msg-skel { display: inline-block; width: 9ch; height: 1em; background: var(--bl-air-tint); }
+.msg-picks { margin-top: 12px; min-height: 120px; }
+.msg-pick-list { border-top: 1px solid var(--bl-air-line); }
+.msg-pick[aria-disabled] { cursor: progress; }
+
+/* ── The open conversation ── */
+.msg-thread { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.msg-thread-h { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1.5px solid var(--bl-air-navy); }
+.msg-thread-who { flex: 1; min-width: 0; }
+.msg-thread-who h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-thread-who .msg-row-area { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-back { display: none; }
+.msg-log-wrap { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.msg { scroll-margin-top: calc(var(--twc-header-h, 0px) + 8px); }
+.msg-log { flex: 1; min-height: 0; padding: 14px 16px 8px; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.msg-rows { display: grid; gap: 12px; }
+.msg-earlier { display: flex; margin: 0 auto 14px; font-size: 13.5px; }
+.msg-day h3 { display: flex; align-items: center; gap: 12px; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; color: var(--bl-air-muted); }
+.msg-day h3::before, .msg-day h3::after { content: ""; flex: 1; border-top: 1px solid var(--bl-air-line); }
+
+/* A run of one writer's messages. Hers stand on the left in tinted, mine on the right with an ink edge: the side, the edge,
+   the corner that is square and the word above ("You") each say whose it is, so colour is never the only way to tell. */
+.msg-run { display: grid; justify-items: start; gap: 4px; }
+.msg-run[data-mine] { justify-items: end; }
+.msg-run-h { display: flex; align-items: baseline; gap: 8px; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.msg-who { font-weight: 600; color: var(--bl-air-navy); overflow-wrap: anywhere; }
+.msg-bubbles { display: grid; gap: 4px; justify-items: start; max-width: min(82%, 560px); min-width: 0; }
+.msg-run[data-mine] .msg-bubbles { justify-items: end; }
+.msg-b { display: grid; justify-items: inherit; width: fit-content; max-width: 100%; min-width: 0; }
+.msg-bwrap { position: relative; min-width: 0; max-width: 100%; }
+.msg-bubble { min-width: 0; max-width: 100%; padding: 8px 14px; border: 1.5px solid transparent; border-radius: 4px 18px 18px 18px; background: var(--bl-air-tint); }
+.msg-run[data-mine] .msg-bubble { border-color: var(--bl-air-navy); border-radius: 18px 4px 18px 18px; background: var(--bl-air-paper); }
+.msg-b[data-sending] .msg-bubble, .msg-b[data-state="failed"] .msg-bubble { border-style: dashed; border-color: var(--bl-air-navy); }
+.msg-text { font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.msg-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.msg-gone { padding: 6px 2px; font-size: 14px; font-style: italic; color: var(--bl-air-muted); }
+/* Its menu stands beside the message and takes no room: seen on hover and in focus, and on a touch screen once the message is pressed. */
+.msg-b-menu { position: absolute; top: 50%; left: calc(100% + 2px); translate: 0 -50%; opacity: 0; }
+.msg-run[data-mine] .msg-b-menu { left: auto; right: calc(100% + 2px); }
+.msg-b:hover .msg-b-menu, .msg-b:focus-within .msg-b-menu, .msg-b[data-picked] .msg-b-menu, .msg-b-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .msg-b-menu { pointer-events: none; } .msg-b[data-picked] .msg-b-menu, .msg-b-menu:focus-visible, .msg-b-menu[aria-expanded="true"] { pointer-events: auto; } }
+.msg-state, .msg-seen { margin: 2px 4px 0; font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.msg-run[data-mine] :is(.msg-state, .msg-seen) { text-align: right; }
+.msg-state[data-failed] { color: var(--bl-air-red); }
+.msg-state button { text-transform: none; letter-spacing: 0; font: inherit; font-size: 13px; }
+.msg-new { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; background: var(--bl-air-paper); }
+.msg-quote { margin: 0 0 14px; padding: 8px 14px; border-left: 3px solid var(--bl-air-navy); background: var(--bl-air-tint); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.msg-typing { min-height: 1.6em; padding: 0 16px; font: 500 11px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.msg-thread > .twc-error, .msg-thread > .ui-line { margin: 0 16px 8px; }
+.msg-in { display: flex; align-items: flex-end; gap: 8px; padding: 10px 14px 14px; border-top: 1.5px solid var(--bl-air-navy); }
+.msg-in-box { position: relative; flex: 1; min-width: 0; }
+.msg-in-box > textarea { display: block; width: 100%; max-height: 160px; overflow-y: auto; }
+.msg-count { display: block; margin: 4px 14px 0; font-size: 12px; color: var(--bl-air-muted); }
+.msg-closed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; border-top: 1.5px solid var(--bl-air-navy); background: var(--bl-air-tint); font-size: 14px; line-height: 1.45; }
+.msg-closed p { flex: 1 1 240px; }
+
+/* ── One pane at a time ── */
+@media (max-width: 899px) {
+  .msg { --msg-h: calc(var(--msg-vh, 100dvh) - var(--twc-header-h, 64px) - 16px); grid-template-columns: minmax(0, 1fr); min-height: 360px; }
+  .msg[data-open] .msg-side, .msg:not([data-open]) .msg-main { display: none; }
+  .msg-side { border-right: 0; }
+  .msg-back { display: grid; }
+  .msg-bubbles { max-width: 88%; }
+}
+@media (prefers-reduced-motion: reduce) { .msg * { transition: none !important; scroll-behavior: auto; } }
+@media (forced-colors: active) { .msg-badge { forced-color-adjust: none; background: Highlight; color: HighlightText; } .msg-row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
