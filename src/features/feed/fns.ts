@@ -20,6 +20,21 @@ export const feedPostFn = createServerFn()
     return serve((c) => f.feedPost(c, data));
   });
 
+/** A post anyone with its link may read (/posts/<id>), or null. Open past the PIN (pin-open.ts): it asks no session and answers only what its writer made public. */
+export const publicPostFn = createServerFn()
+  .validator(pass<{ id: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./feed.server")]);
+    return serve((c) => f.publicPost(c, data));
+  });
+
+export const setAudienceFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; audience: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./social.server")]);
+    return serve((c) => f.setAudience(c, data));
+  });
+
 export const loveFn = createServerFn({ method: "POST" })
   .validator(pass<{ postId: string; on: boolean }>)
   .handler(async ({ data }) => {
@@ -113,7 +128,7 @@ export const clearReportsFn = createServerFn({ method: "POST" })
   });
 
 export const mentionableFn = createServerFn()
-  .validator(pass<{ postId?: string }>)
+  .validator(pass<{ postId?: string; audience?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./social.server")]);
     return serve((c) => f.mentionable(c, data));

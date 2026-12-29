@@ -1,8 +1,9 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { feedFn, feedNewsFn, feedPostFn, mentionableFn } from "./fns";
+import { feedFn, feedNewsFn, feedPostFn, mentionableFn, publicPostFn } from "./fns";
+import type { Audience } from "./audience";
 import type { FeedFilter, FeedScope } from "./kinds";
 
-export type { FeedAuthor, FeedMember, FeedPage, FeedPhoto, FeedPost, FeedReply, Poll, PostLoves, QuotedPost } from "./feed.server";
+export type { FeedAuthor, FeedMember, FeedPage, FeedPhoto, FeedPost, FeedReply, Poll, PostLoves, PublicPost, QuotedPost } from "./feed.server";
 
 /** Whose posts beside the two tabs' own: what she searches for (`q`), or one member's, by her number (`by`). */
 export type Narrowed = { q?: string; by?: number };
@@ -38,7 +39,10 @@ export const feedNewsQuery = (filter: FeedFilter, scope: FeedScope, top: string)
 /** The one post a shared link opens the feed with (/feed?post=<id>), by the feed's own rules; a 404 when it is gone. */
 export const feedPostQuery = (id: string) => queryOptions({ queryKey: ["feed-post", id], queryFn: () => feedPostFn({ data: { id } }) });
 
-/** Whom she may name with @: her own posts' readers, or those of the post she replies under. */
-export const mentionableQuery = (postId?: string) => queryOptions({
-  queryKey: ["feed-people", postId ?? "mine"], queryFn: () => mentionableFn({ data: postId ? { postId } : {} }), staleTime: 5 * 60_000,
+/** A post anyone with its link may read, for its own page (/posts/<id>); null for every other. */
+export const publicPostQuery = (id: string) => queryOptions({ queryKey: ["public-post", id], queryFn: () => publicPostFn({ data: { id } }) });
+
+/** Whom she may name with @: her own posts' readers, for whom she is writing to, or those of the post she replies under. */
+export const mentionableQuery = (postId?: string, audience: Audience = "area") => queryOptions({
+  queryKey: ["feed-people", postId ?? `mine:${audience}`], queryFn: () => mentionableFn({ data: postId ? { postId } : { audience } }), staleTime: 5 * 60_000,
 });

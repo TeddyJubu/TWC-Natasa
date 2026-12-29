@@ -182,7 +182,7 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | Script | What it does |
 |---|---|
 | `bun run dev` | Dev server on http://localhost:8080 |
-| `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
+| `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and what stands beside `src/` (`tsconfig.scripts.json`: the scripts, `e2e/`, `test-built/`, `cal-contract/`, the messages service and the config files; out of the app's run since 2026-12-29, which had reached its 2 GiB heap) |
 | `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
 | `bun run lint` | ESLint with type information (the promise rules), failing on any warning; `scripts/lint.ts` runs it once per group of directories, each failing past its live-heap budget |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |

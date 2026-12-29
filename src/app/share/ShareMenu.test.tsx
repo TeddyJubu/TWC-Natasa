@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { rememberSiteUrl } from "@/app/site-url";
 import { ShareMenu } from "./ShareMenu";
-import { SHARE_WORDS, shareTargets } from "./share-link";
+import { SHARE_WORDS, shareTargets, shareWords } from "./share-link";
 
 const set = (key: "share" | "clipboard", value: unknown) => Object.defineProperty(navigator, key, { value, configurable: true });
 const POST = "https://club.example/feed?post=p1";
@@ -48,6 +48,19 @@ describe("ShareMenu", () => {
     expect((await openMenu()).textContent).toContain("Only signed-in members who can see this post can open it.");
     cleanup();
     expect((await openMenu("article", "/articles/a-winter-list")).textContent).toContain("Members can read it. Anyone else may be asked to sign in.");
+  });
+
+  it("says whoever can open it when its writer chose, and how she can let more people in", async () => {
+    render(<ShareMenu kind="post" audience="public" path="/posts/p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    const menu = await screen.findByRole("dialog", { name: "Share", hidden: true });
+    expect(menu.textContent).toContain("Anyone with this link can open it, signed in or not.");
+    expect(decodeURIComponent(within(menu).getByRole("link", { name: /^WhatsApp/, hidden: true }).getAttribute("href")!)).toBe("https://wa.me/?text=A post from The Women’s Collective. https://club.example/posts/p1");
+    cleanup();
+    render(<ShareMenu kind="post" audience="members" path="/feed?post=p1" hint="How to open it." />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect((await screen.findByRole("dialog", { name: "Share", hidden: true })).textContent).toContain("Any signed-in member can open it. How to open it.");
+    expect([shareWords("article", "area").note, shareWords("article", "members").note, shareWords("article").note]).toEqual(["Only signed-in members who can see this article can open it.", SHARE_WORDS.article.note, SHARE_WORDS.article.note]);
   });
 
   it("copies the link and says so, and says where it is when it can't", async () => {

@@ -4,10 +4,11 @@ import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { photoProblem } from "@/features/feed/mutations";
 import { liftArticleLimitFn, publishArticleFn, removeArticleFn, unpublishArticleFn } from "./fns";
+import type { Audience } from "@/features/feed/audience";
 import type { ArticleSummary } from "./format";
 
 /** `attempt`: the open editor's own mark, one for all its tries; `was`: the revision it was opened on (`MyArticles`). */
-export type ArticleDraft = { attempt: string; was?: string; id?: string; title: string; body: string; cover?: File | null; removeCover?: boolean };
+export type ArticleDraft = { attempt: string; was?: string; id?: string; title: string; body: string; cover?: File | null; removeCover?: boolean; /** Only when she changed it. */ audience?: Audience };
 
 /** A picked cover, upright and at most 2048px a side, checked as the server checks it. */
 export async function prepareCover(file: File): Promise<{ file?: File; problem?: string }> {
@@ -28,6 +29,7 @@ export function useSaveArticle() {
       form.set("title", draft.title);
       form.set("body", draft.body);
       if (draft.cover) form.set("cover", draft.cover);
+      if (draft.audience) form.set("audience", draft.audience);
       if (draft.removeCover) form.set("removeCover", "on");
       return postApi<ArticleSummary & { body: string }>("/api/articles", form, { "Idempotency-Key": draft.attempt });
     },

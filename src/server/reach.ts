@@ -3,13 +3,16 @@
 //   own constellation. paid member can see all". The guest tier reads the members of her own constellation; Member,
 //   Business, Nonprofit and admins (`citywideDirectory`) read all five. Whether she reads members at all (approved, or an
 //   admin) is `readsDirectory`, and who is listed is each read's own rule. The chat rooms have their own (`citywideRooms`).
-// - Feed posts stay in the writer's constellation, on every plan (owner's answer, 2026-12-19); admins read all of them. An admin with no
-//   constellation of her own writes to every member, since there is none to keep her words to.
+// - A feed post goes where its writer chose (`Audience`, migration 0096; Natasa's request, 2026-12-23): her constellation
+//   (`area`, what a post is unless she says otherwise, on every plan; owner's answer, 2026-12-19), every member, or
+//   anyone with its link. Admins read all of them. An admin with no constellation of her own writes to every member,
+//   since there is none to keep her words to.
 import type { DB } from "./db";
 import { may, readsDirectory } from "./entitlements";
 import { hasAdminRole, isAdmin, type Actor } from "./guard";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
+import type { Audience } from "@/features/feed/audience";
 
 /** A member's constellation: her neighborhood's or, until she picks one, the area her approved application came through. */
 export function constellationOf(db: DB, id: string): ConId | undefined {
@@ -56,20 +59,27 @@ export const readsMember = (db: DB, actor: Actor, ownerId: string): boolean =>
 export const postsTo = (db: DB, actor: NonNullable<Actor>): ConId | "everyone" | null =>
   constellationOf(db, actor.id) ?? (isAdmin(db, actor) ? "everyone" : null);
 
-/** Whether a writer's posts reach this reader, for one request. Who is still in the feed at all is the feed's own rule. */
-export function postReach(db: DB, actor: Actor): Reach {
+/** Whether a post by this writer, for this audience, reaches the reader. Left out, the audience is the narrowest. */
+export type PostReach = (authorId: string, audience?: Audience) => boolean;
+
+/**
+ * Whom a post reaches, for one request, among members: that the reader is one, and that its writer is still in, are the
+ * caller's to ask. What a visitor reads of a public post is `publicPost` (feed.server.ts), never this.
+ */
+export function postReach(db: DB, actor: Actor): PostReach {
   if (!actor) return () => false;
   if (isAdmin(db, actor)) return () => true;
   const own = constellationOf(db, actor.id);
-  return (id) => {
-    if (id === actor.id) return true;
+  return (id, audience = "area") => {
+    if (id === actor.id || audience !== "area") return true;
     const con = constellationOf(db, id);
     return con ? con === own : hasAdminRole(db, id);
   };
 }
 
-/** The ids of the writers whose posts she reads, or null for all of them (admins). */
+/** The ids of the writers whose `area` posts she reads, or null for every post (admins). A wider post asks for no writer. */
 export function feedWriters(db: DB, actor: NonNullable<Actor>): string[] | null {
   if (isAdmin(db, actor)) return null;
-  return (db.prepare("select distinct author_id as id from feed_posts").all() as { id: string }[]).map((r) => r.id).filter(postReach(db, actor));
+  const reaches = postReach(db, actor);
+  return (db.prepare("select distinct author_id as id from feed_posts").all() as { id: string }[]).map((r) => r.id).filter((id) => reaches(id));
 }

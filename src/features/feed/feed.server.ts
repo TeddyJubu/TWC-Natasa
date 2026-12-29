@@ -1,8 +1,9 @@
 // Server-only: the members' newsfeed (/feed; migration 0013, DESIGN.md "Newsfeed"). Approved members and admins read,
 // post, love and reply; a member deletes her own posts and replies, an admin anyone's. Someone no longer approved (and
 // not an admin) drops out of the feed with her posts, loves and replies, and her photos stop being served
-// (canSeeFeedFolder). A post stays in its writer's constellation, whoever reads (reach.ts; owner's answer, 2026-12-19):
-// the feed, a shared link, loves, replies and photos all ask it. Bodies and photo descriptions are plain text, never HTML.
+// (canSeeFeedFile). A post goes where its writer chose (`audience`, reach.ts): her constellation unless she says otherwise,
+// every member, or anyone with its link: the feed, a shared link, loves, replies and photos all ask it. A visitor reads only
+// `publicPost`. Bodies and photo descriptions are plain text, never HTML.
 import { createHash, randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { afterCommit, tx, type DB } from "@/server/db";
@@ -11,7 +12,7 @@ import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from
 import { readsDirectory, requireFeature } from "@/server/entitlements";
 import { areaNames, feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/reach";
 import type { ConId } from "@/features/directory/constellations";
-import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
+import { canSeeAvatarFolder, canSeePublicPortrait, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
@@ -19,6 +20,7 @@ import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
+import { AUDIENCES, type Audience } from "./audience";
 import { EDIT_MINUTES, FEED_FILTERS, FEED_KINDS, FEED_SCOPES, MAX_ALT, MAX_CHOICE, MAX_CHOICES, MAX_MENTIONS, MAX_PHOTOS, MAX_POST, MAX_QUERY, MAX_REPLY, MIN_CHOICES, POLL_DAYS, type FeedKind } from "./kinds";
 import { replays } from "@/server/replays";
 import { retireEmails } from "@/server/outbox";
@@ -46,6 +48,7 @@ export type FeedPost = PostLoves & Reposts & {
   article?: { slug: string; title: string; excerpt: string };
   /** Her Lexicon "Looking for" answer (SYE-84): it changes with her answer and goes when she clears it. */
   lookingFor?: true;
+  /** Whom its writer lets see it. */ audience: Audience;
   /** She wrote it. */ mine: boolean;
   /** Until when she may still change its words (EDIT_MINUTES); left out when she can't. */ editUntil?: string;
   /** Its words were changed after it went up. */ edited?: true;
@@ -71,7 +74,7 @@ export type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
-type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; looking_for: number; article_slug: string | null; article_title: string | null; article_body: string | null;
+type PostRow = AuthorRow & { id: string; kind: FeedKind; audience: Audience; body: string; photos: string; created_at: string; looking_for: number; article_slug: string | null; article_title: string | null; article_body: string | null;
   quote_id: string | null; quoted: number; poll: string | null; edited_at: string | null; /** When it came into this list, and who passed it on last. */ at: string; reposter: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
@@ -161,10 +164,10 @@ function lookingVisible(c: Ctx, rows: { author_id: string; neighborhood: string 
 /** Whether a post exists, is shown, has an author still in, and is this reader's to see. */
 function readsPost(c: Ctx, postId: string): boolean {
   const row = c.db.prepare(
-    `select p.looking_for, p.author_id, a.neighborhood from feed_posts p join profiles a on a.id = p.author_id
+    `select p.looking_for, p.audience, p.author_id, a.neighborhood from feed_posts p join profiles a on a.id = p.author_id
      where p.id = ? and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`,
-  ).get(postId) as { looking_for: number; author_id: string; neighborhood: string | null } | undefined;
-  return !!row && postReach(c.db, c.actor)(row.author_id) && (row.looking_for !== 1 || lookingVisible(c, [row]).has(row.author_id));
+  ).get(postId) as { looking_for: number; audience: Audience; author_id: string; neighborhood: string | null } | undefined;
+  return !!row && postReach(c.db, c.actor)(row.author_id, row.audience) && (row.looking_for !== 1 || lookingVisible(c, [row]).has(row.author_id));
 }
 
 /** That post's id, or a 404. */
@@ -175,7 +178,7 @@ export function livePost(c: Ctx, id: unknown): string {
 }
 
 /** The columns a post is drawn from, and the tables they come from. */
-const POST_COLUMNS = `p.id, p.kind, p.body, p.photos, p.created_at, p.looking_for, p.quote_id, p.quoted, p.poll, p.edited_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}`;
+const POST_COLUMNS = `p.id, p.kind, p.audience, p.body, p.photos, p.created_at, p.looking_for, p.quote_id, p.quoted, p.poll, p.edited_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}`;
 const POST_TABLES = "feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id";
 const POST_ROWS = `select ${POST_COLUMNS}, p.created_at as at, null as reposter from ${POST_TABLES}`;
 
@@ -187,7 +190,7 @@ function quotesOf(c: Ctx, rows: PostRow[], avatars: Avatars, reach: Reach, area:
   const ids = [...new Set(rows.flatMap((r) => (r.quote_id ? [r.quote_id] : [])))];
   if (!ids.length) return new Map();
   const reaches = postReach(c.db, c.actor);
-  const found = (c.db.prepare(`${POST_ROWS} where p.id in (${marks(ids)}) and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`).all(...ids) as PostRow[]).filter((r) => reaches(r.author_id));
+  const found = (c.db.prepare(`${POST_ROWS} where p.id in (${marks(ids)}) and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`).all(...ids) as PostRow[]).filter((r) => reaches(r.author_id, r.audience));
   const looking = lookingVisible(c, found.filter((r) => r.looking_for === 1));
   const mentions = mentionsOf(c, found.map((r) => r.id));
   return new Map(found.filter((r) => r.looking_for === 0 || looking.has(r.author_id)).map((r): [string, QuotedPost] => [r.id, {
@@ -213,7 +216,7 @@ function toPosts(c: Ctx, me: string, admin: boolean, rows: PostRow[]): FeedPost[
   const names = new Map((c.db.prepare("select id, full_name as name from profiles where id in (select value from json_each(?))").all(JSON.stringify(rows.flatMap((r) => r.reposter ?? []))) as { id: string; name: string }[]).map((r) => [r.id, r.name]));
   return rows.map((r): FeedPost => ({
     id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars, reach, area),
-    photos: photosOf(r),
+    photos: photosOf(r), audience: r.audience,
     ...loves.get(r.id)!, ...reposts.get(r.id)!, saved: saved.has(r.id), mine: r.author_id === me,
     replies: replies.get(r.id)!,
     // An article's post goes with its article: she unpublishes it, an admin removes it.
@@ -243,6 +246,35 @@ export const drawPost = (c: Ctx, id: string): FeedPost => {
 export function feedPost(c: Ctx, input: unknown): FeedPost {
   requireMember(c.db, c.actor);
   return drawPost(c, livePost(c, isObject(input) ? input.id : undefined));
+}
+
+/** A public post as anyone may read it: her words, name and photos, and nothing any other member did with it. */
+export type PublicPost = Pick<FeedPost, "id" | "kind" | "body" | "createdAt" | "edited" | "photos"> & {
+  /** `image` only with her yes to visitors (`directory_public`), as on the directory's own visitor page. */ author: { name: string; image?: string };
+  /** Its poll's choices; voting, and how it stands, are members'. */ choices?: string[];
+  /** It stands on another post, which only members are shown. */ quotes?: true;
+};
+
+/**
+ * The page of a post its writer opened to anyone with the link (/posts/<id>). No session is asked: a visitor and a member
+ * get the same answer, and null, one answer for a post that is gone and one that isn't public. An article's post is
+ * read at the article's own address, and a Looking for is never public. A member she named with @ who hasn't said yes
+ * to visitors is "a member" in the words here: the choice to be public was the writer's, for herself.
+ */
+export function publicPost(c: Ctx, input: unknown): PublicPost | null {
+  const id = str(isObject(input) ? input.id : undefined, "post", 64);
+  const r = c.db.prepare(`${POST_ROWS} where p.id = ? and p.audience = 'public' and p.article_id is null and p.looking_for = 0 and ${ACTIVE}`).get(id) as PostRow | undefined;
+  if (!r) return null;
+  const named = c.db.prepare(`select distinct m.name from feed_mentions m join profiles a on a.id = m.member_id
+    where m.post_id = ? and m.reply_id is null and not (a.status = 'approved' and a.directory_visible = 1 and a.directory_public = 1)`).all(id) as { name: string }[];
+  const hidden = mentionPattern(named.map((m) => m.name));
+  return {
+    id: r.id, kind: r.kind, body: hidden ? r.body.replace(hidden, "a member") : r.body, createdAt: r.created_at, photos: photosOf(r),
+    author: { name: r.full_name || "A member", ...(r.avatar_path && canSeePublicPortrait(c.db, r.avatar_path) ? { image: mediaUrl("avatars", r.avatar_path) } : {}) },
+    ...(r.edited_at ? { edited: true as const } : {}),
+    ...(r.poll ? { choices: (JSON.parse(r.poll) as { choices: string[] }).choices } : {}),
+    ...(r.quoted ? { quotes: true as const } : {}),
+  };
 }
 
 /** "<created_at>|<id>": newest first, ties broken by id, so a page boundary never skips or repeats a post. */
@@ -328,9 +360,9 @@ function listOf(c: Ctx, input: unknown): List & { member?: FeedMember & { you?: 
 
 /** Reads a list's rows after a cursor, newest first; `since` counts from the other end (what is newer than that). */
 function reader(db: DB, l: List) {
-  // The writers she reads, as JSON; none named for an admin, who reads every post.
+  // The writers whose constellation posts she reads, as JSON; none named for an admin, who reads every post.
   const writers = feedWriters(db, l.me);
-  const where = [ACTIVE, SHOWN, LOOKING_SHOWN, writers ? "p.author_id in (select value from json_each(:writers))" : "1"];
+  const where = [ACTIVE, SHOWN, LOOKING_SHOWN, writers ? "(p.audience <> 'area' or p.author_id in (select value from json_each(:writers)))" : "1"];
   const args: Record<string, string> = { me: l.me.id, ...(writers ? { writers: JSON.stringify(writers) } : {}) };
   const timeline = l.scope !== "saved" && !l.q && l.filter !== "reported";
   // Whom a list is of: everyone she reads, the members she follows (migration 0087; her own posts are not there), or one member.
@@ -388,7 +420,7 @@ export function feed(c: Ctx, input: unknown, search: FeedSearch = {}): FeedPage 
   const cursor = !isObject(input) || input.cursor == null ? null : parseCursor(input.cursor);
   const read = reader(db, { ...list, ids: searched(db, search) }).after;
   const writers = feedWriters(db, me);
-  const within = writers ? "p.author_id in (select value from json_each(?))" : "1";
+  const within = writers ? "(p.audience <> 'area' or p.author_id in (select value from json_each(?)))" : "1";
   const named = writers ? [JSON.stringify(writers)] : [];
   // A Looking for post is her Looking for tab: only a reader that tab lets in sees it. Posts she can't see are passed
   // over and the next ones read, so a page is full whenever older posts she may see exist (up to READ_ROUNDS reads).
@@ -439,6 +471,7 @@ export function feed(c: Ctx, input: unknown, search: FeedSearch = {}): FeedPage 
 
 /** `to`: whom her composer said the post goes to (`FeedPage.to`), when it said. */
 export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Array; alt: unknown }[]; to?: unknown;
+  /** Who can see it (audience.ts); left out, her constellation. */ audience?: unknown;
   /** The numbers of the members she picked with @. */ mentions?: unknown;
   /** The post it quotes. */ quote?: unknown;
   /** `{ choices, days }` (kinds.ts). */ poll?: unknown };
@@ -476,14 +509,14 @@ function pollFrom(v: unknown, now = Date.now()): string | null {
  */
 export function saveMentions(c: Ctx, { postId, replyId = null, author, body, sent }: { postId: string; replyId?: string | null; author: string; body: string; sent: unknown }): void {
   if (sent !== undefined && sent !== null && !(Array.isArray(sent) && sent.every((n) => Number.isSafeInteger(n)))) throw bad("mention");
-  const owner = (c.db.prepare("select author_id as id from feed_posts where id = ?").get(postId) as { id: string }).id;
+  const { owner, audience } = c.db.prepare("select author_id as owner, audience from feed_posts where id = ?").get(postId) as { owner: string; audience: Audience };
   const before = c.db.prepare("select id, member_id, name from feed_mentions where post_id = ? and reply_id is ?").all(postId, replyId) as { id: number; member_id: string; name: string }[];
   const picked = new Set((sent as number[] | null | undefined ?? []));
   const stands = (name: string) => mentionPattern([name])!.test(body);
   for (const m of before) if (!stands(m.name)) c.db.prepare("delete from feed_mentions where id = ?").run(m.id);
   if (!picked.size) return;
   const own = c.db.prepare("select id, catalogue_number as n, full_name from profiles where id = ? and status = 'approved' and directory_visible = 1 and catalogue_number is not null").get(owner) as { id: string; n: number; full_name: string } | undefined;
-  const named = [...(own ? [own] : []), ...readersOf(c.db, owner)]
+  const named = [...(own ? [own] : []), ...readersOf(c.db, owner, audience)]
     .filter((r) => r.id !== author && picked.has(r.n) && !before.some((m) => m.member_id === r.id) && stands(r.full_name)).slice(0, MAX_MENTIONS);
   for (const r of named) c.db.prepare("insert into feed_mentions (post_id, reply_id, member_id, name) values (?, ?, ?, ?) on conflict do nothing").run(postId, replyId, r.id, r.full_name);
   tellMentions(c.db, postId, author, named.map((r) => r.id));
@@ -493,8 +526,9 @@ export function createPost(c: Ctx, input: NewPost): { id: string } {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   const to = postsTo(c.db, me);
   if (!to) throw new AccessError("Choose your neighborhood on your profile first: your posts go to your constellation.", 409, "NO_CONSTELLATION");
+  const audience = oneOf(input.audience ?? "area", AUDIENCES, "audience");
   // Her neighborhood changed after the composer named whom she writes to: she reads the new name before anything is posted.
-  if (input.to !== undefined && input.to !== to) throw new AccessError("Your constellation has changed, so nothing was posted. Check who your post goes to, then post again.", 409, "AUDIENCE_CHANGED");
+  if (audience === "area" && input.to !== undefined && input.to !== to) throw new AccessError("Your constellation has changed, so nothing was posted. Check who your post goes to, then post again.", 409, "AUDIENCE_CHANGED");
   const kind = oneOf(input.kind, FEED_KINDS, "post type");
   const body = written(input.body ?? "", "post", MAX_POST);
   if (input.photos.length > MAX_PHOTOS) throw new AccessError(`Up to ${MAX_PHOTOS} photos a post.`, 400);
@@ -511,7 +545,7 @@ export function createPost(c: Ctx, input: NewPost): { id: string } {
   try {
     photos.forEach((p, i) => writeMedia("feed", p.name, input.photos[i].bytes));
     tx(c.db, () => {
-      c.db.prepare("insert into feed_posts (id, author_id, kind, body, photos, poll, quote_id, quoted) values (?, ?, ?, ?, ?, ?, ?, ?)").run(id, me.id, kind, body, JSON.stringify(photos), poll, quote, quote ? 1 : 0);
+      c.db.prepare("insert into feed_posts (id, author_id, kind, body, photos, poll, quote_id, quoted, audience) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, me.id, kind, body, JSON.stringify(photos), poll, quote, quote ? 1 : 0, audience);
       saveMentions(c, { postId: id, author: me.id, body, sent: input.mentions });
       if (quote) tellQuote(c.db, quote, id, me.id);
     });
@@ -600,7 +634,7 @@ const postLimit = rateLimit(10, 10 * 60 * 1000);
 const postedOnce = replays<{ id: string }>();
 
 /**
- * POST /api/feed (FormData `kind`, `body`, `to`, then `photo` + `alt` pairs): size, membership and the per-member limit are
+ * POST /api/feed (FormData `kind`, `body`, `to`, `audience`, then `photo` + `alt` pairs): size, membership and the per-member limit are
  * checked before the body is read.
  */
 export function feedRequest(c: Ctx, request: Request): Promise<Response> {
@@ -620,7 +654,7 @@ export function feedRequest(c: Ctx, request: Request): Promise<Response> {
       if (v === null) return undefined;
       try { return JSON.parse(str(v, name, 2000)) as unknown; } catch { throw bad(name); }
     };
-    const post = { kind: form.get("kind"), body: form.get("body") ?? "", to: form.get("to") ?? undefined, mentions: json("mentions"), quote: form.get("quote") ?? undefined, poll: json("poll") };
+    const post = { kind: form.get("kind"), body: form.get("body") ?? "", to: form.get("to") ?? undefined, audience: form.get("audience") ?? undefined, mentions: json("mentions"), quote: form.get("quote") ?? undefined, poll: json("poll") };
     const asked = { ...post, photos: photos.map((p) => [createHash("sha256").update(p.bytes).digest("hex"), p.alt]) };
     return postedOnce(request.headers.get("idempotency-key"), [me.id], asked, () => createPost(c, { ...post, photos }));
   });

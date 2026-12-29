@@ -83,6 +83,7 @@ import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
 import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$slug'
+import { Route as PostsIdRouteImport } from './routes/posts_.$id'
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as AuthenticatedAccountBillingRouteImport } from './routes/_authenticated/account_.billing'
@@ -481,6 +482,11 @@ const NeighborhoodsSlugRoute = NeighborhoodsSlugRouteImport.update({
   path: '/neighborhoods/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PostsIdRoute = PostsIdRouteImport.update({
+  id: '/posts_/$id',
+  path: '/posts/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StatusMailRoute = StatusMailRouteImport.update({
   id: '/status/mail',
   path: '/status/mail',
@@ -706,6 +712,7 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/posts/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
@@ -808,6 +815,7 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/posts/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
@@ -913,6 +921,7 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
   '/neighborhoods_/$slug': typeof NeighborhoodsSlugRoute
+  '/posts_/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/_authenticated/account_/billing': typeof AuthenticatedAccountBillingRoute
@@ -1017,6 +1026,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/posts/$id'
     | '/status/mail'
     | '/admin'
     | '/account/billing'
@@ -1119,6 +1129,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/posts/$id'
     | '/status/mail'
     | '/admin'
     | '/account/billing'
@@ -1223,6 +1234,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members_/$slug'
     | '/neighborhoods_/$slug'
+    | '/posts_/$id'
     | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/_authenticated/account_/billing'
@@ -1320,6 +1332,7 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
+  PostsIdRoute: typeof PostsIdRoute
   StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBillingSetupRoute: typeof ApiBillingSetupRoute
@@ -1861,6 +1874,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NeighborhoodsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/posts_/$id': {
+      id: '/posts_/$id'
+      path: '/posts/$id'
+      fullPath: '/posts/$id'
+      preLoaderRoute: typeof PostsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/status/mail': {
       id: '/status/mail'
       path: '/status/mail'
@@ -2188,6 +2208,7 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
+  PostsIdRoute: PostsIdRoute,
   StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBillingSetupRoute: ApiBillingSetupRoute,

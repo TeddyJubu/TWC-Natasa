@@ -6,7 +6,8 @@ import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
 import { viewerQuery } from "@/features/members/queries";
 import { setFollowFn } from "@/features/follows/fns";
 import { followsQuery } from "@/features/follows/queries";
-import { clearReportsFn, deletePostFn, deleteReplyFn, editPostFn, loveFn, loveReplyFn, muteFn, replyFn, reportPostFn, repostFn, savePostFn, voteFn } from "./fns";
+import { clearReportsFn, deletePostFn, deleteReplyFn, editPostFn, loveFn, loveReplyFn, muteFn, replyFn, reportPostFn, repostFn, savePostFn, setAudienceFn, voteFn } from "./fns";
+import type { Audience } from "./audience";
 import type { FeedKind, NewPoll, ReportReason } from "./kinds";
 import type { FeedPage, FeedPost } from "./queries";
 
@@ -31,8 +32,8 @@ const goneToo = (qc: QueryClient, postId: string) => (error: Error) => {
 };
 
 export type DraftPhoto = { file: File; alt: string };
-/** `to`: whom the composer says it goes to; the server refuses the post when that has changed. */
-export type Draft = { kind: FeedKind; body: string; photos: DraftPhoto[]; to: NonNullable<FeedPage["to"]>; mentions?: number[]; quote?: string; poll?: NewPoll };
+/** `to`: the constellation the composer names; the server refuses a post for it when that has changed. `audience`: who can see it. */
+export type Draft = { audience: Audience; kind: FeedKind; body: string; photos: DraftPhoto[]; to: NonNullable<FeedPage["to"]>; mentions?: number[]; quote?: string; poll?: NewPoll };
 
 /** A picked photo, upright and at most 2048px a side (big enough for "open full size"), ready for photoProblem. */
 export const preparePhoto = (file: File): Promise<File> => resizeImage(file, FEED_RESIZE);
@@ -47,11 +48,12 @@ export function photoProblem(file: File): string | null {
 export function useCreatePost() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, body, photos, to, mentions, quote, poll }: Draft) => {
+    mutationFn: ({ kind, body, photos, to, audience, mentions, quote, poll }: Draft) => {
       const form = new FormData();
       form.set("kind", kind);
       form.set("body", body);
       form.set("to", to);
+      form.set("audience", audience);
       for (const p of photos) { form.append("photo", p.file); form.append("alt", p.alt); }
       if (mentions?.length) form.set("mentions", JSON.stringify(mentions));
       if (quote) form.set("quote", quote);
@@ -148,6 +150,20 @@ export function useEditPost(postId: string) {
     mutationFn: ({ body, mentions }: { body: string; mentions: number[] }) => editPostFn({ data: { id: postId, body, mentions } }),
     // Why it stands in this list (who reposted it) is the list's to know; the rest is the post's.
     onSuccess: (post) => patchPost(qc, postId, (p) => ({ ...post, ...(p.repostedBy ? { repostedBy: p.repostedBy } : {}) })),
+    onError: goneToo(qc, postId),
+  });
+}
+
+/** Who can see her own post, from now on. Its public page and whom she may name under it are asked again. */
+export function useSetAudience(postId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (audience: Audience) => setAudienceFn({ data: { id: postId, audience } }),
+    onSuccess: ({ audience }) => {
+      patchPost(qc, postId, (p) => ({ ...p, audience }));
+      void qc.invalidateQueries({ queryKey: ["public-post", postId] });
+      void qc.invalidateQueries({ queryKey: ["feed-people", postId] });
+    },
     onError: goneToo(qc, postId),
   });
 }

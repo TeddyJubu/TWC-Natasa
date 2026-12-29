@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["scripts/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"],
+  "include": ["scripts/**/*.ts", "e2e/**/*.ts", "playwright.config.ts", "test-built/**/*.ts", "cal-contract/**/*.ts", "messages/src/**/*.ts", "messages/api/**/*.ts", "messages/cloudflare/**/*.ts", "messages/test/**/*.ts", "vite.config.ts", "vitest.config.ts", "vitest.built.config.ts", "vitest.cal-contract.config.ts"],
   "exclude": []
 }
