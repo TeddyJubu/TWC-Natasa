@@ -3,6 +3,7 @@
 // api/server.ts's variables:
 //   PORT           the port the Worker asks (8080)
 //   DB_POOL_MAX    query connections: one instance serves everyone here, so more than Vercel's two (the image sets it)
+//   DB_IDLE_SECONDS  how long a quiet one is kept; Vercel's 5 seconds would make a message after a pause wait for a new one
 //   DEMO           `on` also serves the demo's page, from `files/` beside the bundle
 import { join } from "node:path";
 import { readFiles, serveFiles } from "../src/files.ts";

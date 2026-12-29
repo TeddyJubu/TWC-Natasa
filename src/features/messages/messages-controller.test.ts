@@ -3,7 +3,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeService, PEOPLE } from "@/test/fake-messages";
 import { emitAuthEvent } from "@/app/auth-events";
-import { controllerFor, keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, READ_RETRY_MS, SYNC_MS, type ThreadData } from "./messages-controller";
+import { Refusal } from "@/app/refusal";
+import { CATCH_UP_RETRY_MS, controllerFor, keys, mergeMessages, MessagesController, POLL_MS, QUIET_MS, READ_RETRY_MS, SYNC_MS, type ThreadData } from "./messages-controller";
 import type { Conversation, Message } from "./wire";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); vi.setSystemTime(new Date("2026-12-20T15:00:00Z")); });
@@ -216,6 +217,36 @@ describe("the connection", () => {
     expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two", "three"]);
     expect(list(qc)[0]).toMatchObject({ unread: 3, last: { body: "three" } });
     c.stop();
+  });
+
+  it("asks again soon when the read of what she missed gets no answer, and stops once it has", async () => {
+    const { service, qc, c, start, flush } = await setup();
+    service.say("ines", "me", "one", -9);
+    await start();
+    const id = [...service.rooms.keys()][0]!;
+    await c.loadList(); await c.loadThread(id);
+    let broken = 0;
+    const call = c.api.call;
+    c.api.call = (async (...args: Parameters<typeof call>) => { if (args[1].endsWith("/messages") && broken > 0) { broken -= 1; throw new Refusal("No answer.", 0, "NETWORK"); } return call(...args); }) as typeof call;
+    const socket = service.socketOf("me")!;
+    socket.lose();
+    service.say("ines", "me", "two", -3); // nobody is listening
+    broken = 2; // the first read after the reconnect fails, and the next
+    socket.connect();
+    await flush(); await flush();
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one"]);
+    await vi.advanceTimersByTimeAsync(CATCH_UP_RETRY_MS * 2 + 100);
+    expect(thread(qc, id).messages.map((m) => m.body)).toEqual(["one", "two"]);
+    service.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(CATCH_UP_RETRY_MS * 3);
+    expect(service.calls).toHaveLength(0);
+    // one still to be asked again when she leaves the page is not
+    socket.lose(); broken = 1; socket.connect();
+    await flush(); await flush();
+    c.stop();
+    service.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(CATCH_UP_RETRY_MS * 3);
+    expect(service.calls).toHaveLength(0);
   });
 
   it("asks every ten seconds while there is no socket, and no longer once there is", async () => {

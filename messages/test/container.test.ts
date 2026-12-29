@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { QUERY_POOL_MAX, queryPoolMax } from "../src/pools.ts";
+import { QUERY_IDLE_MS, QUERY_POOL_MAX, queryIdleMs, queryPoolMax } from "../src/pools.ts";
 
 const KEY = ["MESSAGES", "SECRET"].join("_"); // as data, so the secret scan (src/app/secrets.test.ts) reads no assignment here
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -82,6 +82,11 @@ describe("what it is deployed with", () => {
     // Cloudflare's own line per request would hold a conversation's address.
     expect(at("wrangler.jsonc")).toContain('"invocation_logs": false');
     expect(existsSync(join(root, "wrangler.jsonc"))).toBe(false);
+  });
+
+  it("takes DB_IDLE_SECONDS only as a whole number from 5 to 600", () => {
+    expect(["5", "240", "600"].map((v) => queryIdleMs({ DB_IDLE_SECONDS: v }))).toEqual([5_000, 240_000, 600_000]);
+    for (const v of [undefined, "", "0", "4", "601", "7.5", "long"]) expect(queryIdleMs({ DB_IDLE_SECONDS: v })).toBe(QUERY_IDLE_MS);
   });
 
   it("takes DB_POOL_MAX only as a whole number from 1 to 20", () => {

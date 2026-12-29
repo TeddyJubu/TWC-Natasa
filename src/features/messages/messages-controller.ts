@@ -35,6 +35,8 @@ export const QUIET_MS = 10_000;
 export const POLL_MS = 10_000;
 /** With a socket, how often the page asks anyway: a socket can, very rarely, be connected and still miss an event. */
 export const SYNC_MS = 60_000;
+/** Connected, but a read of what she missed got no answer: it is asked again after this long, not left to the next minute. */
+export const CATCH_UP_RETRY_MS = 5_000;
 /** After this many pages back without meeting what she had, the page keeps only what it has just read. */
 const CATCH_UP_PAGES = 10;
 /** A read mark that didn’t get through is sent again after this long. */
@@ -83,6 +85,8 @@ export class MessagesController {
   private quiet: ReturnType<typeof setTimeout> | undefined;
   private poll: ReturnType<typeof setInterval> | undefined;
   private sync: ReturnType<typeof setInterval> | undefined;
+  /** A catch-up that didn't get through, waiting to be asked again; `whole` as it was asked. */
+  private missed: { timer: ReturnType<typeof setTimeout>; whole: boolean } | undefined;
   private running = false;
   private connected = false;
   private ended = false;
@@ -131,8 +135,8 @@ export class MessagesController {
     this.api.stop();
     this.live.stop();
     document.removeEventListener("visibilitychange", this.onVisible);
-    clearTimeout(this.quiet); clearInterval(this.poll); clearInterval(this.sync);
-    this.quiet = this.poll = this.sync = undefined;
+    clearTimeout(this.quiet); clearInterval(this.poll); clearInterval(this.sync); clearTimeout(this.missed?.timer);
+    this.quiet = this.poll = this.sync = this.missed = undefined;
     this.typingTimers.forEach(clearTimeout);
     this.typingTimers.clear();
     this.typing.set(new Map());
@@ -227,7 +231,11 @@ export class MessagesController {
     if (this.ended) return;
     if (!this.hasData() && !this.qc.getQueryCache().findAll({ queryKey: ["messages", "thread"] }).length) return;
     const threads = this.qc.getQueryCache().findAll({ queryKey: ["messages", "thread"] }).map((q) => q.queryKey[2] as string);
-    await Promise.all([this.refreshList(), ...threads.map((id) => this.fetchNew(id, whole).catch(() => {}))]);
+    if (this.missed) { clearTimeout(this.missed.timer); whole ||= this.missed.whole; this.missed = undefined; }
+    const got = await Promise.allSettled([this.loadList(), ...threads.map((id) => this.fetchNew(id, whole))]);
+    // Nobody answered one of them (a connection just back is a shaky one): soon again. With no socket, the poll does that.
+    if (!got.some((r) => r.status === "rejected" && canRetry(r.reason)) || !this.running || !this.connected || this.missed) return;
+    this.missed = { whole, timer: setTimeout(() => { if (this.connected && this.visible()) void this.catchUp(); }, CATCH_UP_RETRY_MS) };
   }
 
   // From the newest page back until it meets what she surely has: never "after the newest", which may have come alone, ahead
