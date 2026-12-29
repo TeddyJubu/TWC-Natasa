@@ -14,6 +14,7 @@ describe("lint's promise rules", { timeout: 30_000 }, () => {
     ["src/server/db.ts", "./tsconfig.json"],
     ["src/features/eve/genui/components/button.tsx", "./tsconfig.eve.json"],
     ["scripts/seed-manifest.ts", "./tsconfig.scripts.json"],
+    ["messages/src/app.ts", "./tsconfig.scripts.json"],
   ])("are errors with type information for %s, from %s", async (file, project) => {
     const config = await eslint.calculateConfigForFile(file);
     for (const rule of PROMISE_RULES) expect([config.rules[rule]].flat()[0], rule).toBe(2);
