@@ -1,6 +1,6 @@
 // The Worker's front (messages/cloudflare/front.ts) over a stand-in for Cloudflare's container.
 import { describe, expect, it, vi } from "vitest";
-import { DRAIN_TRIES, Front, IDLE_MS, INSTANCE, PORT, TRIES, type ContainerLike } from "../cloudflare/front.ts";
+import { DRAIN_TRIES, Front, IDLE_MS, INSTANCE, overHttps, PORT, TRIES, type ContainerLike } from "../cloudflare/front.ts";
 
 /** A container that starts answering after `slow` tries. */
 function stand(options: { slow?: number; running?: boolean; answer?: (r: Request) => Promise<Response>; stamp?: string; image?: string; deaf?: boolean } = {}) {
@@ -136,5 +136,13 @@ describe("the front", () => {
     expect(deaf.container.destroy).toHaveBeenCalledTimes(1);
     expect(deaf.pause.mock.calls.length).toBeGreaterThanOrEqual(DRAIN_TRIES);
     expect(deaf.container.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("plain http", () => {
+  it("is sent to the same address over https, and https goes on", () => {
+    const sent = overHttps(new Request("http://messages.example.org/v1/unread?a=http:b", { method: "POST" }))!;
+    expect([sent.status, sent.headers.get("location")]).toEqual([308, "https://messages.example.org/v1/unread?a=http:b"]);
+    expect(overHttps(new Request("https://messages.example.org/v1/unread"))).toBeNull();
   });
 });
