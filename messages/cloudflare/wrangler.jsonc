@@ -9,6 +9,8 @@
   "main": "./worker.ts",
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
+  // Attached 2026-12-29. A deploy attaches what is written here, so the members' service takes this line with it when it comes.
+  "routes": [{ "pattern": "messages.thewomenscollective.club", "custom_domain": true }],
   "preview_urls": false,
   "vars": { "DEMO": "on" },
   "secrets": { "required": ["DATABASE_URL", "MESSAGES_SECRET"] },

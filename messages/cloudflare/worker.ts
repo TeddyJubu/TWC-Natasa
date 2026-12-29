@@ -1,7 +1,7 @@
 // The Worker Cloudflare runs (docs/agents/messages.md). Everyone is served by ONE container, so two members are always on the
 // same instance; the Durable Object called `main` owns it. All that can be tested is in front.ts.
 import { DurableObject } from "cloudflare:workers";
-import { Front, type ContainerLike } from "./front.ts";
+import { Front, overHttps, type ContainerLike } from "./front.ts";
 
 type Env = {
   MESSAGES: { getByName(name: string, options?: { locationHint?: string }): { fetch(request: Request): Promise<Response> } };
@@ -30,4 +30,4 @@ export class MessagesContainer extends DurableObject<Env> {
 }
 
 // `enam`: the east of North America, beside the database (us-east-1). Read when the object is first made.
-export default { fetch: (request: Request, env: Env) => env.MESSAGES.getByName("main", { locationHint: "enam" }).fetch(request) };
+export default { fetch: (request: Request, env: Env) => overHttps(request) ?? env.MESSAGES.getByName("main", { locationHint: "enam" }).fetch(request) };

@@ -2,6 +2,12 @@
 // every request and socket on as they came. It decides nothing about who may do what, and logs no address.
 import { SENTENCE } from "../src/errors.ts";
 
+/** Where a request that came over plain http is sent instead, else null: our own address answers both, and words and tokens go over https only. */
+export function overHttps(request: Request): Response | null {
+  if (!request.url.startsWith("http:")) return null;
+  return new Response(null, { status: 308, headers: { Location: request.url.replace("http:", "https:"), "Cache-Control": "no-store" } });
+}
+
 /** What is used of Cloudflare's `ctx.container` (https://developers.cloudflare.com/containers/api/durable-object-container/). */
 export type ContainerLike = {
   readonly running: boolean;
