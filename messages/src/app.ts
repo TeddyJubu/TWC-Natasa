@@ -9,6 +9,7 @@ import { verify } from "../../src/features/messages/token.ts";
 import { demoRoutes, DemoRefused, prepareDemo, type DemoRoute } from "./demo.ts";
 import { migrate, type DbPool, type ListenPool } from "./db.ts";
 import { Refusal, SENTENCE, refuse } from "./errors.ts";
+import { MEMBER_CALLS_PER_MINUTE, MEMBER_SOCKETS, MEMBER_TYPING_PER_MINUTE, perMinute } from "./limits.ts";
 import { watchListening, type Listening } from "./listen.ts";
 import * as store from "./store.ts";
 
@@ -100,6 +101,7 @@ export function createService(options: ServiceOptions): Service {
   const log = options.log ?? ((line: string) => console.error(line));
   const origins = new Set(options.allowedOrigins.map((o) => o.replace(/\/+$/, "")));
   const ctx: store.Ctx = { pool, now };
+  const mayCall = perMinute(MEMBER_CALLS_PER_MINUTE, now), mayType = perMinute(MEMBER_TYPING_PER_MINUTE, now);
   const demo = options.demo ? demoRoutes({ ctx, secret, now }) : null;
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -156,11 +158,17 @@ export function createService(options: ServiceOptions): Service {
     if (!claims) return next(new Error("UNAUTHENTICATED"));
     socket.data.me = claims.sub;
     socket.data.exp = claims.exp;
-    if (!hearing) return next();
+    const enter = (heard: boolean) => {
+      if (!heard) return next(new Error("FAILED"));
+      let hers = 0;
+      for (const s of io.sockets.sockets.values()) if (s.data.me === claims.sub) hers += 1;
+      next(hers >= MEMBER_SOCKETS ? new Error("RATE_LIMITED") : undefined);
+    };
+    if (!hearing) return enter(true);
     // A token is checked first (cheap, and a forged one is never made to wait). Then the handshake waits until this
     // instance can hear the others: a message sent meanwhile would not reach her. Past the limit it is refused, and the
     // client asks again.
-    void hearing.until(listenWaitMs).then((heard) => next(heard ? undefined : new Error("FAILED")));
+    void hearing.until(listenWaitMs).then(enter);
   });
 
   io.on("connection", (socket: Socket<ClientEvents, ServerEvents>) => {
@@ -185,6 +193,7 @@ export function createService(options: ServiceOptions): Service {
         const t = now();
         if (t - lastAny < TYPING_GAP_MS) return;
         lastAny = t;
+        if (!mayType(me)) return;
         const last = lastTyping.get(id);
         if (last !== undefined && t - last < TYPING_EVERY_MS * TYPING_SLACK) return;
         if (!peers.has(id)) {
@@ -208,6 +217,7 @@ export function createService(options: ServiceOptions): Service {
   // ---------------------------------------------------------------------------------------------------------------
   // The routes.
 
+  let pinging: Promise<void> | null = null;
   const routes: Route[] = [
     {
       method: "GET", path: /^\/v1\/conversations$/, kind: "member",
@@ -359,7 +369,8 @@ export function createService(options: ServiceOptions): Service {
     {
       method: "GET", path: /^\/healthz$/, kind: "open",
       run: async () => {
-        await store.ping(ctx);
+        // Open to anyone, so asked together they are one question to the database.
+        await (pinging ??= store.ping(ctx).finally(() => { pinging = null; }));
         return json({ ok: true });
       },
     },
@@ -454,6 +465,7 @@ export function createService(options: ServiceOptions): Service {
         const claims = token === null ? null : route.kind === "site" ? verify(secret, token, "site", now()) : verify(secret, token, "member", now());
         if (!claims) return send(res, 401, { error: SENTENCE.UNAUTHENTICATED, code: "UNAUTHENTICATED" });
         me = claims.sub;
+        if (route.kind === "member" && !mayCall(me)) return refuse("RATE_LIMITED", undefined, { "Retry-After": "60" });
       }
       await ready();
       const match = route.path.exec(path)!;

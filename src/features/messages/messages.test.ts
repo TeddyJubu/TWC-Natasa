@@ -136,18 +136,21 @@ describe("people", () => {
     expect(got[DOT]).toEqual({ id: DOT, name: FORMER, area: "", gone: true });
   });
 
-  it("asks the service again for an id its list didn't hold (one just begun), but not for every id, and keeps the list a while", async () => {
+  it("names someone new who has just written, however soon after the last look, and reads the list again at most every few seconds", async () => {
+    const reads = () => fake.calls.filter((c) => c.path === "/v1/conversations").length;
     talk(NIA, NOOR);
     await people(as(NIA), { ids: [NOOR] });
     await people(as(NIA), { ids: [NOOR] });
-    expect(fake.calls.filter((c) => c.path === "/v1/conversations")).toHaveLength(1);
+    expect(reads()).toBe(1);
     talk(NIA, NOOR, WREN);
-    // A stranger's id right away is not worth a second read; the list is read again once it is a few seconds old.
-    expect((await people(as(NIA), { ids: [WREN] }))[0]).toMatchObject({ gone: true });
-    expect(fake.calls.filter((c) => c.path === "/v1/conversations")).toHaveLength(1);
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 4000 });
-    try { expect((await people(as(NIA), { ids: [WREN] }))[0]).toMatchObject({ name: "Wren Lau" }); } finally { vi.useRealTimers(); }
-  });
+    expect((await people(as(NIA), { ids: [WREN] }))[0]).toMatchObject({ name: "Wren Lau" });
+    expect(reads()).toBe(2);
+    // Right after that, ids it doesn't hold wait for one more read, together.
+    const late = Promise.all([people(as(NIA), { ids: [BEA] }), people(as(NIA), { ids: [UNA] }), people(as(NIA), { ids: ["nobody"] })]);
+    talk(NIA, NOOR, WREN, BEA);
+    expect((await late).map(([p]) => [p!.name, p!.gone ?? false])).toEqual([["Bea Okafor", false], ["A member", true], ["A member", true]]);
+    expect(reads()).toBe(3);
+  }, 15_000);
 
   it("takes at most 200 ids, only strings, and none while the service is down", async () => {
     expect(await refused(() => people(as(NIA), { ids: Array.from({ length: MAX_IDS + 1 }, (_, i) => `x${i}`) }))).toMatchObject({ status: 400 });

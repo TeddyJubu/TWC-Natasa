@@ -62,22 +62,39 @@ export function session(c: Ctx): { url: string; token: string; me: string } {
 
 // ---------- people ----------
 
-const partners = new Map<string, { at: number; ids: Set<string> }>();
+type Partners = { at: number; /** When it was last read again for an id it didn’t hold; 0 for never. */ again: number; ids: Set<string> };
+const partners = new Map<string, Partners>();
+const waiting = new Map<string, Promise<Set<string>>>();
 /** Forgets what is kept of who she talks with (a test, and a member who has just begun a conversation). */
 export const forgetPartners = (id?: string) => (id ? partners.delete(id) : partners.clear());
 
 /**
  * The accounts she has a conversation with, from the service's own list, kept 30 seconds. An id she asks about that the
- * list doesn't hold may be one she has just begun, so the list is read again, at most every 3 seconds.
+ * list doesn't hold may be one that has just begun (someone new wrote to her), so the list is read again: at once the
+ * first time, then at most every 3 seconds, and a question meanwhile waits for that read. It is never answered from a list
+ * known to be too old, since the page would show the new member as one she can't write to.
  */
-async function conversationPartners(me: string, wanted: string[], now = Date.now()): Promise<Set<string>> {
-  const kept = partners.get(me);
-  const fresh = kept && now - kept.at < PARTNERS_KEEP_MS;
-  if (fresh && (wanted.every((id) => kept.ids.has(id)) || now - kept.at < PARTNERS_REFRESH_MS)) return kept.ids;
+async function conversationPartners(me: string, wanted: string[]): Promise<Set<string>> {
+  const kept = partners.get(me), now = Date.now();
+  if (!kept || now - kept.at >= PARTNERS_KEEP_MS) return readPartners(me, 0);
+  if (wanted.every((id) => kept.ids.has(id))) return kept.ids;
+  const wait = kept.again + PARTNERS_REFRESH_MS - now;
+  if (wait <= 0) { kept.again = now; return readPartners(me, now); }
+  // One wait for all who ask meanwhile; once it has begun to read, the next question is a new one.
+  let shared = waiting.get(me);
+  if (!shared) {
+    shared = new Promise<void>((done) => { setTimeout(done, wait); }).then(() => { waiting.delete(me); return readPartners(me, Date.now()); });
+    waiting.set(me, shared);
+  }
+  return shared;
+}
+
+async function readPartners(me: string, again: number): Promise<Set<string>> {
+  const at = Date.now();
   const answer: ServiceAnswer<{ conversations?: { with?: unknown }[] }> = await callService({ scope: "member", sub: me }, "GET", "/v1/conversations");
   if (answer.status !== 200 || !Array.isArray(answer.body?.conversations)) throw serviceDown();
   const ids = new Set(answer.body.conversations.flatMap((x) => (typeof x.with === "string" ? [x.with] : [])));
-  partners.set(me, { at: now, ids });
+  partners.set(me, { at, again, ids });
   return ids;
 }
 
