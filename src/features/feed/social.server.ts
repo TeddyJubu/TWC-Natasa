@@ -1,13 +1,16 @@
 // Server-only: what a member does with a post besides writing one (migration 0093; owner's request, 2026-12-27): repost
-// it, save it, vote in its poll, change her own words for an hour, like a reply, mute a member, report a post. Every one
+// it, save it, vote in its poll, change her own words for an hour or who can see them at any time, like a reply, mute a
+// member, report a post. Every one
 // goes through the feed's own door (`livePost`): a post she can't read is the missing post's 404.
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { logAudit } from "@/server/audit-log";
 import { AccessError, requireAdmin, requireMember } from "@/server/guard";
 import { requireFeature } from "@/server/entitlements";
+import { postsTo } from "@/server/reach";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { tellReplyLove, tellReport, tellRepost } from "@/features/notifications/tell.server";
+import { AUDIENCES, widens, type Audience } from "./audience";
 import { EDIT_MINUTES, MAX_POST, REPORT_REASONS } from "./kinds";
 import { drawPost, livePost, saveMentions, written, type FeedPost } from "./feed.server";
 import { memberByNumber, membersFor, pollsOf, readersOf, replyLovesOf, repostsOf, type FeedMember, type Poll, type Reposts } from "./social-read.server";
@@ -77,6 +80,25 @@ export function editPost(c: Ctx, input: unknown, now = Date.now()): FeedPost {
   return drawPost(c, postId);
 }
 
+/**
+ * Who can see her own post, changed whenever she likes; everything that reads it asks afresh, so a narrower choice shuts
+ * its public page and its photos at once. Letting more people in comes with posting; keeping it closer is never refused.
+ */
+export function setAudience(c: Ctx, input: unknown): FeedPost {
+  const me = requireMember(c.db, c.actor);
+  if (!isObject(input)) throw bad("post");
+  const audience = oneOf(input.audience, AUDIENCES, "audience");
+  const postId = livePost(c, input.id);
+  const row = c.db.prepare("select author_id, audience, article_id, looking_for from feed_posts where id = ?").get(postId) as { author_id: string; audience: Audience; article_id: string | null; looking_for: number };
+  if (row.author_id !== me.id) throw new AccessError("You can only change who sees your own posts.");
+  if (row.article_id) throw new AccessError("Who can see this is chosen in the article itself.", 409);
+  if (row.looking_for === 1) throw new AccessError("Who can see this follows your Looking for tab.", 409);
+  if (widens(row.audience, audience)) requireFeature(c.db, c.actor, "feedPosts");
+  if (audience === "area" && !postsTo(c.db, me)) throw new AccessError("Choose your neighborhood on your profile first: it decides your constellation.", 409, "NO_CONSTELLATION");
+  c.db.prepare("update feed_posts set audience = ? where id = ?").run(audience, postId);
+  return drawPost(c, postId);
+}
+
 /** Likes a reply, or takes the like back. */
 export function loveReply(c: Ctx, input: unknown): { loves: number; loved: boolean } {
   const { on, replyId: sent } = onOf(input, "like");
@@ -135,12 +157,15 @@ export function clearReports(c: Ctx, input: unknown): { cleared: number } {
   });
 }
 
-/** Whom she may name with @: the members who will read it, those of her own post or, with `postId`, of the post she replies under. */
+/** Whom she may name with @: the members who will read it, those of her own post for its `audience` or, with `postId`, of the post she replies under. */
 export function mentionable(c: Ctx, input: unknown): FeedMember[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
-  const author = isObject(input) && input.postId != null ? authorOf(c, livePost(c, input.postId)) : me.id;
+  const sent = isObject(input) ? input : {};
+  const post = sent.postId == null ? { author_id: me.id, audience: oneOf(sent.audience ?? "area", AUDIENCES, "audience") }
+    : c.db.prepare("select author_id, audience from feed_posts where id = ?").get(livePost(c, sent.postId)) as { author_id: string; audience: Audience };
+  const author = post.author_id;
   // readersOf leaves the post's own author out: under someone else's post, she is the one most replies name.
-  const rows = readersOf(c.db, author).filter((r) => r.id !== me.id);
+  const rows = readersOf(c.db, author, post.audience).filter((r) => r.id !== me.id);
   const own = author === me.id ? null : authorRow(c, author);
   return membersFor(c, own ? [own, ...rows] : rows);
 }

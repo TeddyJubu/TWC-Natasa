@@ -12,7 +12,7 @@ import type { ArticleRead, ArticleView } from "@/features/articles/format";
 
 const Page = Route.options.component as React.ComponentType;
 const article = (over: Partial<ArticleView> = {}): ArticleView => ({
-  id: "a1", slug: "a-winter-list", title: "A winter list", excerpt: "Five things.", publishedAt: "2026-12-01T15:00:00Z", status: "published",
+  id: "a1", slug: "a-winter-list", title: "A winter list", excerpt: "Five things.", publishedAt: "2026-12-01T15:00:00Z", status: "published", audience: "members",
   body: "Soup first.", author: { name: "Cara Lind" }, mine: false, admin: false, indexable: false, ...over,
 });
 const draw = (read: ArticleRead) => {

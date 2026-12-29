@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { pinCookie } from "../../scripts/smoke-cutover";
 import { atCeiling, CEILINGS, recordFailure } from "./ceilings";
 import { openDb } from "./db";
-import { publicFnId } from "./pin-open";
+import { isSharedPage, publicFnId } from "./pin-open";
 import { GATE_HEADER, PIN_COOKIE, PIN_PATH, PIN_REQUIRED, gatePath, pinGate } from "./site-pin";
 
 const PIN = "test-pin";
@@ -54,6 +54,13 @@ describe("pinGate", () => {
     }
     // A dot-dot path is resolved before the gate sees it.
     expect((await get("/f/../admin"))!.status).toBe(401);
+  });
+
+  // Natasa's request, 2026-12-23: a post or an article its writer made public opens for anyone. What each answers is its own check.
+  it("leaves a shared post, a shared article and the feed's photos to their own checks, and nothing beside them", async () => {
+    for (const path of ["/posts/p1", "/Posts/p1/", "/articles/on-bread-1234", "/media/feed/u1/p1-1.png", "/_serverFn/open-publicPostFn?payload=x", "/_serverFn/open-articleFn?payload=x"]) expect(await get(path)).toBeNull();
+    for (const path of ["/posts", "/articles", "/my-articles", "/feed?post=p1", "/media/avatars/u1/a.png", "/api/articles", "/_serverFn/open-feedFn", "/_serverFn/open-setAudienceFn", "/_serverFn/open-memberArticlesFn"]) expect((await get(path))!.status).toBe(401);
+    expect(["/posts/p1", "/ARTICLES/x", "/posts", "/media/feed/x", "/f/salon", "/"].map(isSharedPage)).toEqual([true, true, false, false, false, false]);
   });
 
   it("answers a closed function or API call with the fixed code and the gate's header, never the PIN page", async () => {

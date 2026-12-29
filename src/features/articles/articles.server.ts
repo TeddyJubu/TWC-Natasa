@@ -1,22 +1,25 @@
 // Server-only: members' articles (SYE-61, migration 0049; Lexicon spec §3 "Articles and socials" and §8, Tiers spec §2).
 // An approved member writes, publishes within her tier's monthly allowance (an admin can lift it for a month), edits and
-// unpublishes her own. Approved members and admins read every published article by a member who is still in (approved,
-// or an admin); a visitor or an account not yet approved reads one only while the Lexicon's "everyone" switch is on
-// (LEXICON_EVERYONE, off by default) and its author is listed, and otherwise gets a sign-in note, never its words.
+// unpublishes her own. A published article by a member who is still in (approved, or an admin) goes where she chose
+// (`audience`, migration 0096): her constellation, every approved member (what it is unless she says otherwise), or
+// anyone with its link. Apart from a public one, a visitor or an account not yet approved reads one only while the
+// Lexicon's "everyone" switch is on (LEXICON_EVERYONE, off by default) and its author is listed, never one for a
+// constellation, and otherwise gets a sign-in note, never its words.
 // Each article's first publishing posts it once to the feed. An admin removes one for good, with an audit_log row.
 import { createHash, randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember, type Actor, type SignedIn } from "@/server/guard";
 import { allowance as tierAllowance, requireFeature } from "@/server/entitlements";
-import { reachOf } from "@/server/reach";
+import { postReach, postsTo, reachOf } from "@/server/reach";
 import { checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { replays } from "@/server/replays";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
-import { bad, blank, isObject, str } from "@/server/validate";
+import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { matchesSearch } from "@/features/admin/format";
+import { AUDIENCES, type Audience } from "@/features/feed/audience";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
 import { tabOpenToAnyone, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
@@ -25,7 +28,7 @@ import {
 
 type Row = {
   id: string; author_id: string; slug: string; title: string; body: string; cover: string | null; status: ArticleStatus;
-  published_at: string | null; first_published_month: string | null;
+  published_at: string | null; first_published_month: string | null; audience: Audience;
 };
 type AuthorRow = { full_name: string; status: string; directory_visible: number; catalogue_number: number | null; tier: string | null };
 
@@ -42,17 +45,17 @@ const active = (db: DB, id: string, a: AuthorRow | undefined) => !!a && (a.statu
 const listed = (a: AuthorRow | undefined) => !!a && a.status === "approved" && a.directory_visible === 1 && a.catalogue_number !== null;
 const insider = (db: DB, actor: Actor) => !!actor && (isMember(db, actor.id) || isAdmin(db, actor));
 
-/** Who may read a published article by this author: the author, members and admins, and while the switch is on anyone, for a listed author. */
-function readable(db: DB, actor: Actor, authorId: string, a: AuthorRow | undefined): boolean {
-  if (!active(db, authorId, a)) return false;
-  if (actor?.id === authorId) return true;
-  if (insider(db, actor)) return true;
-  return lexiconEveryoneOn() && listed(a);
+/** Who may read a published article by this author: the author; anyone, a public one; the members and admins its audience reaches; and while the switch is on anyone, one for every member by a listed author. */
+function readable(db: DB, actor: Actor, r: Pick<Row, "author_id" | "audience">, a: AuthorRow | undefined): boolean {
+  if (!active(db, r.author_id, a)) return false;
+  if (actor?.id === r.author_id || r.audience === "public") return true;
+  if (insider(db, actor)) return postReach(db, actor)(r.author_id, r.audience);
+  return r.audience === "members" && lexiconEveryoneOn() && listed(a);
 }
 
 function summary(r: Row, withCover: boolean): ArticleSummary {
   return {
-    id: r.id, slug: r.slug, title: r.title, excerpt: excerptOf(r.body), publishedAt: r.published_at, status: r.status,
+    id: r.id, slug: r.slug, title: r.title, excerpt: excerptOf(r.body), publishedAt: r.published_at, status: r.status, audience: r.audience,
     ...(withCover && r.cover ? { cover: mediaUrl("feed", r.cover) } : {}),
   };
 }
@@ -82,25 +85,25 @@ function own(db: DB, me: string, id: unknown): Row {
 export function myArticles(c: Ctx): MyArticles {
   const me = requireMember(c.db, c.actor);
   const rows = c.db.prepare("select * from articles where author_id = ? order by created_at desc").all(me.id) as Row[];
-  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body, revision: revisionOf(r) })), allowance: allowance(c.db, me) };
+  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body, revision: revisionOf(r) })), allowance: allowance(c.db, me), to: postsTo(c.db, me) };
 }
 
-/** One article's address. Null (404) for a draft or a removed one, and for an author no longer in; a sign-in note for a reader who may not read it yet. */
+/** One article's address. Null (404) for a draft or a removed one, and for an author no longer in; a sign-in note for a reader who may not read it yet, and a member's own when it is for another constellation. */
 export function readArticle(c: Ctx, slug: unknown): ArticleRead {
   const row = c.db.prepare("select * from articles where slug = ?").get(str(slug, "article", 120)) as Row | undefined;
   if (!row) return null;
   const a = authorOf(c.db, row.author_id);
   const mine = c.actor?.id === row.author_id;
   if (row.status !== "published" && !mine) return null;
-  if (!readable(c.db, c.actor, row.author_id, a)) return active(c.db, row.author_id, a) ? { signIn: true } : null;
+  if (!readable(c.db, c.actor, row, a)) return !active(c.db, row.author_id, a) ? null : insider(c.db, c.actor) ? { elsewhere: true } : { signIn: true };
   const admin = isAdmin(c.db, c.actor);
   const article: ArticleView = {
-    // A visitor gets no cover: the feed bucket serves members only.
-    ...summary(row, insider(c.db, c.actor) || mine),
+    // A visitor gets the cover of a public article only: the feed bucket serves her no other (`canSeeFeedFile`).
+    ...summary(row, insider(c.db, c.actor) || mine || row.audience === "public"),
     body: row.body,
     // Member pages are members' only, and a Guest opens her own constellation's: anyone else gets her name without the link.
     author: { name: a?.full_name || "A member", slug: listed(a) && (mine || (insider(c.db, c.actor) && reachOf(c.db, c.actor)(row.author_id))) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
-    mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published",
+    mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published" && row.audience !== "area",
     ...(admin ? { authorId: row.author_id } : {}),
   };
   return { article };
@@ -116,7 +119,7 @@ export function memberArticles(c: Ctx, input: unknown): ArticleSummary[] {
   const owner = c.db.prepare("select id from profiles where catalogue_number = ?").get(n) as { id: string } | undefined;
   if (!owner) return [];
   const a = authorOf(c.db, owner.id);
-  if (!readable(c.db, c.actor, owner.id, a)) return [];
+  if (!active(c.db, owner.id, a)) return [];
   // Another reader sees only a listed member's articles, as she sees only listed members' pages.
   if (c.actor?.id !== owner.id && !listed(a) && !isAdmin(c.db, c.actor)) return [];
   // Her profile lists them on its Articles and socials tab, under the visibility she set for it (Lexicon §3).
@@ -124,11 +127,11 @@ export function memberArticles(c: Ctx, input: unknown): ArticleSummary[] {
   // a published article keeps its own link and its feed post (the setting on /account says so).
   if (c.actor?.id !== owner.id && !tabVisibleTo(c.db, c.actor, owner.id, "articles") && !tabOpenToAnyone(c.db, owner.id, "articles")) return [];
   const rows = c.db.prepare("select * from articles where author_id = ? and status = 'published' order by published_at desc").all(owner.id) as Row[];
-  return rows.map((r) => summary(r, insider(c.db, c.actor) || c.actor?.id === owner.id));
+  return rows.filter((r) => readable(c.db, c.actor, r, a)).map((r) => summary(r, insider(c.db, c.actor) || c.actor?.id === owner.id || r.audience === "public"));
 }
 
 /**
- * Publishes her article. The first time counts against this month's allowance and posts it to the feed; publishing it
+ * Publishes her article. The first time counts against this month's allowance and posts it to the feed, for whom the article is; publishing it
  * again after unpublishing counts nothing and posts nothing.
  */
 export function publishArticle(c: Ctx, input: unknown): ArticleSummary {
@@ -147,7 +150,7 @@ export function publishArticle(c: Ctx, input: unknown): ArticleSummary {
       }
       const at = new Date().toISOString();
       c.db.prepare("update articles set status = 'published', published_at = ?, first_published_month = ?, updated_at = ? where id = ?").run(at, monthOf(), at, row.id);
-      c.db.prepare("insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', ?, ?)").run(randomUUID(), me.id, row.title, row.id);
+      c.db.prepare("insert into feed_posts (id, author_id, kind, body, article_id, audience) values (?, ?, 'update', ?, ?, ?)").run(randomUUID(), me.id, row.title, row.id, row.audience);
     } else {
       c.db.prepare("update articles set status = 'published', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?").run(row.id);
     }
@@ -215,8 +218,11 @@ const slugify = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "
 /** Its words and cover as they stand, whatever its status: what `was` names. */
 const revisionOf = (r: Pick<Row, "title" | "body" | "cover">) => createHash("sha256").update(JSON.stringify([r.title, r.body, r.cover])).digest("hex").slice(0, 32);
 
-/** `was`: the revision she was editing; a save over newer words (another tab or device) is refused. */
-export type ArticleInput = { was?: unknown; id?: unknown; title: unknown; body: unknown; cover?: Uint8Array | null; removeCover?: boolean };
+/**
+ * `was`: the revision she was editing; a save over newer words (another tab or device) is refused. `audience`: who can
+ * see it, sent only when she chose; left out, it stays as it is.
+ */
+export type ArticleInput = { audience?: unknown; was?: unknown; id?: unknown; title: unknown; body: unknown; cover?: Uint8Array | null; removeCover?: boolean };
 
 /**
  * Saves her article: a new one starts as a draft with a fixed address; an edit keeps its address and status. A new
@@ -231,6 +237,8 @@ export function saveArticle(c: Ctx, input: ArticleInput): ArticleSummary & { bod
   if ([...title].length > MAX_TITLE) throw new AccessError(`Please keep the title under ${MAX_TITLE} characters.`, 400);
   if (blank(body)) throw new AccessError("Please write your article.", 400);
   if (body.length > MAX_BODY) throw new AccessError(`Please keep the article under ${MAX_BODY.toLocaleString("en-US")} characters.`, 400);
+  const audience = input.audience === undefined ? undefined : oneOf(input.audience, AUDIENCES, "audience");
+  if (audience === "area" && !postsTo(c.db, me)) throw new AccessError("Choose your neighborhood on your profile first: it decides your constellation.", 409, "NO_CONSTELLATION");
   const was = input.id ? own(c.db, me.id, input.id) : null;
   if (was && input.was && input.was !== revisionOf(was)) {
     throw new AccessError("This article was changed somewhere else after you opened it, so nothing was saved. Press Save changes again. If this comes back, copy your words, go back to your articles and open it again.", 409, "ARTICLE_CHANGED");
@@ -247,6 +255,11 @@ export function saveArticle(c: Ctx, input: ArticleInput): ArticleSummary & { bod
       } else {
         c.db.prepare("insert into articles (id, author_id, slug, title, body, cover) values (?, ?, ?, ?, ?, ?)")
           .run(id, me.id, `${slugify(title) || "article"}-${id.slice(0, 8)}`, title, body, cover);
+      }
+      // Its feed post goes with it, so a choice made after publishing holds in the feed too.
+      if (audience) {
+        c.db.prepare("update articles set audience = ? where id = ?").run(audience, id);
+        c.db.prepare("update feed_posts set audience = ? where article_id = ?").run(audience, id);
       }
     });
   } catch (error) {
@@ -269,7 +282,7 @@ const saveLimit = rateLimit(20, 10 * 60 * 1000);
  */
 const savedOnce = replays<ReturnType<typeof saveArticle>>();
 
-/** POST /api/articles (FormData `id`, `was`, `title`, `body`, `cover`, `removeCover`): size, membership and the limit before the body is read. */
+/** POST /api/articles (FormData `id`, `was`, `title`, `body`, `audience`, `cover`, `removeCover`): size, membership and the limit before the body is read. */
 export function articleRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, MAX_ARTICLE_REQUEST);
@@ -279,7 +292,7 @@ export function articleRequest(c: Ctx, request: Request): Promise<Response> {
     const file = form.get("cover");
     if (file !== null && typeof file === "string" && file !== "") throw bad("upload");
     const bytes = file && typeof file !== "string" && file.size > 0 ? new Uint8Array(await file.arrayBuffer()) : null;
-    const article = { id: form.get("id") || undefined, was: form.get("was") || undefined, title: form.get("title") ?? "", body: form.get("body") ?? "", removeCover: form.get("removeCover") === "on" };
+    const article = { id: form.get("id") || undefined, was: form.get("was") || undefined, title: form.get("title") ?? "", body: form.get("body") ?? "", removeCover: form.get("removeCover") === "on", audience: form.get("audience") || undefined };
     const asked = { ...article, cover: bytes && createHash("sha256").update(bytes).digest("hex") };
     return savedOnce(request.headers.get("idempotency-key"), [me.id], asked, () => saveArticle(c, { ...article, cover: bytes }),
       (first) => saveArticle(c, { ...article, id: first.id, was: undefined, cover: bytes }));

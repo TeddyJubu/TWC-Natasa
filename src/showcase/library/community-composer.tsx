@@ -6,7 +6,7 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const entry: Entry = {
   id: "feed-composer", name: "Feed composer", group: "Members", source: "src/features/feed/Composer.tsx",
-  use: "The top of /feed: a post's words, up to four photos each with a description, or a poll, an @ that lists members, its kind (a plain update until she picks one), and Post. Post with nothing in it says “Write something first”.",
+  use: "The top of /feed: a post's words, up to four photos each with a description, or a poll, an @ that lists members, its kind (a plain update until she picks one), who can see it (her constellation until she picks wider), and Post. Post with nothing in it says “Write something first”.",
   render: () => (
     <Seeded data={[]}>
       <Stage title="At rest; press Post while it is empty, add a photo to describe it" on="app">

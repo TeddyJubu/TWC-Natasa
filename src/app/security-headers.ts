@@ -2,7 +2,7 @@ import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
 import { appUrl, googleSignInOn, pinOpenHome, sitePinOn } from "@/server/config";
-import { PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
+import { PIN_FRONT_PAGES, gatePath, isSharedPage } from "@/server/pin-open";
 import { hasPinCookie } from "@/server/pin-token";
 import { isSignedInPage } from "./signed-in-pages";
 
@@ -78,10 +78,11 @@ export function withSecurityHeaders(response: Response): Response {
 // Case-insensitive like the router, so /Account is noindex too (src/app/signed-in-pages.ts).
 export { isSignedInPage };
 
-// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or
-// Spotlight link's token opens one member's prefilled form: never indexed. The header, not a robots.txt Disallow, which
+// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), a review or
+// Spotlight link's token opens one member's prefilled form, and a post its writer made public is for whoever has its link
+// (/posts/<id>), hers to close again at any time: never indexed. The header, not a robots.txt Disallow, which
 // would keep a crawler from ever reading it (audit A-61).
-const PRIVATE_PAGES = /^\/(booking|members|review|spotlight)(\/|$)/i;
+const PRIVATE_PAGES = /^\/(booking|members|posts|review|spotlight)(\/|$)/i;
 
 /**
  * Never kept by a browser or anything between: every server-function answer (each can carry one person's data and is
@@ -123,7 +124,8 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   try {
     // The open home (PIN_COMING_SOON=home): a visitor without the PIN reads `/` and `/constellations` as `pinless`, so
     // the browser asks nothing behind the PIN and sends every link to such a page through the gate (site-preview.ts).
-    const pinless = handlerType === "router" && sitePinOn() && pinOpenHome() && !(await hasPinCookie(request));
+    // A shared post or article is the same to her, whatever the home page does.
+    const pinless = handlerType === "router" && sitePinOn() && (pinOpenHome() || isSharedPage(pathname)) && !(await hasPinCookie(request));
     result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn(), google: googleSignInOn(), pinless } : {}) } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;

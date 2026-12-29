@@ -21,7 +21,11 @@ export const OPEN_APIS = new Set(["/api/billing/setup", "/api/billing/setup-stat
 // `/email/` holds the pictures of the automation emails (public/email/), which a mail client fetches with no PIN cookie.
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
-const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/", "/email/"];
+// `/posts/`, `/articles/` and `/media/feed/` are what a member made public (audience.ts; Natasa's request, 2026-12-23):
+// their own checks answer a visitor with a public post, article or photo only, and a 404 or the sign-in note otherwise.
+const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/", "/email/", "/posts/", "/articles/", "/media/feed/"];
+/** The pages of those: anyone's to open, but in the signed-in site too, so only a visitor without the PIN reads them `pinless`. */
+export const isSharedPage = (pathname: string): boolean => /^\/(posts|articles)\//.test(gatePath(pathname));
 
 /**
  * The server functions those pages call in the browser (a client-side navigation runs their loaders). In a build each
@@ -40,6 +44,9 @@ export const PUBLIC_FNS = new Set([
   // A member's invited guest (SYE-70) has no PIN: her emailed link is the credential.
   "src/features/guest-invites/fns.ts--openGuestInviteFn",
   "src/features/guest-invites/fns.ts--acceptGuestInviteFn",
+  // A post or an article by its shared link: what its writer made public, else null or a sign-in note.
+  "src/features/feed/fns.ts--publicPostFn",
+  "src/features/articles/fns.ts--articleFn",
   // The home page's North Brooklyn member number: one count, nothing about any member.
   "src/features/member-count/fns.ts--openMemberCountFn",
 ]);

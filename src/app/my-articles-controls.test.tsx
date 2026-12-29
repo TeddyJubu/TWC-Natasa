@@ -12,7 +12,7 @@ const confirmMock = vi.hoisted(() => vi.fn());
 type At = { pathname: string; search: Record<string, unknown> };
 const blocker = vi.hoisted(() => ({ opts: undefined as { shouldBlockFn: (move: { current: At; next: At }) => Promise<boolean>; disabled?: boolean } | undefined }));
 const store = vi.hoisted(() => ({
-  mine: { articles: [] as Record<string, unknown>[], allowance: { month: "2026-12", used: 0, limit: 2 } },
+  mine: { articles: [] as Record<string, unknown>[], to: "wq" as string | null, allowance: { month: "2026-12", used: 0, limit: 2 } },
   calls: [] as unknown[],
   publishFail: null as Error | null,
 }));
@@ -51,10 +51,10 @@ const Page = Route.options.component as React.ComponentType;
 
 const article = (over: Record<string, unknown> = {}) => ({
   id: "a1", slug: "my-first-article", title: "My first article", excerpt: "Body words", body: "Body words",
-  cover: undefined as string | undefined, publishedAt: "2026-12-01T12:00:00.000Z", status: "published", ...over,
+  cover: undefined as string | undefined, publishedAt: "2026-12-01T12:00:00.000Z", status: "published", audience: "members", ...over,
 });
 const seed = (articles: Record<string, unknown>[]): [unknown[], unknown][] => {
-  store.mine = { articles, allowance: { month: "2026-12", used: 1, limit: 2 } };
+  store.mine = { articles, to: "wq", allowance: { month: "2026-12", used: 1, limit: 2 } };
   return [
     [["viewer"], { signedIn: true, member: true, admin: false }],
     [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
@@ -67,7 +67,7 @@ beforeEach(() => {
   confirmMock.mockReset();
   store.calls = [];
   store.publishFail = null;
-  store.mine = { articles: [], allowance: { month: "2026-12", used: 0, limit: 2 } };
+  store.mine = { articles: [], to: "wq", allowance: { month: "2026-12", used: 0, limit: 2 } };
 });
 afterEach(() => {
   cleanup();
@@ -265,11 +265,39 @@ describe("/my-articles controls", () => {
     const a1 = article();
     renderWithQueries(<Page />, seed([a1]));
     const row = screen.getByRole("link", { name: "My first article" }).closest("li")!;
-    store.mine = { articles: [{ ...a1, status: "draft" }], allowance: { month: "2026-12", used: 0, limit: 2 } };
+    store.mine = { articles: [{ ...a1, status: "draft" }], to: "wq", allowance: { month: "2026-12", used: 0, limit: 2 } };
     fireEvent.click(within(row).getByRole("button", { name: "Unpublish" }));
     await waitFor(() => expect(store.calls).toContainEqual(["unpublishArticleFn", { id: "a1" }]));
     expect(await within(row).findByRole("button", { name: "Publish" })).toBeTruthy();
-    expect(within(row).getByText("Taken down")).toBeTruthy();
+    expect(within(row).getByText("Taken down · All of TWC")).toBeTruthy();
+  });
+
+  it("sends who can see it only when she picks another, and says what public means", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([article()]));
+    const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+    expect(screen.getAllByRole<HTMLInputElement>("radio").map((r) => [r.value, r.checked])).toEqual([["area", false], ["members", true], ["public", false]]);
+    expect(blocker.opts!.disabled).toBe(true);
+    fireEvent.click(radio(/^Anyone with the link/));
+    expect(screen.getByText(/^Anyone with the link can read this article/)).toBeTruthy();
+    expect(blocker.opts!.disabled).toBe(false);
+    fake.results = [article({ audience: "public" })];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    expect((fake.calls.find(([path]) => path === "/api/articles")![1] as FormData).get("audience")).toBe("public");
+  });
+
+  it("leaves the choice out of a save that didn't change it, and her constellation out for a member with none", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    const rows = seed([article()]);
+    store.mine.to = null;
+    renderWithQueries(<Page />, rows);
+    expect(screen.getAllByRole<HTMLInputElement>("radio").map((r) => r.value)).toEqual(["members", "public"]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Another title" } });
+    fake.results = [article()];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    expect((fake.calls.find(([path]) => path === "/api/articles")![1] as FormData).has("audience")).toBe(false);
   });
 
   it("Publish shows the server's error alert and comes back ready to try again", async () => {

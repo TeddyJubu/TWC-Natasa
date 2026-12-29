@@ -1,14 +1,17 @@
 // The feed's composer (DESIGN.md "Newsfeed"), a white card with an ink edge: her face beside a label and an open
 // field, then Photo (up to four, each with an optional description, which becomes its alt text), what kind of post it is
-// as soft pills, and Post. No kind picked is a plain update. The words go as plain text; an @ lists the members who will
+// as soft pills, who can see it (AudienceMenu; her constellation unless she says otherwise, and again after each post),
+// and Post. No kind picked is a plain update. The words go as plain text; an @ lists the members who will
 // read it (use-mentions.tsx). A poll takes the photos' place, and `quote` is the post it stands on, in a dialog (desk.tsx).
 import * as React from "react";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { cn } from "@/index";
-import { conName, type ConId } from "@/features/directory/constellations";
+import type { ConId } from "@/features/directory/constellations";
 import { AVATAR_TYPES } from "@/features/members/mutations";
 import { Avatar, Button, DoneNote, Field, FieldError, FileButton, FilterPill, FilterPills, FormAlert, Icon, IconButton, Img, Input, TextButton, Textarea } from "@/ui";
+import { audienceChoice, PUBLIC_POST, type Audience } from "./audience";
+import { AudienceMenu } from "./AudienceMenu";
 import { KINDS, MAX_ALT, MAX_CHOICE, MAX_CHOICES, MAX_PHOTOS, MAX_POST, MIN_CHOICES, POLL_DAYS, type FeedKind, type NewPoll } from "./kinds";
 import { photoProblem, preparePhoto, useCreatePost, type DraftPhoto } from "./mutations";
 import { QuoteCard } from "./PostParts";
@@ -39,8 +42,10 @@ export function Composer({ to, nowhere, who, quote, onPosted, onDraft }: { to?: 
   const [posted, setPosted] = React.useState(false);
   // Post pressed with nothing in it: the field says so until there is something.
   const [blank, setBlank] = React.useState(false);
+  const [chosen, setChosen] = React.useState<Audience>("area");
+  const seen = audienceChoice(to, chosen);
   const field = React.useRef<HTMLTextAreaElement>(null);
-  const mentions = useMentions({ value: body, onValue: setBody, field });
+  const mentions = useMentions({ value: body, onValue: setBody, audience: seen.value, field });
 
   React.useEffect(() => {
     if (!posted) return undefined;
@@ -106,11 +111,11 @@ export function Composer({ to, nowhere, who, quote, onPosted, onDraft }: { to?: 
     // The feed hasn't said yet whom her posts reach (still loading, or it failed): she never posts to an audience she wasn't told.
     if (!to) return setProblem("We’re still checking who your post goes to. Try again in a moment.");
     const named = mentions.numbers(body);
-    create.mutate({ kind, body: body.trim(), photos, to, ...(named.length ? { mentions: named } : {}), ...(quote ? { quote: quote.id } : {}), ...(poll ? { poll: { ...poll, choices } } : {}) }, {
+    create.mutate({ kind, body: body.trim(), photos, to, audience: seen.value, ...(named.length ? { mentions: named } : {}), ...(quote ? { quote: quote.id } : {}), ...(poll ? { poll: { ...poll, choices } } : {}) }, {
       onSuccess: () => {
         photos.forEach((p) => URL.revokeObjectURL(p.url));
         // Only what was posted goes from the box: she may have written on meanwhile.
-        setBody((now) => (now === body ? "" : now)); setPhotos((now) => now.filter((p) => !photos.includes(p))); setKind("update"); setBlank(false); setPoll(null);
+        setBody((now) => (now === body ? "" : now)); setPhotos((now) => now.filter((p) => !photos.includes(p))); setKind("update"); setChosen("area"); setBlank(false); setPoll(null);
         if (onPosted) return onPosted();
         setPosted(true);
         field.current?.focus();
@@ -129,7 +134,7 @@ export function Composer({ to, nowhere, who, quote, onPosted, onDraft }: { to?: 
       <div className="air-compose-in">
       <Avatar name={who.name} src={who.image} size="post" />
       <div className="relative min-w-0">
-      <Field id={`${id}-body`} label={held ? "Your draft" : `Post to ${to === "everyone" ? "every member" : to ? conName(to) : "your constellation"}`}>
+      <Field id={`${id}-body`} label={held ? "Your draft" : `Post to ${seen.to}`}>
         <Textarea {...mentions.props} bare ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
           aria-invalid={missing || undefined} aria-describedby={missing ? `${id}-blank` : undefined} placeholder={poll ? "Ask your question…" : quote ? "Add your thoughts…" : "Share news, ask a question, offer help…"} />
       </Field>
@@ -157,6 +162,8 @@ export function Composer({ to, nowhere, who, quote, onPosted, onDraft }: { to?: 
         </ul>
       )}
       {error && <FormAlert>{error}</FormAlert>}
+      {/* Always there, so a screen reader hears it come. */}
+      <p role="status" className="air-compose-who-note">{!held && seen.value === "public" && PUBLIC_POST}</p>
 
       <div className="air-compose-foot">
         <FileButton link="quiet" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
@@ -170,6 +177,7 @@ export function Composer({ to, nowhere, who, quote, onPosted, onDraft }: { to?: 
         <div role="group" aria-label="What kind of post" className="air-kinds">
           {PICKS.map((k) => <FilterPill key={k} look="soft" pressed={kind === k} onClick={() => setKind(kind === k ? "update" : k)}>{KINDS[k].label}</FilterPill>)}
         </div>
+        {!held && <AudienceMenu to={to} value={seen.value} onChange={setChosen} disabled={create.isPending} />}
         <div className="air-compose-post">
           {MAX_POST - body.length <= COUNT_FROM && <span className="air-compose-left">{MAX_POST - body.length} left</span>}
           <DoneNote show={posted}>Posted</DoneNote>

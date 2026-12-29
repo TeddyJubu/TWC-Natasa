@@ -496,6 +496,10 @@ a.air-entry-when:hover { text-decoration: underline; }
 .air-entry-edit { display: grid; gap: 10px; margin-top: 16px; }
 .air-entry-edit .twc-input { width: 100%; min-height: 88px; font-size: 18px; line-height: 1.45; background: var(--color-sb-paper); }
 .air-entry-edit-foot { display: flex; gap: 8px; }
+/* A public post's own page (/posts/<id>): its card as on the feed, on the public page's ground. */
+.air-shared { display: grid; justify-items: start; gap: 24px; }
+.air-shared > .air-entry { width: min(720px, 100%); border: 2px solid var(--color-sb-ink); }
+.air-shared-in { display: grid; gap: 16px; margin-top: 8px; }
 /* The post it quotes: a card in the card. */
 .air-quote { display: grid; gap: 8px; margin-top: 18px; padding: 16px 18px; border: 1.5px solid color-mix(in srgb, var(--color-sb-ink) 30%, transparent); border-radius: 18px; background: color-mix(in srgb, var(--color-sb-paper) 55%, transparent); font-size: 16px; line-height: 1.42; transition: border-color var(--ui-dur-fast) var(--ui-ease); }
 a.air-quote:hover { border-color: var(--color-sb-ink); }
@@ -558,6 +562,14 @@ a.air-quote:hover { border-color: var(--color-sb-ink); }
 .air-kinds { display: flex; gap: 8px; }
 .air-compose-post { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .air-compose-tool { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+/* Who can see it: the answer on a quiet button, then its line when that is anyone; its menu says what each one means. */
+.air-compose-who { min-width: 0; text-align: left; }
+.air-compose-who-note { font-size: 14px; }
+.air-compose-who-note:empty { margin-top: -10px; } /* its gap, not display: none, so a screen reader hears it come */
+.air-who-menu { max-width: min(340px, calc(100vw - 24px)); }
+.air-who-menu .ui-menu-row { padding-block: 10px; }
+.air-who-menu b { display: block; font-weight: 700; }
+.air-who-more { display: block; margin-top: 2px; font-weight: 400; }
 .air-compose-left { font-size: 13px; font-variant-numeric: tabular-nums; }
 .air-compose-poll { display: grid; justify-items: start; gap: 8px; min-width: 0; margin: 0 0 0 66px; padding: 14px 16px; border: 0; border-radius: 18px; background: var(--color-sb-ground); font-size: 14px; }
 .air-compose-poll legend { float: left; font-weight: 700; }

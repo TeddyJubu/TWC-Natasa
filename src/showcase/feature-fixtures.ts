@@ -35,8 +35,8 @@ export const marketTabs: Record<"full" | "admin" | "empty", MarketTab> = {
 
 /** The Articles tab: two published articles. */
 export const memberArticles: ArticleSummary[] = [
-  { id: "a1", slug: "what-a-pop-up-taught-me", title: "What a pop-up taught me about pricing", excerpt: "Three weekends, one folding table, and the number I should have charged from the start.", publishedAt: "2026-11-20T15:00:00Z", status: "published" },
-  { id: "a2", slug: "the-astoria-supper-list", title: "The Astoria supper list", excerpt: "Where the constellation eats after a long week.", publishedAt: "2026-10-02T15:00:00Z", status: "published" },
+  { id: "a1", slug: "what-a-pop-up-taught-me", title: "What a pop-up taught me about pricing", excerpt: "Three weekends, one folding table, and the number I should have charged from the start.", publishedAt: "2026-11-20T15:00:00Z", status: "published", audience: "members" },
+  { id: "a2", slug: "the-astoria-supper-list", title: "The Astoria supper list", excerpt: "Where the constellation eats after a long week.", publishedAt: "2026-10-02T15:00:00Z", status: "published", audience: "members" },
 ];
 
 /** Introduce me: the members she may be introduced to. */

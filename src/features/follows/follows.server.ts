@@ -3,7 +3,7 @@
 // follows, newest first. Nothing about who follows whom leaves the follower: the member followed is told nothing and
 // counts nothing, and a follow is read only by the member who made it (`myFollows`).
 //
-// A post stays in its writer's constellation (reach.ts), so only a member of her constellation can be followed: any
+// Following is a view inside her own constellation, so only a member of it can be followed: any
 // other is refused here, and a follow whose pair has since moved apart stays in its table, unread, since the Following
 // tab asks the feed's own reach (`feedWriters`) every time. Both ids cascade from their account (erasePerson).
 import type { Ctx } from "@/server/context.server";
@@ -47,7 +47,7 @@ export function setFollow(c: Ctx, input: unknown): { following: boolean } {
   if (!to || !readsMember(c.db, me, to.id)) throw new AccessError("We couldn’t find that member in the directory.", 404);
   const mine = constellationOf(c.db, me.id);
   if (!mine || constellationOf(c.db, to.id) !== mine) {
-    throw new AccessError("You can follow members of your own constellation: a post stays in its writer’s constellation.", 409, "OTHER_CONSTELLATION");
+    throw new AccessError("You can follow members of your own constellation.", 409, "OTHER_CONSTELLATION");
   }
   c.db.prepare("insert into follows (follower_id, followed_id) values (?, ?) on conflict do nothing").run(me.id, to.id);
   return { following: true };
