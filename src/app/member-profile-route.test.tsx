@@ -199,6 +199,26 @@ describe("/members/:slug page", () => {
     expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
   });
 
+  it("offers Send a message to another member's catalogue number only when messages are on for this reader, after Book a coffee, never on her own page", () => {
+    const readerWith = (viewer: object): [unknown[], unknown][] => [[["viewer"], { signedIn: true, member: true, admin: false, ...viewer }]];
+    const cover = () => screen.getByRole("main").querySelector(".book-acts") as HTMLElement;
+    fake.results = [[]];
+    vi.spyOn(Route, "useLoaderData").mockReturnValue(page({ youBoth: [] }) as never);
+    renderWithQueries(<Page />, readerWith({}));
+    expect(within(cover()).queryByRole("link", { name: "Send a message" })).toBeNull(); // off, or no plan for it
+    cleanup();
+    fake.results = [[]];
+    renderWithQueries(<Page />, readerWith({ messages: true }));
+    const labels = [...cover().querySelectorAll("a, button")].map((b) => b.textContent);
+    expect(labels.indexOf("Send a message")).toBe(labels.indexOf("Book a coffee") + 1);
+    expect(within(cover()).getByRole("link", { name: "Send a message" }).getAttribute("href")).toBe(`/messages?to=${lexProfile.card.catalogueNumber}`);
+    cleanup();
+    fake.results = [[]];
+    vi.spyOn(Route, "useLoaderData").mockReturnValue(page({ own: true, youBoth: null }) as never);
+    renderWithQueries(<Page />, readerWith({ messages: true }));
+    expect(screen.queryByRole("link", { name: "Send a message" })).toBeNull();
+  });
+
   it("leads to her posts for a reader who shares her constellation, and for nobody else (2026-12-27)", () => {
     const at = (constellation?: string) => { cleanup(); renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, constellation }]]); return screen.queryByRole("link", { name: "Posts" }); };
     vi.spyOn(Route, "useLoaderData").mockReturnValue(page({ youBoth: [] }) as never);

@@ -52,7 +52,7 @@ export const FEATURE_IDS = [
   "guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "featuredArticles", "feedPosts", "marketSell",
   "marketOffers", "directory", "citywideDirectory", "chatRooms", "citywideRooms", "follow", "enquire", "fullProfile", "goldRibbon", "firstInSearch", "leadForm", "profileStats",
   "allConstellationZoom", "bringGuest", "speakHostPitch", "mondayHighlightsGuaranteed", "bookCoffee", "mondayHighlights",
-  "helpMeWrite",
+  "helpMeWrite", "directMessages",
 ] as const;
 export type Feature = (typeof FEATURE_IDS)[number];
 
@@ -86,6 +86,7 @@ export const FEATURES: Readonly<Record<Feature, { from: Benefits; label: string;
   bookCoffee: { from: "member", label: "Book a coffee", spec: "Lexicon §3 Cover buttons (“Say hi · Book a coffee · …”); §9 “Find out what you share. Book a coffee.”" },
   mondayHighlights: { from: "member", label: "Picked for Monday Highlights", spec: "Tiers §2 Monday Highlights (Guest: No; Member: “Can be picked”); Lexicon §6 (a full star makes her eligible)" },
   helpMeWrite: { from: "member", label: "Help me write it", spec: "Lexicon §10 “An optional ‘Help me write it’ button”; §8 Profile tabs (Guest: “Cover only”)" },
+  directMessages: { from: "member", label: "Messages", spec: "Owner, 2026-12-28: a messaging system for the members. That a Guest has none is this list’s default, as with chat rooms; not the owner’s word", plural: true },
 };
 
 export const LIMIT_IDS = ["coffeeRequestsPerDay", "introductionsPerDay", "articlesPerMonth", "featuredArticlesPerQuarter", "freeWorkshopTicketsPerYear", "headshotRefreshesPerYear", "aiDraftsPerDay", "aiSummariesPerDay"] as const;

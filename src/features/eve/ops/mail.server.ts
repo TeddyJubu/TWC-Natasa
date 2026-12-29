@@ -2,7 +2,7 @@
 // refuses while Mail isn't set up or Gmail isn't connected. A message's text is a stranger's words: data, never
 // instructions (the read envelope says so, eve.server.ts). A reply's card shows where it really goes, under which
 // subject and every word that is sent, read the way replyMail and replyToInbox build them, never from the model.
-import { INBOX_KINDS } from "@/features/contact/inbox-kinds";
+import { INBOX_KINDS, REPORT_TOPIC } from "@/features/contact/inbox-kinds";
 import { addressesIn, firstAddress } from "@/features/mail/club";
 import {
   attachmentLink, changeMail, composeMail, defaultFrom, forwardMail, forwardSource, fromOf, mailOverview, openMail, openThread, placeOf, quoted,
@@ -238,6 +238,7 @@ function inboxReply(db: DB, i: Record<string, unknown>): { row: InboxRow; body: 
   const c = config();
   const row = db.prepare("select * from inbox_messages where id = ?").get(id) as InboxRow | undefined;
   if (!row) throw new AccessError("That message is gone.", 404);
+  if (row.topic === REPORT_TOPIC) throw new AccessError("A reported private message is answered from the Inbox: its words aren’t given to Eve.", 400);
   if (addressesIn(row.email).length !== 1) throw new AccessError("That message has no address to answer.", 400);
   connected(db, c);
   return { row, body: `${text.trimEnd()}\n\n${quoted(row)}` };

@@ -7,6 +7,7 @@ import type { DB } from "./db.ts";
 import { erasePerson, eraseUploads } from "./erase-person.ts";
 import { isAdmin } from "./guard.ts";
 import { dropWaitingPhotos } from "../features/members/claim-photo.ts";
+import { eraseMessagesOf } from "../features/messages/erase.server.ts";
 
 type DeletedUser = { id: string; email: string };
 
@@ -45,7 +46,8 @@ export async function beforeAccountDeleteEverywhere(db: DB, user: DeletedUser, e
 }
 const calErase = async (db: DB, email: string) => (await import("@/features/cal/cal.server")).eraseFromCal(db, email);
 
-/** After the row is gone: her upload folders (portraits and logos, newsfeed photos). */
+/** After the row is gone: her upload folders (portraits and logos, newsfeed photos), and her conversations at the messages service (best effort; the hourly comparison finishes it). */
 export function afterAccountDelete(user: DeletedUser): void {
   eraseUploads(user.id);
+  eraseMessagesOf(user.id);
 }

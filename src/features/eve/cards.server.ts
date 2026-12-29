@@ -17,7 +17,7 @@ import { approveNow, type ApproveAndWelcomeResult } from "@/features/admin/appro
 import { declineNow } from "@/features/admin/decline-email.server";
 import { reviewOptions } from "@/features/admin/kit-shared";
 import { welcomeTopic } from "@/features/admin/mail-topics";
-import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
+import { inboxForEve, inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
 import { cleanNote } from "@/features/cal/event-mail.server";
@@ -727,10 +727,10 @@ export const CARDS = {
     keys: ["id"],
     describe: ({ db }, i) => {
       const message = db.prepare("select * from inbox_messages where id = ?").get(idOf(i.id, "message")) as
-        | (EventFacts & { kind: string; name: string; email: string; message: string; status: string; created_at: string }) | undefined;
+        | (EventFacts & { kind: string; topic: string | null; name: string; email: string; message: string; status: string; created_at: string }) | undefined;
       if (!message) throw missing("message");
       return card(`Message (${message.kind}) from ${who(message.name, message.email)}, ${day(message.created_at)}`, [
-        { label: "Status", before: message.status, after: "archived" }, { label: "Message", after: inboxText(message) },
+        { label: "Status", before: message.status, after: "archived" }, { label: "Message", after: inboxText(inboxForEve(message)) },
       ]);
     },
   },

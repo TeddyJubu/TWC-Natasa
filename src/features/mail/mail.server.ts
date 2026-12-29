@@ -642,7 +642,7 @@ export async function readMailAttachment({ db, actor }: Ctx, input: unknown): Pr
   return { ...base, text: kind === "html" ? htmlToText(raw) : raw };
 }
 
-export type InboxRow = { id: string; kind: InboxKind; name: string; email: string; message: string; created_at: string } & EventFacts;
+export type InboxRow = { id: string; kind: InboxKind; topic?: string | null; name: string; email: string; message: string; created_at: string } & EventFacts;
 
 /** Her message (an event request's answers with it) quoted under the reply, so the answer reads on its own in her mail. */
 export function quoted(row: Pick<InboxRow, "kind" | "name" | "message" | "created_at"> & EventFacts): string {

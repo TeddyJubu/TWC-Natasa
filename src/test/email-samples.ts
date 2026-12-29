@@ -6,7 +6,7 @@ import { EVE_DOWN_MAIL } from "@/features/eve/eve-alert.server";
 import { KINDS, isRequired, type Group, type Kind } from "@/features/notifications/catalogue";
 import {
   adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminSummaryMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
-  headshotDecidedMail, mentionMail, adminReportMail, newEventMail, newMemberMail, reminderMail, replyMail, summaryMail,
+  headshotDecidedMail, mentionMail, messageMail, adminReportMail, newEventMail, newMemberMail, reminderMail, replyMail, summaryMail,
 } from "@/features/notifications/texts";
 import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
 import { cancelledMail, changedMail, rsvpMail, type EventFacts } from "@/features/cal/event-mail.server";
@@ -114,6 +114,7 @@ The Women’s Collective
         `Her page: ${base}/members/bea-ruiz-42`, `All your messages: ${base}/account#leads`, "",
         "Replying to this email reaches the club, not her: write to her from her page or the directory."].join("\n"),
     }, "Bea Ruiz"),
+    opt("message.received", "message.received", messageMail(base, "Ana", "Bea", "/messages"), "Bea"),
     opt("feed.reply", "feed.reply", reply, "Bea"),
     opt("feed.mention", "feed.mention", mentionMail(base, "Ana", "Bea", "/feed?post=p1"), "Bea"),
     opt("guestbook.waiting", "guestbook.waiting", guestbookWaitingMail(base, "Ana", "Bea"), "Bea"),

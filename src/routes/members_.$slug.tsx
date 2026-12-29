@@ -130,6 +130,8 @@ function MemberPage() {
               {/* What she posted and passed on: posts stay in their writer's constellation, so only for one who shares it. */}
               {viewer?.constellation && viewer.constellation === card.constellation && <ButtonLink variant="outline" size="compact" to="/feed" search={{ by: card.catalogueNumber }}>Posts</ButtonLink>}
               {!profile.own && !locked?.bookCoffee && <BookCoffeeButton member={member} />}
+              {/* Messages are on and hers to use (the viewer read says so); the page begins the conversation by this number. */}
+              {!profile.own && viewer?.messages && <ButtonLink variant="outline" size="compact" to="/messages" search={{ to: card.catalogueNumber }}>Send a message</ButtonLink>}
               {/* Share comes with Member (plans.ts); the locks are the reader's own tier, an admin's never. */}
               {!locked?.share && <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />}
             </>

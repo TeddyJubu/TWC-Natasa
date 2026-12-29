@@ -76,7 +76,7 @@ jobs:
           - part: admin
             specs: e2e/admin-flows.spec.ts e2e/admin-home.spec.ts e2e/automations.spec.ts
           - part: members
-            specs: e2e/member-flows.spec.ts
+            specs: e2e/member-flows.spec.ts e2e/messages-nav.spec.ts e2e/messages.spec.ts
           - part: payments
             specs: e2e/payments.spec.ts
           - part: public

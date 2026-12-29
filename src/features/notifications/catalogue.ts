@@ -49,8 +49,8 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
   security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false, push: null },
   decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
   payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations, refunds and donation thank-yous.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
-  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
-    aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
+  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages from other members.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
+    aboutWithNew: "Coffee requests, introductions, messages from other members and Guestbook notes waiting for you." },
   replies: { label: "Replies", about: "Replies, loves, reposts and mentions on the feed, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
   events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to, and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that answer are always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer, your headshot request and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that Zoom answer are always emailed." },
@@ -96,6 +96,11 @@ export const KINDS = {
   "message.coffee": { group: "messages", bell: "A member would like to meet you for a coffee. The email has her note.", link: "/account" },
   "message.introduction": { group: "messages", bell: "A member introduced you to someone. The email has the details.", link: "/directory" },
   "message.lead": { group: "messages", bell: "You have a new message through your profile.", link: "/account#leads" },
+  // A private message (/messages; docs/agents/messages.md) still unread two minutes after it came, told once by the site's
+  // worker (src/features/messages/sync.server.ts) with only who wrote and a link to the conversation, never her words. Not
+  // `new`: the owner's setting MESSAGES_URL is its switch, and a member who never opens it is never told. The bell's link is
+  // the conversation's own (`Notice.link`); this one is where it falls back to.
+  "message.received": { group: "messages", bell: "A member sent you a message.", link: "/messages" },
   "community.weekly_question": { group: "community", summary: false, bell: "This week’s Lexicon question is up.", link: "/account#weekly" },
   // An email an admin wrote into one of her automations (/admin/automations): its words and its timing are hers, and her
   // switching the automation on is its approval, so it is not `new`. No bell (its line would be all it could say, and it
