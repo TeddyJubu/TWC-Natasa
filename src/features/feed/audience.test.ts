@@ -191,6 +191,10 @@ describe("an article", () => {
     expect(readers.map((who) => media(who, a.cover!).status)).toEqual([404, 404, 404, 200, 200]);
     vi.stubEnv("LEXICON_EVERYONE", "on"); // opens every member's, never a constellation's
     expect(read(null, a.slug)).toBe("sign in");
+    // Only one for every member goes to search with it: a public one is for whoever has its link.
+    const indexable = () => (readArticle(as(null), a.slug) as { article: { indexable: boolean } }).article.indexable;
+    write("members", { id: a.id }); expect(indexable()).toBe(true);
+    write("public", { id: a.id }); expect(indexable()).toBe(false);
     vi.stubEnv("LEXICON_EVERYONE", "");
   });
   it("she makes public is read by anyone, cover and all, until she closes it or takes it down", () => {
@@ -206,6 +210,16 @@ describe("an article", () => {
     expect([read(null, a.slug), read(WREN, a.slug), media(null, a.cover!).status, bodies(WREN)]).toEqual(["sign in", "elsewhere", 404, []]);
     write("public", { id: a.id }); unpublishArticle(as(NIA), { id: a.id });
     expect([read(null, a.slug), media(null, a.cover!).status]).toEqual(["gone", 404]);
+  });
+  it("once out, opens wider only on a plan that has articles, and closes on any", () => {
+    const a = write("members"); publishArticle(as(NIA), { id: a.id });
+    const tier = (db.prepare("select tier from profiles where id = ?").get(NIA) as { tier: string }).tier;
+    run("update profiles set tier = 'guest' where id = ?", NIA);
+    expect(() => write("public", { id: a.id })).toThrow(expect.objectContaining({ status: 403, code: "TIER_LOCKED" }));
+    expect(read(null, a.slug)).toBe("sign in");
+    expect(write("area", { id: a.id }).audience).toBe("area");
+    expect(write(undefined, { id: a.id }).audience).toBe("area"); // her words stay hers to mend
+    run("update profiles set tier = ? where id = ?", tier, NIA);
   });
   it("keeps her choice when only its words are saved, and needs a constellation for one of its own", () => {
     const a = write("public");

@@ -19,7 +19,7 @@ import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { matchesSearch } from "@/features/admin/format";
-import { AUDIENCES, type Audience } from "@/features/feed/audience";
+import { AUDIENCES, widens, type Audience } from "@/features/feed/audience";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
 import { tabOpenToAnyone, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
@@ -103,7 +103,7 @@ export function readArticle(c: Ctx, slug: unknown): ArticleRead {
     body: row.body,
     // Member pages are members' only, and a Guest opens her own constellation's: anyone else gets her name without the link.
     author: { name: a?.full_name || "A member", slug: listed(a) && (mine || (insider(c.db, c.actor) && reachOf(c.db, c.actor)(row.author_id))) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
-    mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published" && row.audience !== "area",
+    mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published" && row.audience === "members",
     ...(admin ? { authorId: row.author_id } : {}),
   };
   return { article };
@@ -240,6 +240,9 @@ export function saveArticle(c: Ctx, input: ArticleInput): ArticleSummary & { bod
   const audience = input.audience === undefined ? undefined : oneOf(input.audience, AUDIENCES, "audience");
   if (audience === "area" && !postsTo(c.db, me)) throw new AccessError("Choose your neighborhood on your profile first: it decides your constellation.", 409, "NO_CONSTELLATION");
   const was = input.id ? own(c.db, me.id, input.id) : null;
+  // Once it has gone out, letting more people in comes with the plan that published it, as a post's does (setAudience); a
+  // draft's is asked when it is published. Keeping it closer is never refused.
+  if (was && audience && was.first_published_month !== null && widens(was.audience, audience) && !lifted(c.db, me.id, monthOf())) requireFeature(c.db, me, "articles");
   if (was && input.was && input.was !== revisionOf(was)) {
     throw new AccessError("This article was changed somewhere else after you opened it, so nothing was saved. Press Save changes again. If this comes back, copy your words, go back to your articles and open it again.", 409, "ARTICLE_CHANGED");
   }

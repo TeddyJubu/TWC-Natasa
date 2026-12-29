@@ -20,7 +20,7 @@ const post = (over: Partial<PublicPost> = {}): PublicPost => ({
   id: "p1", kind: "gathering", body: "Bread night at a member’s place, see https://club.example/bread #bread", createdAt: "2026-12-20T15:00:00Z",
   photos: [{ url: "/media/feed/u1/p1-1.png", alt: "A loaf" }], author: { name: "Nia Holt" }, ...over,
 });
-const draw = (read: PublicPost | null) => {
+const draw = (read: PublicPost | null | { failed: true }) => {
   vi.spyOn(Route, "useParams").mockReturnValue({ id: "p1" } as never);
   vi.spyOn(Route, "useLoaderData").mockReturnValue(read as never);
   return renderWithQueries(<Page />, [[["public-post", "p1"], read]]);
@@ -54,6 +54,11 @@ describe("/posts/<id>", () => {
     draw(null);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t open that post.");
     expect(within(screen.getByRole("main")).getByRole("link", { name: /^Log in/ }).getAttribute("href")).toBe("/auth?next=%2Ffeed%3Fpost%3Dp1");
+  });
+  it("says it couldn't load, with Try again, when the read fails in the browser", () => {
+    draw({ failed: true });
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+    expect(head({ failed: true } as never)).toContainEqual({ name: "robots", content: "noindex" });
   });
   it("gives a link preview her name and words, and stays out of search", () => {
     const meta = head(post());

@@ -5,8 +5,9 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { StatusPage } from "@/app/layout/StatusPages";
-import { Icon } from "@/app/layout/twc";
+import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
+import { Icon, JoinButton } from "@/app/layout/twc";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { NOT_FOUND_TITLE, canonicalTags } from "@/app/seo";
 import { pinlessOn } from "@/app/site-preview";
 import { siteUrl } from "@/app/site-url";
@@ -19,14 +20,14 @@ import { opening } from "@/features/feed/text";
 import { Avatar, ButtonAnchor } from "@/ui";
 
 export const Route = createFileRoute("/posts_/$id")({
-  loader: async ({ context, params }) => {
+  loader: ({ context, params }) => loaded(async () => {
     const post = params.id.length <= 64 ? await context.queryClient.ensureQueryData(publicPostQuery(params.id)) : null;
     if (!post) throw notFound();
     return post;
-  },
+  }),
   headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ loaderData: post, params }) => {
-    if (!post) return { meta: [{ title: NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
+    if (!post || loadFailed(post)) return { meta: [{ title: post ? "A post · The Women’s Collective" : NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
     const title = `${post.author.name} on The Women’s Collective`;
     const start = opening(post.body, 180, 4);
     const words = (start ? `${start}…` : post.body).replace(/\s+/g, " ").trim() || "A post from the newsfeed of The Women’s Collective.";
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/posts_/$id")({
     };
   },
   notFoundComponent: Missing,
-  component: PublicPostPage,
+  component: SharedPost,
 });
 
 /** Into the newsfeed at this post, through sign-in; from the server, which also asks for the PIN where one is needed. */
@@ -54,18 +55,22 @@ function Closed({ id }: { id: string }) {
   return (
     <StatusPage script="a post" title="We couldn’t open that post." intro="Its writer may share it with members only, or have taken it down. Members can log in to look for it in the newsfeed.">
       <ButtonAnchor href={inFeed(id)}>Log in <Icon name="arrow" className="twc-arrow" /></ButtonAnchor>
-      <ButtonAnchor variant="outline" href="/join">Apply to join</ButtonAnchor>
+      <JoinButton variant="outline" arrow={false}>Apply to join</JoinButton>
     </StatusPage>
   );
+}
+
+function SharedPost() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <PublicPostPage />;
 }
 
 function PublicPostPage() {
   const { id } = Route.useParams();
   // The loader's copy until the query has answered in this browser; from then on its answer wins, a null or a failure
   // included, so a post closed since never shows its words again.
-  const loaded = Route.useLoaderData();
+  const first = loadedData(Route.useLoaderData());
   const query = useQuery(publicPostQuery(id));
-  const post = query.isFetched ? (query.data ?? null) : loaded;
+  const post = query.isFetched ? (query.data ?? null) : first;
   if (!post) return <Closed id={id} />;
   return (
     <AppPage>
@@ -78,7 +83,7 @@ function PublicPostPage() {
           <div className="air-shared-in">
             <p className="twc-measure">Members like, comment and answer each other in the newsfeed of The Women’s Collective, a community across Brooklyn, Queens and Manhattan.</p>
             <div className="flex flex-wrap gap-3">
-              <ButtonAnchor href="/join">Apply to join <Icon name="arrow" className="twc-arrow" /></ButtonAnchor>
+              <JoinButton>Apply to join</JoinButton>
               <ButtonAnchor variant="outline" href={inFeed(id)}>Open it in the newsfeed</ButtonAnchor>
             </div>
           </div>
