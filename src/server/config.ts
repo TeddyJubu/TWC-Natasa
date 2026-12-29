@@ -120,3 +120,35 @@ export const welcomeEmailPaused = (env: Env = process.env) => env.WELCOME_EMAIL?
  * lists no write, a proposal is refused, and so is Confirm (a waiting change can still be cancelled).
  */
 export const eveWritesOn = (env: Env = process.env): boolean => env.EVE_ADMIN_WRITES?.trim() === "on";
+
+/**
+ * Private messages (docs/agents/messages.md): on only while both MESSAGES_URL (the service's address on Vercel) and
+ * MESSAGES_SECRET (the key the site signs its notes with, `src/features/messages/token.ts`) are set. Off, there is no
+ * link, no button, no request, no CSP origin, and /messages is the not-found page. Read at each call.
+ */
+export const messagesOn = (env: Env = process.env): boolean => messagesUrl(env) !== null && !!messagesSecret(env);
+
+/** The service's origin (MESSAGES_URL without a trailing slash), or null when it is unset or not an http(s) address. */
+export function messagesUrl(env: Env = process.env): string | null {
+  const raw = env.MESSAGES_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The key the site and the service share (MESSAGES_SECRET), or "" when it is unset or too short to sign with. */
+export const messagesSecret = (env: Env = process.env): string => {
+  const secret = env.MESSAGES_SECRET ?? "";
+  return secret.length >= 32 ? secret : "";
+};
+
+/** The service's two origins for a page's `connect-src` (requests and the socket), only while messages are on; else none. */
+export function messagesOrigins(env: Env = process.env): string[] {
+  const url = messagesUrl(env);
+  if (!url || !messagesOn(env)) return [];
+  return [url, url.replace(/^http/, "ws")];
+}

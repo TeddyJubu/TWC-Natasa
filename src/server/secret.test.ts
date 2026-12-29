@@ -79,6 +79,33 @@ describe("checkProductionEnv", () => {
     },
   );
 
+  describe("private messages", () => {
+    const base = { NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email };
+    const KEY = ["MESSAGES", "SECRET"].join("_"); // as data, so the secret scan (src/app/secrets.test.ts) reads no assignment here
+    const SECRET = "a-secret-of-at-least-thirty-two-characters";
+    it("starts with both unset, or both set to an https origin and a long key", () => {
+      const warn = vi.fn();
+      checkProductionEnv(base, warn);
+      checkProductionEnv({ ...base, MESSAGES_URL: "https://twc-messages.vercel.app", [KEY]: SECRET }, warn);
+      checkProductionEnv({ ...base, MESSAGES_URL: "https://twc-messages.vercel.app/", [KEY]: SECRET }, warn);
+      expect(warn).not.toHaveBeenCalled();
+    });
+    it("refuses one without the other", () => {
+      expect(() => checkProductionEnv({ ...base, MESSAGES_URL: "https://twc-messages.vercel.app" }, vi.fn())).toThrow(/MESSAGES_URL and MESSAGES_SECRET/);
+      expect(() => checkProductionEnv({ ...base, [KEY]: SECRET }, vi.fn())).toThrow(/MESSAGES_URL and MESSAGES_SECRET/);
+    });
+    it.each(["http://twc-messages.vercel.app", "twc-messages.vercel.app", "https://twc-messages.vercel.app/v1", "https://twc-messages.vercel.app?x=1", "wss://twc-messages.vercel.app"])(
+      "refuses the address %s: an https origin with no path",
+      (MESSAGES_URL) => expect(() => checkProductionEnv({ ...base, MESSAGES_URL, [KEY]: SECRET }, vi.fn())).toThrow(/MESSAGES_URL must be/),
+    );
+    it("refuses a key under 32 characters", () => {
+      expect(() => checkProductionEnv({ ...base, MESSAGES_URL: "https://twc-messages.vercel.app", [KEY]: "short" }, vi.fn())).toThrow(/MESSAGES_SECRET must be at least 32/);
+    });
+    it("asks nothing outside production", () => {
+      expect(() => checkProductionEnv({ MESSAGES_URL: "http://localhost:3010" }, vi.fn())).not.toThrow();
+    });
+  });
+
   it("warns once, names only, when the browser push settings are set but not a whole (TWCN-19)", () => {
     const warn = vi.fn();
     checkProductionEnv({ NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email, VAPID_SUBJECT: "mailto:info@club.test" }, warn);

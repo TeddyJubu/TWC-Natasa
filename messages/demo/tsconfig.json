@@ -1,0 +1,9 @@
+{
+  "include": ["./*.ts", "./*.tsx", "../../src/features/messages/*.ts", "../../src/features/messages/*.tsx"],
+  "exclude": ["./dist", "./stand-in.ts", "../../src/features/messages/*.test.*", "../../src/features/messages/*.server.ts", "../../src/features/messages/fns.ts", "../../src/features/messages/site-client.ts"],
+  "compilerOptions": {
+    "target": "ES2022", "jsx": "react-jsx", "module": "ESNext", "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["vite/client"],
+    "moduleResolution": "Bundler", "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "strict": true, "noUncheckedSideEffectImports": false,
+    "baseUrl": ".", "paths": { "@/*": ["../../src/*"] }
+  }
+}

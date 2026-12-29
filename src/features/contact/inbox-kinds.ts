@@ -6,6 +6,12 @@ export const INBOX_KINDS = {
   event_proposal: { title: "Event idea", noun: "an event idea", form: "propose an event form", reply: "Re: Your event idea" },
   event_host: { title: "Offer to host", noun: "an offer to host", form: "host an event form", reply: "Re: Your offer to host an event" },
 } as const;
+/** The topic a reported private message is filed under (kind `contact`; src/features/messages/messages.server.ts), never one of the contact form's own. */
+export const REPORT_TOPIC = "Reported message";
+export const REPORT_FOR_EVE = "A member reported a private message. Its words and her reason are only on /admin/inbox.";
+/** An inbox row as Eve may see it: a reported private message without its words, which never go to her model's provider. */
+export const inboxForEve = <T extends { topic?: string | null; message: string }>(m: T): T => (m.topic === REPORT_TOPIC ? { ...m, message: REPORT_FOR_EVE } : m);
+
 export type InboxKind = keyof typeof INBOX_KINDS;
 
 /** "a partnership inquiry" for a stored kind; one this release doesn't know is "a message". */

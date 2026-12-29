@@ -11,6 +11,7 @@ import type { FolderAside } from "@/server/media";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { dropWaitingPhotos } from "@/features/members/claim-photo";
+import { eraseMessagesOf } from "@/features/messages/erase.server";
 import { noSuch } from "./admin.server";
 
 export const ADMIN_NOT_REMOVED = "An admin can’t be removed. Take away her admin role first.";
@@ -70,6 +71,8 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
     throw error;
   }
   dropWaitingPhotos(db, waiting);
+  // Her conversations at the messages service, now that the removal is in (best effort; the hourly comparison finishes it).
+  eraseMessagesOf(id);
   try {
     uploads?.drop();
     dropUploadsSetAside(db);

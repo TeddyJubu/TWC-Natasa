@@ -86,6 +86,7 @@
 .air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
 .air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; margin-left: auto; font-size: 14px; }
 .air-nav > a { min-height: 32px; display: inline-flex; align-items: center; }
+.air-nav-count { margin-inline-start: 6px; } /* Messages' unread conversations (the library's Count), after the word */
 .air-acts { order: 1; display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
 @media (max-width: 1100px) {
   .air-top { position: static; padding-block: var(--twc-header-pad-compact); }

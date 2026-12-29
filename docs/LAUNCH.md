@@ -70,6 +70,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `CLIENT_IP_HEADER` | Unset: `cf-connecting-ip` (checked before step 1). | Unchanged. |
 | `OUTBOX_PER_RECIPIENT_DAY`, `OUTBOX_PER_HOUR` | Unset: the outbox's defaults (README "Environment", the outbox). | Unchanged. |
 | `LEXICON_EVERYONE` | Unset: "Everyone" reads as "All members" (owner decision 2026-11-24). | The owner, if she changes that decision. |
+| `MESSAGES_URL`, `MESSAGES_SECRET` | Unset: private messages are off (no Messages link or button, no request to the service, `/messages` is the not-found page). Both or neither; the start refuses an address that is not an https origin without a path, and a key under 32 characters. | The owner, once the messages service is deployed and has the same key. |
 | `WEEKLY_EMAIL` | Unset (no Monday email) unless the owner has turned it on; `on` starts it the next Monday. | The owner. |
 | `WELCOME_EMAIL` | `off` while the owner has the welcome email paused (her decision, 2026-12-17): approving emails nobody. Remove the line and restart to turn it back on. | The owner. |
 | `NOTIFY_NEW` | Unset: the notifications new with TWCN-19 (replies, loves, Guestbook notes, event reminders, guests accepting, headshot decisions, new members and events in a constellation, the admins' headshot, guest and form alerts and morning summary) and the daily and weekly summaries send nothing. `on` once the owner has approved their wording (`src/features/notifications/texts.ts`). | The owner. |
