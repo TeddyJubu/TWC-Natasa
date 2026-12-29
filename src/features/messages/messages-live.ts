@@ -1,7 +1,8 @@
 // The page's one Socket.IO connection (docs/agents/messages.md): websocket only, a fresh token each time it connects,
 // reconnecting for as long as the page is open, closed once the tab has been hidden for five minutes and opened again on
-// return. The service closes every socket after about five minutes (Vercel), so a close is normal: this only says when it
-// has been down long enough to mention. socket.io-client is loaded only here, and only when a page of messages is shown.
+// return. The service closes every socket after about five minutes on Vercel, and when a new version starts on either
+// host, so a close is normal: this only says when it has been down long enough to mention. socket.io-client is loaded
+// only here, and only when a page of messages is shown.
 import type { Socket } from "socket.io-client";
 import type { Api } from "./messages-client.ts";
 import { TYPING_EVERY_MS, type ClientEvents, type ServerEvents } from "./wire.ts";

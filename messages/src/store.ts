@@ -200,17 +200,18 @@ export async function sendMessage(ctx: Ctx, me: string, id: string, clientId: st
     const prior = await tx.query(`SELECT ${MESSAGE_COLUMNS} FROM messages m WHERE m.conversation_id = $1 AND m.sender = $2 AND m.client_id = $3`, [id, me, clientId]);
     if (prior.rows[0]) return { message: toMessage(prior.rows[0], me), other, replay: true };
     mustBeOpen(await relation(tx, me, other));
+    // On its own, before the count: a statement sees what was committed when it began, so the count must begin after the lock.
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`send:${me}`]);
-    await tx.query("DELETE FROM sends WHERE account = $1 AND at < $2", [me, iso(now - 10 * MINUTE)]);
-    const count = await tx.query("SELECT count(*) AS n FROM sends WHERE account = $1 AND at > $2", [me, iso(now - MINUTE)]);
+    const count = await tx.query("WITH old AS (DELETE FROM sends WHERE account = $1 AND at < $2) SELECT count(*) AS n FROM sends WHERE account = $1 AND at > $3", [me, iso(now - 10 * MINUTE), iso(now - MINUTE)]);
     if (Number(count.rows[0]?.n ?? 0) >= SENDS_PER_MINUTE) return refuse("RATE_LIMITED", undefined, { "Retry-After": "60" });
+    // One statement for the three writes: each trip to the database costs a send its distance (25 ms from Chicago to Virginia).
     const made = await tx.query(
-      `INSERT INTO messages (conversation_id, sender, body, client_id, created_at) VALUES ($1, $2, $3, $4, $5)
+      `WITH counted AS (INSERT INTO sends (account, at) VALUES ($2, $5)),
+            moved AS (UPDATE conversations SET updated_at = $5 WHERE id = $1)
+       INSERT INTO messages (conversation_id, sender, body, client_id, created_at) VALUES ($1, $2, $3, $4, $5)
        RETURNING id, conversation_id, sender, body, deleted, client_id, created_at`,
       [id, me, body, clientId, iso(now)],
     );
-    await tx.query("INSERT INTO sends (account, at) VALUES ($1, $2)", [me, iso(now)]);
-    await tx.query("UPDATE conversations SET updated_at = $2 WHERE id = $1", [id, iso(now)]);
     return { message: toMessage(made.rows[0]!, me), other, replay: false };
   });
 }

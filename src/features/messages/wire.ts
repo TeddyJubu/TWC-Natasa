@@ -1,4 +1,4 @@
-// Private messages between two members: what the site, its page and the messages service (messages/, on Vercel) say to
+// Private messages between two members: what the site, its page and the messages service (messages/, a host of its own) say to
 // each other. Types, limits and checks only: no import, so all three read the same file (docs/agents/messages.md).
 
 /** One message. A deleted one keeps its place with an empty body. `id` orders a conversation and is never reused. */

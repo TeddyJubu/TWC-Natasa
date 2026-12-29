@@ -1,4 +1,4 @@
-// Server-only: the one place the site speaks to the messages service (messages/, on Vercel; docs/agents/messages.md).
+// Server-only: the one place the site speaks to the messages service (messages/, a host of its own; docs/agents/messages.md).
 // Every call is signed as the contract says (token.ts), gets 5 seconds, is never retried (a write that timed out may have
 // landed; the service's own idempotency keys, not a second try, are what make a repeat safe) and logs one line with a status
 // and nothing else on failure. A service that is down, slow or out of order is one plain refusal for the member:

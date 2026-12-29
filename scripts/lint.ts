@@ -43,10 +43,10 @@ export const GROUPS: { name: string; args: string[] }[] = [
   { name: "e2e's admin specs", args: E2E_ADMIN },
   { name: "the rest of e2e", args: ["e2e", ...[...E2E_SERVERS, ...E2E_ADMIN].flatMap((glob) => ["--ignore-pattern", glob])] },
   { name: "scripts", args: ["scripts"] },
-  { name: "the messages service", args: ["messages/src", "messages/api", "messages/test"] },
+  { name: "the messages service", args: ["messages/src", "messages/api", "messages/cloudflare", "messages/test"] },
   { name: "the messages demo", args: ["messages/demo"] },
   { name: "test-built, cal-contract and eve", args: ["test-built", "cal-contract", "eve"] },
-  { name: "everything else", args: [".", ...["test-built", "cal-contract", "eve", "src", "e2e", "scripts", "messages/src", "messages/api", "messages/test", "messages/demo"].flatMap((dir) => ["--ignore-pattern", `${dir}/**`])] },
+  { name: "everything else", args: [".", ...["test-built", "cal-contract", "eve", "src", "e2e", "scripts", "messages/src", "messages/api", "messages/cloudflare", "messages/test", "messages/demo"].flatMap((dir) => ["--ignore-pattern", `${dir}/**`])] },
 ];
 
 /** Writes the process's peak resident size (kB, as Node reports it on every platform) to LINT_RSS_FILE as it exits. */

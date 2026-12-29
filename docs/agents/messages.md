@@ -4,8 +4,8 @@ These rules bind every change in this area exactly as AGENTS.md's do; AGENTS.md 
 
 ## What it is, and why it is built so
 
-- `/messages` is one-to-one messages between members. It is live (Socket.IO), and its store and sockets are a separate service, `messages/`, hosted on Vercel with its own Postgres (Neon). The site stays on its own server with SQLite: Vercel keeps no disk, and the site's database must not be reachable from outside.
-- Socket.IO (MIT, with its own `@socket.io/postgres-adapter`) carries the live part, because it is established, Vercel documents it on Functions, and it brings no look of its own. Rocket.Chat, Mattermost, Zulip, Synapse, Tinode and Campfire are whole products for an always-on server with their own screens; Chatpack fitted technically but was five months old and `0.x`.
+- `/messages` is one-to-one messages between members. It is live (Socket.IO), and its store and sockets are a separate service, `messages/`, with its own Postgres (Neon), hosted on Cloudflare (owner's answer, 2026-12-29) or on Vercel ("Where it runs"). The site stays on its own server with SQLite: neither host keeps a disk, and the site's database must not be reachable from outside.
+- Socket.IO (MIT, with its own `@socket.io/postgres-adapter`) carries the live part, because it is established, it runs unchanged on Vercel's Functions and in a container, and it brings no look of its own. Rocket.Chat, Mattermost, Zulip, Synapse, Tinode and Campfire are whole products for an always-on server with their own screens; Chatpack fitted technically but was five months old and `0.x`.
 - Two members only. Groups are the rooms (`/rooms`).
 - Off unless both `MESSAGES_URL` and `MESSAGES_SECRET` are set in the site's environment: no link, no button, no request, no CSP origin, and `/messages` is the not-found page.
 
@@ -55,9 +55,21 @@ The site's server, `Authorization: Bearer <site token>`:
 ## Where the code is
 
 - `src/features/messages/wire.ts`, `token.ts`, `site.ts`: the contract. A change here is a change for all three parts.
-- `messages/`: the service. Its packages are the root `package.json`'s (one lockfile, one audit); `bun run messages:build` bundles it into Vercel's Build Output (`.vercel/output`), with the demo when built with it. `messages/test/service.ts` starts a real one on a PGlite database, for the unit tests and the browser tests.
+- `messages/`: the service. Its packages are the root `package.json`'s (one lockfile, one audit); `bun run messages:build` bundles it into Vercel's Build Output (`.vercel/output`), with the demo when built with it; `node messages/build.mjs container` writes the same service and demo for the container's image (`.cloudflare/container`). `messages/api/server.ts` is Vercel's entry and `messages/api/container.ts` the container's. `messages/test/service.ts` starts a real one on a PGlite database, for the unit tests and the browser tests.
 - `src/features/messages/*.server.ts`, `fns.ts`, `site-client.ts`: the site's side.
 - `src/features/messages/*.tsx`, `messages.css`, `use-*.ts`: the page, drawn from `@/ui` and given a `MessagesSite`; it imports nothing of the site's server, so the demo draws the very same page.
+
+## Where it runs
+
+One service, two hosts; nothing in `messages/src/` asks which. The browser and the site know it only by `MESSAGES_URL`.
+
+- **Cloudflare** (`messages/cloudflare/`): the Worker `twc-messages` (`worker.ts`) passes every request and socket to one Durable Object, `main`, which runs one container (`front.ts`, tested in `messages/test/front.test.ts` with no Cloudflare). One container on purpose: it holds every socket, so everyone hears each other without a hop, and the Postgres adapter stays for the seconds in which two overlap and for a second host on the same database.
+- It is the smallest size (`lite`: 1/16 of a processor, 256 MB; the service uses about 20 MB when quiet). A send's time is its trips to the database, not the processor: the object was placed in Chicago and the database is in Virginia, 25 ms a trip, so a statement added to `sendMessage` costs every member that. `locationHint` is a hint and counts only when the object is first made.
+- It sleeps after 10 minutes with no request and no socket, and the first request then waits about 7 seconds. The site's worker asks every minute, so with the site connected it does not sleep. A container that does not answer is a 503 `FAILED` with `Retry-After`; the front never sends a request twice (a send's `clientId` makes the page's own retry safe).
+- **A new version does not replace a running container by itself.** The front keeps a stamp of the image and settings a container was started with; when a deploy's differ it asks the old one to finish (SIGTERM, up to 10 seconds, then it is ended) and starts the new one. Requests wait meanwhile and sockets reconnect. A changed secret does the same. Cloudflare lets a busy object keep its old code for up to 5 minutes after a deploy, so look at the live page after that, not at once.
+- `DB_POOL_MAX` (1 to 20, default 2) is the instance's query connections: the image sets 6, since one instance answers everyone; Vercel starts many and keeps 2.
+- Deploy: `bun run messages:demo` first when the demo page or anything it draws changed (the build takes `messages/demo/dist` as it finds it, and an old one went live once), then `node messages/build.mjs container`, then `bunx wrangler@4.177.0 deploy --config messages/cloudflare/wrangler.jsonc` with Docker running. The secrets `DATABASE_URL` and `MESSAGES_SECRET` are set once with `wrangler secret put`; `DATABASE_URL_UNPOOLED`, where the database has a pooled address, the same way. `DEMO=on` in `wrangler.jsonc` is the demo's: the service that holds members' real messages is deployed without it and with `ALLOWED_ORIGINS` naming the site.
+- **Vercel**: `messages/build.mjs` alone, as before. Its Functions close every socket after about five minutes, which the page takes as normal; Cloudflare has no such limit.
 
 ## The site's side
 
