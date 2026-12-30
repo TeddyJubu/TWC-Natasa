@@ -38,9 +38,12 @@ import { actionsFor, conMatches, conOfMember, constellationOptions, filterRow, K
 import { useDecisions } from "./use-decisions";
 import { useNarrowerThan } from "./use-room";
 
+const TIER_LABELS: Record<Tier, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 const NOT_SIGNED_UP = "not_signed_up";
 const DRAFT = "draft";
 const MEMBER_FILTER: Option[] = [...STATUS_FILTER, { value: DRAFT, label: "Draft account" }, { value: NOT_SIGNED_UP, label: "Not signed up yet" }];
+/** The plan in effect, so approved members only: a pending profile's stored tier is the default, not a plan she has. */
+const PLAN_FILTER: Option[] = [{ value: "", label: "Any plan" }, ...TIERS.map((t) => ({ value: t, label: TIER_LABELS[t] }))];
 const NO_HOOD = " none"; // names are saved trimmed, so this is never one
 /** The card width the members table needs for its seven columns at their narrowest (measured: 927px). The admin page's
  *  reading width holds 936px at most, so the table shows on a wide window and stacked rows on anything narrower. */
@@ -57,6 +60,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const mails = useQuery(decisionMailsQuery);
   const reviews = useQuery(memberReviewHistoryQuery);
   const [status, setStatus] = React.useState("");
+  const [plan, setPlan] = React.useState("");
   const [hood, setHood] = React.useState("");
   const [con, setCon] = React.useState("");
   const decisions = useDecisions(useSetMemberStatus());
@@ -77,6 +81,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || ("draft" in m && m.draft ? DRAFT : m.status) === status)
+    && (!plan || (m.status === "approved" && m.tier === plan))
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
     && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
@@ -100,6 +105,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
       <QueryGate query={members} what="members" rows={6}>
         <div ref={room} className={cn(pad, filterRow)}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
+          <FilterSelect id="members-plan" label="Plan" value={plan} options={PLAN_FILTER} onChange={setPlan} />
           <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
             options={constellationOptions(all.map(memberCon))} />
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
@@ -313,7 +319,6 @@ export function MemberDetails({ member, name, app, actions, reviews }: {
   );
 }
 
-const TIER_LABELS: Record<Tier, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 
 /** Her tier and the Founding and Ambassador flags (0042, ruling 6): admins only, each change logged. */
 function MemberTier({ member, name }: { member: AdminMember; name: string }) {
