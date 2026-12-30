@@ -34,9 +34,9 @@ describe("pinGateNavigation", () => {
     }
   });
 
-  it("loads a link to a card on such a page (/account#headshot) without its #: with it the browser only jumps within the page, and the guard would run without end", () => {
+  it("loads a link to a card on such a page (/calendar#plans) without its #: with it the browser only jumps within the page, and the guard would run without end", () => {
     rememberPinless(true);
-    for (const [href, loads] of [["/account#headshot", "/account"], ["/events?tab=past#list", "/events?tab=past"]]) {
+    for (const [href, loads] of [["/calendar#plans", "/calendar"], ["/events?tab=past#list", "/events?tab=past"]]) {
       expect((thrown(go(href!)) as { options?: object }).options).toMatchObject({ href: loads, reloadDocument: true });
     }
   });
@@ -48,6 +48,6 @@ describe("pinGateNavigation", () => {
 
   it("lets her move between the open home's pages and the pages the PIN leaves open", () => {
     rememberPinless(true);
-    for (const href of ["/", "/constellations", "/join?area=queens", "/auth", "/contact", "/f/some-form"]) expect(thrown(go(href)), href).toBeUndefined();
+    for (const href of ["/", "/constellations", "/join?area=queens", "/auth", "/contact", "/f/some-form", "/account#headshot", "/account/billing"]) expect(thrown(go(href)), href).toBeUndefined();
   });
 });

@@ -597,7 +597,7 @@ describe("the built server", () => {
   // src/start.ts carries its status and code too, through the real serializer.
   it("answers a signed-out call to a member function with the refusal's sentence, status and code", async () => {
     const built = readFileSync(new URL("../dist/server/server.js", import.meta.url), "utf8");
-    const id = built.match(/"([0-9a-f]{64})":\s*\{\s*functionName:\s*"ownProfileFn_createServerFn_handler"/)?.[1];
+    const id = built.match(/"([0-9a-f]{64})":\s*\{\s*functionName:\s*"directoryFn_createServerFn_handler"/)?.[1];
     expect(id).toBeDefined();
     const response = await request(server, `/_serverFn/${id}`, { headers: SERVER_FN });
     expect(response.headers.get("x-tss-serialized")).toBe("true");
@@ -642,7 +642,7 @@ describe("the built server behind the preview PIN", () => {
   it("stands in front of static files, media, the API and server functions", async () => {
     expect((await request(server, "/robots.txt")).status).toBe(401);
     expect((await request(server, "/calendar.ics")).status).toBe(401); // the public feed is the preview's, like its pages (A-33)
-    expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(401);
+    expect((await request(server, "/media/roster/nobody.webp")).status).toBe(401);
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
     // The visitors' directory's six members (2026-12-21) are asked for by a function the PIN keeps shut, as it keeps the page.
     expect((await request(server, "/_serverFn/open-directoryPreviewFn", { headers: SERVER_FN })).status).toBe(401);

@@ -249,11 +249,11 @@ describe("security headers", () => {
     await run(securityHeadersMiddleware, new Request("https://example.com/"), "router", new Response("ok"), seen);
     // A page also gets the site's origin, APP_URL, for its canonicals (src/app/site-url.ts, audit A-20), whether the
     // PIN is on (src/app/site-preview.ts), read per request, so unsetting SITE_PIN needs no rebuild, and whether Google
-    // sign-in is configured (src/app/google-sign-in.ts, PUB-10).
+    // sign-in is configured (src/app/google-sign-in.ts, PUB-10). While the PIN is on, a request without its cookie is `pinless`.
     expect(seen).toEqual([
       { context: { nonce: undefined, page: {} } },
       { context: { nonce: undefined, page: {}, site: "https://club.test", preview: false, google: false, pinless: false } },
-      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true, google: true, pinless: false } },
+      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true, google: true, pinless: true } },
     ]);
     vi.unstubAllEnvs();
   });

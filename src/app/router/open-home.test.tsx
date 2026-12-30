@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The open home (PIN_COMING_SOON=home) under the app's own router: a visitor without the PIN reads the real home page
-// and /constellations, and the browser asks the server nothing they would ask (the roster, the program, who is looking),
-// so no member, portrait or name reaches her. A PIN holder's same page asks as always.
+// and /constellations, and the browser asks the server nothing of what the PIN keeps shut (the roster, the program), only
+// who is looking, so no member, portrait or name reaches her. A PIN holder's same page asks as always.
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeApp, openApp, quietConsole, server } from "@/test/app-router";
@@ -26,7 +26,7 @@ afterEach(async () => {
   rememberPinless(undefined);
 });
 
-const askedForMembers = () => server.count("rosterFn") + server.count("viewerFn") + server.count("calEventsFn");
+const askedForMembers = () => server.count("rosterFn") + server.count("calEventsFn");
 
 describe("the open home", () => {
   for (const path of ["/", "/constellations"]) {
@@ -59,6 +59,14 @@ describe("the open home", () => {
       }
     });
   }
+
+  it("a member signed in without the PIN has her Account link on it, and still no member's name", async () => {
+    rememberPinless(true);
+    await openApp("/");
+    expect(await screen.findByRole("link", { name: "Account" })).toBeTruthy();
+    expect(askedForMembers()).toBe(0);
+    expect(document.body.textContent).not.toContain(MEMBER.name);
+  });
 
   it("a PIN holder's home asks for the roster as always, and shows its members", async () => {
     rememberPinless(false);
