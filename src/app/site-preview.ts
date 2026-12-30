@@ -36,9 +36,9 @@ export function rememberPinless(value: unknown): void {
 }
 
 /**
- * True on a page the open home lets a visitor without the PIN read (PIN_COMING_SOON=home: `/` and `/constellations`,
- * src/server/config.ts). Then the page asks the server for nothing behind the PIN (the roster, the program, who is
- * looking), and a link to any page the PIN keeps shut loads from the server, which answers with the PIN page
+ * True on any page the gate let through without the PIN's cookie: a form, sign-in, her account, a shared post, and the
+ * open home's two (PIN_COMING_SOON=home, src/server/config.ts). Then the page asks the server for nothing behind the PIN
+ * (the roster, the program), and a link to any page the PIN keeps shut loads from the server, which answers with the PIN page
  * (`pinGateNavigation`). False wherever nothing says so.
  */
 export function pinlessOn(): boolean {
@@ -51,7 +51,7 @@ export function pinlessOn(): boolean {
 }
 
 /**
- * The root route's guard for a visitor without the PIN on the open home: a navigation in the browser to a page the PIN
+ * The root route's guard for a visitor without the PIN: a navigation in the browser to a page the PIN
  * keeps shut becomes a full page load, so the server's gate answers it with the PIN page instead of the router drawing
  * the page from its bundle; a hover's preload of one stops before its loader asks anything (a not-found, which a preload
  * drops without a word). The open home's two pages and the pages the PIN leaves open are navigated as usual.

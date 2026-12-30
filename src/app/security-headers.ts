@@ -2,7 +2,7 @@ import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
 import { appUrl, googleSignInOn, messagesOrigins, pinOpenHome, sitePinOn } from "@/server/config";
-import { PIN_FRONT_PAGES, gatePath, isSharedPage } from "@/server/pin-open";
+import { ACCOUNT_PAGES, PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
 import { hasPinCookie } from "@/server/pin-token";
 import { isSignedInPage } from "./signed-in-pages";
 
@@ -127,10 +127,10 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   const page: PageAnswer = {};
   let result;
   try {
-    // The open home (PIN_COMING_SOON=home): a visitor without the PIN reads `/` and `/constellations` as `pinless`, so
-    // the browser asks nothing behind the PIN and sends every link to such a page through the gate (site-preview.ts).
-    // A shared post or article is the same to her, whatever the home page does.
-    const pinless = handlerType === "router" && sitePinOn() && (pinOpenHome() || isSharedPage(pathname)) && !(await hasPinCookie(request));
+    // Whoever reads a page the gate leaves open without the PIN's cookie (a form, sign-in, her account, a shared post, the
+    // open home) reads it as `pinless`, so the browser asks nothing behind the PIN and sends every link to a page the PIN
+    // keeps shut through the gate (site-preview.ts), instead of drawing that page with every call refused.
+    const pinless = handlerType === "router" && sitePinOn() && !(await hasPinCookie(request));
     result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn(), google: googleSignInOn(), pinless } : {}) } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
@@ -152,8 +152,9 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   response = withSecurityHeaders(response);
   if (isNoStore(pathname, handlerType)) response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE }, true);
   // The pages the open home lets through while the PIN is on: the same address is a PIN holder's page too, and the site
-  // is not open to search, so no cache keeps it and no crawler indexes it.
-  if (handlerType === "router" && sitePinOn() && pinOpenHome() && PIN_FRONT_PAGES.has(gatePath(pathname))) {
+  // is not open to search, so no cache keeps it and no crawler indexes it. Her account's two pages are the same.
+  const path = gatePath(pathname);
+  if (handlerType === "router" && sitePinOn() && ((pinOpenHome() && PIN_FRONT_PAGES.has(path)) || ACCOUNT_PAGES.has(path))) {
     response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE, "X-Robots-Tag": "noindex, nofollow" }, true);
   }
   return { ...result, response: isSignedInPage(pathname) || PRIVATE_PAGES.test(pathname) ? addHeaders(response, { "X-Robots-Tag": "noindex" }) : response };
