@@ -569,6 +569,20 @@ describe("/admin", () => {
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
     }, LONG_LISTS);
 
+    it("the Plan filter lists the approved members on it, never a pending one by her default tier", () => {
+      renderAdmin({ members: [
+        member("g1", "Gia Guest", { status: "approved", tier: "guest" }), member("m1", "Mia Member", { status: "approved", tier: "member" }),
+        member("p1", "Pia Pending", { status: "pending", tier: "member" }),
+      ] });
+      const all = card("All members");
+      const plan = () => within(all).getByLabelText("Plan");
+      expect(selectOptions(plan()).map((o) => o.textContent)).toEqual(["Any plan", "Guest", "Member", "Business", "Nonprofit"]);
+      chooseValue(plan(), "guest");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Gia Guest"]);
+      chooseValue(plan(), "member");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Mia Member"]);
+    }, LONG_LISTS);
+
     it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
       renderAdmin({
         applications: [
