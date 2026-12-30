@@ -121,10 +121,10 @@ describe("where the words lead", () => {
   });
 
   // A visitor gets sign-in (with `next` back to the page) on the members' pages, and while the site's PIN is on every
-  // ask that needs no account is open without it; the rest answer with the PIN page (src/app/router/open-home.test.tsx).
+  // ask that needs no account is open without it, and her own /account (2026-12-30); the rest answer with the PIN page (src/app/router/open-home.test.tsx).
   it("asks a visitor to sign in only where the page is the members', and leaves the asks open before launch", () => {
     const paths = [...new Set(hrefs.filter((href) => !href.startsWith("#")).map((href) => urlOf(href).pathname))];
     expect(paths.filter(isSignedInPage).sort()).toEqual(["/account", "/calendar", "/directory", "/feed", "/my-articles", "/rooms", "/zoom"]);
-    expect(paths.filter(isPinOpen).sort()).toEqual(["/contact", "/events/host", "/events/propose"]);
+    expect(paths.filter(isPinOpen).sort()).toEqual(["/account", "/contact", "/events/host", "/events/propose"]);
   });
 });
