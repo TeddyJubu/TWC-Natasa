@@ -10,7 +10,7 @@ import { KINDS, isNew, type Kind } from "./catalogue";
 import { notificationsView, setNotificationPref } from "./prefs.server";
 import * as texts from "./texts";
 import {
-  tellFormAnswer, tellGuestAccepted, tellGuestbookApproved, tellGuestbookWaiting, tellHeadshotDecided, tellHeadshotRequest, tellLove, tellReply,
+  tellFormAnswer, tellGuestAccepted, tellGuestRsvp, tellGuestbookApproved, tellGuestbookWaiting, tellHeadshotDecided, tellHeadshotRequest, tellLove, tellReply,
 } from "./tell.server";
 import { announceWeek, morningOf, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications, waiting } from "./summaries.server";
 import { setBookingStatus } from "@/features/admin/admin.server";
@@ -92,7 +92,7 @@ describe("while NOTIFY_NEW is off (until the owner approves the wording)", () =>
   it("marks every new kind new, so the switch covers each", () => {
     const fresh = (Object.keys(KINDS) as Kind[]).filter(isNew);
     expect(fresh.sort()).toEqual([
-      "admin.feed_report", "admin.form_answer", "admin.guest_accepted", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
+      "admin.card_missing", "admin.feed_report", "admin.form_answer", "admin.guest_accepted", "admin.guest_rsvp", "admin.headshot", "admin.job_failed", "admin.summary", "community.new_event", "community.new_member",
       "event.guest_accepted", "event.reminder", "feed.love", "feed.mention", "feed.quote", "feed.reply", "feed.reply_love", "feed.repost", "guestbook.approved", "guestbook.waiting", "headshot.decided",
     ]);
   });
@@ -171,6 +171,24 @@ describe("once NOTIFY_NEW is on", () => {
     ]);
     expect(bell(ADA)).toEqual(["admin.headshot", "admin.guest_accepted", "admin.form_answer"]);
     expect(outbox().map((m) => m.topic)).toEqual([`headshot-alert:${ANA}`, "guest-accepted:7", "guest-accepted:7", null]); // what erasing either takes back
+  });
+
+  it("a visitor's Going or Maybe: the admins once per guest and event, by email and bell; never her Can't go, and erasing her takes it back", () => {
+    const gia = { name: "Gia Guest", email: "Gia@x.test", status: "GOING", plusOnes: 2 };
+    tellGuestRsvp(db, "supper", { ...gia, status: "NOT_GOING" }, "Supper club");
+    expect(outbox()).toEqual([]);
+    tellGuestRsvp(db, "supper", gia, "Supper club");
+    tellGuestRsvp(db, "supper", { ...gia, email: "gia@x.test", status: "MAYBE" }, "Supper club");
+    expect(outbox()).toMatchObject([{ recipient: `${ADA}@x.test`, subject: "Guest RSVP: Gia Guest, Supper club" }]);
+    expect(outbox()[0]!.body).toContain("Answer: Going\nBringing: 2 guests\n");
+    expect(outbox()[0]!.body + outbox()[0]!.topic).not.toMatch(/gia@/i);
+    expect(bell(ADA)).toEqual(["admin.guest_rsvp"]);
+    tellGuestRsvp(db, "walk", gia, undefined);
+    tellGuestRsvp(db, "supper", { ...gia, name: "Hal", email: "hal@x.test" }, "Supper club");
+    expect(outbox().map((m) => m.subject).slice(1)).toEqual(["Guest RSVP: Gia Guest, an event", "Guest RSVP: Hal, Supper club"]);
+    erasePerson(db, { userId: null, email: "gia@x.test" });
+    expect(outbox().map((m) => m.subject)).toEqual(["Guest RSVP: Hal, Supper club"]);
+    expect(bell(ADA)).toEqual(["admin.guest_rsvp"]);
   });
 
   it("asks an admin once about one request: a changed headshot date moves its unread notice, another member's is its own", () => {

@@ -13,6 +13,7 @@ import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations"
 import { eventsTomorrow, upcomingListed } from "@/features/cal/cal.server";
 import { readsDirectory } from "@/server/entitlements";
 import { isGroup, type Group } from "./catalogue";
+import { tellMissingCards } from "./missing-card.server";
 import { adminSummaryMail, newEventMail, newMemberMail, reminderMail, summaryMail, type Waiting } from "./texts";
 
 type Env = Record<string, string | undefined>;
@@ -198,6 +199,7 @@ export async function sweepNotifications(db: DB, now = new Date(), env: Env = pr
   const looked = !ny.monday || await part("community week", () => announceWeek(db, now, ny.day));
   await part("daily summaries", () => sendSummaries(db, "daily", ny.day, now));
   if (ny.monday && (looked || ny.hour >= WEEK_HOUR)) await part("weekly summaries", () => sendSummaries(db, "weekly", ny.day, now));
+  await part("missing cards", () => tellMissingCards(db, now, env));
   await part("admin summary", () => sendAdminSummary(db, ny.day, now));
 }
 

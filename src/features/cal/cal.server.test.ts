@@ -768,6 +768,20 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect(mails()[1].body).not.toContain("Join:");
   });
 
+  it("tells the admins of a visitor's RSVP, once, with the event's title and never the call's link", async () => {
+    vi.stubEnv("NOTIFY_NEW", "on");
+    vi.stubEnv("ADMIN_ALERT_TO", "club@x.test");
+    try {
+      for (const status of ["GOING", "MAYBE"]) expect((await rsvpRequest(post("call", { name: "Vi", email: "Vi@x.test", status }, "198.51.100.79"), "call", db)).status).toBe(200);
+      const told = mails().filter((m) => m.recipient === "club@x.test");
+      expect(told.map((m) => m.subject)).toEqual(["Guest RSVP: Vi, Money talk"]);
+      expect(told[0].body).not.toContain("zoom.us");
+    } finally {
+      vi.stubEnv("NOTIFY_NEW", "");
+      vi.stubEnv("ADMIN_ALERT_TO", "");
+    }
+  });
+
   it("never mails a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
     answer = cal([event("daily", { location: "integrations:daily" }), call]);
     const send = async (uid: string, ip: string) => (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status: "GOING" }, ip), uid, db)).json();

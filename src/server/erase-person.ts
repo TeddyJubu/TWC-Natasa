@@ -20,6 +20,7 @@
 // club's mail itself, in Nataša's Gmail: admin Mail keeps only headers here, which go, and the mail is hers to delete there.
 import { rmSync } from "node:fs";
 import { addressesIn } from "../features/mail/club.ts";
+import { guestRsvpPrefix } from "../features/notifications/guest-topic.ts";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
@@ -126,6 +127,9 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
       mine(`delete from ${mail} where ${topic} = 'new-member:' || :id`);
       // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.
       mine(`delete from ${mail} where ${topic} = 'headshot-alert:' || :id`);
+      // The admins' notices that she RSVP'd as a visitor (by a hash of her address) and that she has saved no card name her.
+      if (address !== null) db.prepare(`delete from ${mail} where substr(${topic}, 1, length(?1)) = ?1`).run(guestRsvpPrefix(address));
+      mine(`delete from ${mail} where ${topic} = 'card-missing:' || :id`);
       mine(`delete from ${mail} where ${topic} in (select 'zoom-host:' || id from zoom_hosts where user_id = :id)`);
     }
     mine("delete from guest_invitations where guest_email = :address");

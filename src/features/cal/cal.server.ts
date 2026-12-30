@@ -29,6 +29,7 @@ import { recordEventMirror } from "./notion-mirror.server";
 import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
+import { tellGuestRsvp } from "@/features/notifications/tell.server";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsOnSale, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, MAX_PLUS_ONES, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
@@ -1981,6 +1982,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     // The call's details go only by email now, with her link to change her answer (task E-15b), never in this answer.
     const confirmed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status, plusOnes: result.plusOnes });
+    tellGuestRsvp(db, uidOf(uid), { name: who.name, email: who.email, status: result.status, plusOnes: result.plusOnes }, confirmed.title);
     return { ...result, emailed: confirmed.emailed, ...(confirmed.joining ? { joining: true } : {}) };
   });
 }
@@ -2000,7 +2002,7 @@ const GUEST_LINK_GONE = "This link has been used or has expired. Your newest ema
  */
 async function confirmGuest(
   db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus; plusOnes?: number },
-): Promise<{ emailed: boolean; joining?: boolean }> {
+): Promise<{ emailed: boolean; joining?: boolean; title?: string }> {
   if (draftUids(db).has(uid)) return { emailed: false };
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
   if (!event || event.status !== "SCHEDULED" || isPast(event)) return { emailed: false };
@@ -2009,7 +2011,7 @@ async function confirmGuest(
     const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
     enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), { business, membersOnly: membersOnlyUids(db).has(uid), guests: who.plusOnes })], moveTopic(uid));
   });
-  return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim() };
+  return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim(), title: facts.title };
 }
 
 

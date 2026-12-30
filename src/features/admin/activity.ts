@@ -191,6 +191,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "billing.event_lost": return `couldn’t read again a Stripe event held while payments were off (${String(d.type)}, ${String(d.code)}); check it in Stripe’s dashboard`;
     case "billing.plan_chosen": return `chose the ${tier(d.plan)} plan`;
     case "billing.tier_source": return `let ${whose(subject)} payment set her tier`;
+    case "billing.card_missing": return `told the admins ${person(subject)} hasn’t saved a card yet`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.reconfirm_asked": return `held the start of ${whose(subject)} subscription and asked her to confirm her new price`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;

@@ -5,7 +5,7 @@
 import { EVE_DOWN_MAIL } from "@/features/eve/eve-alert.server";
 import { KINDS, isRequired, type Group, type Kind } from "@/features/notifications/catalogue";
 import {
-  adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminSummaryMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
+  adminFormAnswerMail, adminGuestAcceptedMail, adminGuestRsvpMail, cardMissingMail, adminHeadshotMail, adminSummaryMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
   headshotDecidedMail, mentionMail, messageMail, adminReportMail, newEventMail, newMemberMail, reminderMail, replyMail, summaryMail,
 } from "@/features/notifications/texts";
 import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
@@ -142,6 +142,8 @@ The Women’s Collective
     s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: TYPED_WORDS.partnership, consent: true, business: "Lima Bakery", interest: "Co-creating an event" } as never))),
     s("admin.headshot", "admin.headshot", ...pick(adminHeadshotMail(base, "Ana Lima"))),
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
+    s("admin.guest_rsvp", "admin.guest_rsvp", ...pick(adminGuestRsvpMail(base, "Gia Guest", "Supper club", "GOING", 1))),
+    s("admin.card_missing", "admin.card_missing", ...pick(cardMissingMail(base, "Ana Lima", "Member", "January 4"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),
     s("admin.feed_report", "admin.feed_report", ...pick(adminReportMail(base, "/feed?post=p1"))),
     s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Any admin can connect it again on /admin → Inbox → Mail.", undefined, true),

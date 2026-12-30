@@ -109,6 +109,26 @@ export const adminGuestAcceptedMail = (base: string, member: string, title: stri
   text: body(`A guest invited by ${member} accepted the invitation to ${title} and signed the guest waiver.`, "", `Guests: ${base}/admin/guests`),
 });
 
+/** admin.guest_rsvp: a visitor answered Going or Maybe on an event's page. `guests`: how many she brings. */
+export const adminGuestRsvpMail = (base: string, guest: string, title: string, status: "GOING" | "MAYBE", guests = 0): Mail => ({
+  subject: `Guest RSVP: ${guest}, ${title}`,
+  text: body(
+    `${guest} RSVP’d to ${title} on the event's page, without signing in.`, "",
+    `Answer: ${status === "GOING" ? "Going" : "Maybe"}`, ...(guests ? [`Bringing: ${guests} ${guests === 1 ? "guest" : "guests"}`] : []), "",
+    `See who's coming: ${base}/admin/events`,
+  ),
+});
+
+/** admin.card_missing: an approved member chose a paid plan and has saved no card. */
+export const cardMissingMail = (base: string, member: string, plan: string, approved: string): Mail => ({
+  subject: `No card saved yet: ${member}`,
+  text: body(
+    `${member} was approved on ${approved} for the ${plan} plan and hasn't saved a card yet.`, "",
+    "Until she does, she stays on Guest and nothing is charged. She saves it on her Billing page:", `${base}/account/billing`, "",
+    `Open All members: ${base}/admin/members`,
+  ),
+});
+
 /** admin.form_answer: someone answered one of the club's forms. */
 export const adminFormAnswerMail = (base: string, form: string, formId: string): Mail => ({
   subject: `New answer: ${form}`,

@@ -5,9 +5,10 @@ import type { DB } from "@/server/db";
 import { appUrl } from "@/server/config";
 import { firstName, notify, notifyAdmins, notifyBell, oneLine } from "@/server/notify";
 import {
-  adminFormAnswerMail, adminGuestAcceptedMail, adminHeadshotMail, adminReportMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
+  adminFormAnswerMail, adminGuestAcceptedMail, adminGuestRsvpMail, adminHeadshotMail, adminReportMail, guestAcceptedMail, guestbookApprovedMail, guestbookWaitingMail,
   headshotDecidedMail, mentionMail, replyMail,
 } from "./texts";
+import { guestRsvpTopic } from "./guest-topic";
 
 type Person = { id: string; email: string; name: string };
 /** An account's address and the name on her profile (else her account's). */
@@ -124,6 +125,21 @@ export function tellGuestAccepted(db: DB, invited: { id: string; member_id: stri
   const topic = `guest-accepted:${invited.id}`;
   notify(db, { kind: "event.guest_accepted", to: member.email, userId: member.id, person: firstName(invited.guest_name), topic, ...guestAcceptedMail(appUrl(), firstName(member.name), firstName(invited.guest_name), event) }, now);
   notifyAdmins(db, { kind: "admin.guest_accepted", topic, ...adminGuestAcceptedMail(appUrl(), oneLine(member.name) || "a member", event) }, now);
+}
+
+/**
+ * A visitor answered Going or Maybe on an event's page: the admins are told once per guest and event, however often she
+ * changes her answer (while the outbox keeps the first notice, 30 days). Never throws: her seat is already taken in Cal.
+ */
+export function tellGuestRsvp(db: DB, eventUid: string, guest: { name: string; email: string; status: string; plusOnes?: number }, title: string | undefined, now?: number): void {
+  if (guest.status !== "GOING" && guest.status !== "MAYBE") return;
+  try {
+    const topic = guestRsvpTopic(guest.email, eventUid);
+    if (db.prepare("select 1 from outbox where topic = ? union all select 1 from notifications where ref = ? limit 1").get(topic, topic)) return;
+    notifyAdmins(db, { kind: "admin.guest_rsvp", topic, ...adminGuestRsvpMail(appUrl(), oneLine(guest.name), oneLine(title ?? "") || "an event", guest.status, guest.plusOnes) }, now);
+  } catch (error) {
+    console.error("[cal] guest RSVP alert:", (error as Error | null)?.name ?? "error");
+  }
 }
 
 /** Someone answered a custom form: the admins are told. */
