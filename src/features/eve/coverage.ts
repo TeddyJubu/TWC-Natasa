@@ -26,6 +26,7 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   // switch_automation_off always sends `on: false` (switching one ON is never Eve's), stop_automation_run stops one run.
   "features/automations/automations.server.ts#memberChoices": "The People tab's name search for adding members by hand; Eve has no enrolment to make, so no picker to fill.",
   "features/automations/automations.server.ts#enrollMembers": "Adding members to a manual automation emails each of them; it stays the admin's own act of sending, never one Eve prepares.",
+  "features/automations/automations.server.ts#previewAutomationEmail": "Draws the email being written in the mail's own layout for the builder's preview; it reads nothing of any member and sends nothing, so Eve (whose cards print the words) has no use for it.",
   "features/automations/automations.server.ts#sendTestEmail": "Sends the email being drawn, saved or not, to the admin's own address; it belongs to the builder in her own browser.",
   // Eve's own machinery.
   "features/eve/eve.server.ts#proxyEve": "The admin's chat with Eve itself.",

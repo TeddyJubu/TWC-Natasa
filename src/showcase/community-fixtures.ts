@@ -25,7 +25,7 @@ const priyaS: FeedAuthor = { name: "Priya Shah", line: "Bookkeeper", area: "West
 const odette: FeedAuthor = { name: "Odette Lane", line: "", area: "North Brooklyn" };
 
 const post = (p: Partial<FeedPost> & Pick<FeedPost, "id" | "body" | "author">): FeedPost => ({
-  kind: "update", createdAt: hoursAgo(3), photos: [], replies: [], canDelete: false, loves: 0, loved: false, lovedBy: [], reposts: 0, reposted: false, saved: false, mine: false, ...p,
+  kind: "update", createdAt: hoursAgo(3), photos: [], replies: [], canDelete: false, loves: 0, loved: false, lovedBy: [], reposts: 0, reposted: false, saved: false, mine: false, audience: "area", ...p,
 });
 
 /** One post in each state a member meets: words only, liked, with photos (one to four), with a folded thread, her own (she may

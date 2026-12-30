@@ -138,8 +138,8 @@ function FeedPage() {
   const reaches = React.useRef<Feed["to"] | undefined>(undefined);
   if (head) reaches.current = head.to;
   const who = { name, image: own?.avatarUrl };
-  // A post stays in its writer's constellation (src/server/reach.ts); an admin reads every one.
-  const lede = `News, questions and offers from ${viewer.data?.admin ? "every" : "your"} constellation.`;
+  // A post goes where its writer chose (src/server/reach.ts); an admin reads every one.
+  const lede = viewer.data?.admin ? "News, questions and offers from every constellation." : "News, questions and offers from your constellation, and what others share with all of TWC.";
 
   // A reported post waits for an admin: its filter is there while one does, and while she is on it.
   const reported = head?.reported ?? 0;
@@ -281,8 +281,8 @@ function FeedPage() {
 function Compose({ to, hood, who }: { to: Feed["to"] | undefined; hood: string | null; who: React.ComponentProps<typeof Composer>["who"] }) {
   return (
     <Composer to={to} who={who} nowhere={<Notice className="text-sm">
-      {hood ? <p>Posts stay in the writer’s constellation, and {hood} isn’t in one of the five yet.</p>
-        : <p>Posts stay in the writer’s constellation. <TextLink to="/account" hash="where">Choose your neighborhood</TextLink> to read and write yours.</p>}
+      {hood ? <p>Posts go to the writer’s constellation, and {hood} isn’t in one of the five yet.</p>
+        : <p>Posts go to the writer’s constellation. <TextLink to="/account" hash="where">Choose your neighborhood</TextLink> to read and write yours.</p>}
     </Notice>} />
   );
 }
@@ -293,7 +293,7 @@ function SharedPost({ query, children }: { query: { data?: Post; isError: boolea
   return (
     <section aria-label="The post you opened" className="air-feed-shared">
       <p className="air-feed-shared-h"><span className="twc-eyebrow">The post you opened</span><TextLink look="tool" to="/feed">Just the feed →</TextLink></p>
-      {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or it belongs to another constellation.</Empty>
+      {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or its writer shares it with another constellation.</Empty>
         : query.data ? children(query.data)
           : query.isError ? <LoadError message="We couldn’t load that post right now." error={query.error} onRetry={() => query.refetch()} />
             : <Skeleton shape="post" count={1} label="Loading the post…" />}

@@ -1,6 +1,6 @@
 // Who reads whom by constellation (reach.ts; owner's request, 2026-12-24), through every read and write that names a member
 // or a post: a free (guest) member reads her own constellation, every paid plan and admins all five, and a post stays in its
-// writer's constellation on every plan.
+// writer's constellation on every plan unless she shares it wider (src/features/feed/audience.test.ts).
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

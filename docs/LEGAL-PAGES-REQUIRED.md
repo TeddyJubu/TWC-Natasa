@@ -90,6 +90,14 @@ come off without them.
       her device. A push is encrypted to her device and says only "You have a new notification from The Women’s
       Collective" with a link to a page of the site, never a name, a message or an event; one waiting to go is kept at
       most a day.
+    - **Private messages** (`docs/agents/messages.md`; only once the owner turns them on): the words two members
+      write to each other, when, which of them has read what, and whether either blocked the other, kept by a separate
+      service (`messages/`) that **Vercel** hosts with a database at **Neon**. The service holds account ids only: never a
+      name, an address, a photo or a plan. A conversation is kept until either member's account is deleted, and then
+      erased for both at once, or by an hourly comparison when the service did not answer. Neither the club's admins nor
+      Eve can read a conversation. A member can report one message she received: that message, her reason and her name go
+      to the club's inbox, like a contact message. An unread message is told to its reader in an email and on her bell that
+      say only who wrote and never what; her choice is "Someone wrote to you" (Account → Notifications).
     - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
       messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how

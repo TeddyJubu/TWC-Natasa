@@ -13,7 +13,7 @@ import { removeMessage } from "@/features/admin/remove-message.server";
 import { NO_PHOTO, photoTarget, removeMemberPhoto } from "@/features/admin/member-photo.server";
 import { adminRegistered2026, boughtBy, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
 import { formatCents } from "@/features/cal/types";
-import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
+import { inboxForEve, inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
 import { closedMessage } from "@/features/forms-state/forms-state.server";
 import { LINK_PLACEHOLDER } from "@/features/member-links/link-email";
@@ -268,10 +268,10 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
       keys: ["id"],
       describe: ({ db }, i) => {
         const message = db.prepare("select * from inbox_messages where id = ?").get(idOf(i.id, "message")) as
-          | (EventFacts & { kind: string; name: string; email: string; message: string; status: string; created_at: string }) | undefined;
+          | (EventFacts & { kind: string; topic: string | null; name: string; email: string; message: string; status: string; created_at: string }) | undefined;
         if (!message) throw missing("message");
         return card(`Message (${message.kind}) from ${who(message.name, message.email)}, ${day(message.created_at)}`, [
-          { label: "Message", before: inboxText(message), after: "Deleted" }, { label: "Status", after: message.status },
+          { label: "Message", before: inboxText(inboxForEve(message)), after: "Deleted" }, { label: "Status", after: message.status },
         ], { notes: ["It can’t be restored."] });
       },
     },

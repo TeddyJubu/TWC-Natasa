@@ -55,9 +55,11 @@ describe("/my-articles", () => {
   it("keeps the page she is on when reading it again fails", async () => {
     search.mockReturnValue({} as never);
     fake.results = [new Error("offline"), new Error("offline"), new Error("offline"), new Error("offline")];
-    const { queryClient } = renderWithQueries(<Page />, seed);
+    // Her profile is in hand too: asked for, it would take one of the four failures, and the list be answered with nothing.
+    const { queryClient } = renderWithQueries(<Page />, [...seed, [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 7 }, avatarUrl: undefined, hasApplication: true }]]);
     await act(async () => { await queryClient.refetchQueries({ queryKey: ["viewer"] }); await queryClient.refetchQueries({ queryKey: ["articles", "mine"] }); });
     expect(queryClient.getQueryState(["viewer"])!.status).toBe("error");
+    expect(queryClient.getQueryState(["articles", "mine"])!.status).toBe("error");
     expect(screen.getByRole("button", { name: "Write an article" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     fake.reset();

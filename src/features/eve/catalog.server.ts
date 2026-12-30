@@ -2,6 +2,7 @@
 // validation rule still apply. A "read" answers Eve directly. A "write" only ever becomes a proposal the admin confirms.
 import type { Ctx } from "@/server/context.server";
 import * as admin from "@/features/admin/admin.server";
+import { inboxForEve } from "@/features/contact/inbox-kinds";
 import * as cal from "@/features/cal/cal.server";
 import { formatCents, ticketsOnSale } from "@/features/cal/types";
 import { feed, deletePost, deleteReply } from "@/features/feed/feed.server";
@@ -258,7 +259,7 @@ const OPERATIONS: Record<string, EveOperation> = {
   get_today_brief: read("today", "Show today's brief: what waits on the admin (the applications, messages, reviews, headshot and Zoom requests behind Home's counts, longest first), the events in the next 7 New York days with how many are going, and what went wrong (emails that failed, billing jobs that gave up, members past due)", "{}", (c) => todayBrief(c)),
 
   // Inbox
-  list_inbox: read("inbox", "List inbox messages", "{}", (c) => admin.adminInbox(c)),
+  list_inbox: read("inbox", "List inbox messages", "{}", (c) => admin.adminInbox(c).map(inboxForEve)),
   archive_message: write("inbox", "Archive an inbox message", `{ id }`, (c, i) => admin.archiveMessage(c, i)),
 
   // Neighborhoods

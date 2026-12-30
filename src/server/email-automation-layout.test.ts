@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { ARTS, headlineOf, HOODS } from "./email-hoods";
+import { STEP_SYMBOLS } from "./email-automation-layout";
 import { ART_KEYS } from "@/features/automations/art";
 import { emailHtml, readLook, wearsLogo } from "./email-layout";
 import { CONSTELLATION_COLOURS } from "@/features/mail/senders";
@@ -97,8 +98,43 @@ describe("the automation emails' designed layout", () => {
     expect(readLook({ kind: "automation.email", hood: "sb" })).toEqual({ kind: "automation.email" });
   });
   it("has a picture file for every hood and art", () => {
-    const files = [...Object.values(HOODS).flatMap((h) => [h.nameImage, h.seal]), ...Object.values(ARTS).map((a) => a.file), "logo-white.png", "star-divider.png"];
+    const files = [...Object.values(HOODS).flatMap((h) => [h.nameImage, h.seal]), ...Object.values(ARTS).map((a) => a.file), ...STEP_SYMBOLS, "logo-white.png", "star-divider.png"];
     for (const f of files) expect(existsSync(join(process.cwd(), "public/email", f)), f).toBe(true);
     expect(Object.keys(ARTS).sort()).toEqual([...ART_KEYS].sort());
+  });
+
+  describe("a numbered list of steps and a closing line", () => {
+    const welcome = "Hi Ana,\n\nThree small things make it yours:\n\n1. Add your photo. Until you do, members see your initials.\n2. Fill in your Lexicon, your page in the friendship book.\n3. Turn on “Show me in the member directory”, then save.\n\nOpen my profile: https://club.test/account\n\nWe’re so glad you’re here.\n\nThe Women’s Collective\n";
+    const out = emailHtml({ to: "ana@example.test", subject: "Your profile is active: three things to do first", text: welcome, look: look({ hood: "nb" }) });
+    it("draws each numbered line as a row with its number, a bold opening phrase and its small picture, the words unchanged", () => {
+      for (const f of STEP_SYMBOLS) expect(out).toContain(`/email/${f}`);
+      expect(out).toMatch(/>1<\/td>/);
+      expect(out).toMatch(/>3<\/td>/);
+      expect(out).toContain("<b>Add your photo.</b> Until you do, members see your initials.");
+      expect(out).toContain("<b>Fill in your Lexicon,</b> your page in the friendship book.");
+      expect(out).toContain("<b>Turn on “Show me in the member directory”,</b> then save.");
+      expect(out).not.toContain("1. Add your photo");
+    });
+    it("draws a line that is not a counted list, or has too few lines, as the plain lines it is", () => {
+      const plain = (t: string) => emailHtml({ to: "ana@example.test", subject: "Hello", text: `Hi Ana,\n\n${t}\n\nThe Women’s Collective\n`, look: look() });
+      expect(plain("1. Only one")).toContain("1. Only one");
+      expect(plain("1. One\n3. Three")).toContain("1. One<br>3. Three");
+      expect(plain("1. One\n2. Two")).not.toContain("1. One<br>");
+      expect(plain("1. One\n2. Two")).not.toContain("symbol-star-map.png");
+    });
+    it("draws a fourth step without a picture", () => {
+      const four = emailHtml({ to: "ana@example.test", subject: "Hello", text: "Hi Ana,\n\n1. A.\n2. B.\n3. C.\n4. Dee, e.\n\nThe Women’s Collective\n", look: look() });
+      expect(four.match(/<img src="[^"]*symbol-/g)).toHaveLength(3);
+      expect(four).toContain("<b>Dee,</b> e.");
+    });
+    it("draws a short last sentence of a letter that has said its piece as the large italic closing line, and nothing else", () => {
+      expect(out).toMatch(/font-style:italic;font-size:34px[^>]*>We’re so glad you’re here\.<\/p>/);
+      const short = emailHtml({ to: "ana@example.test", subject: "Hello", text: "Hi Ana,\n\nThanks for coming.\n\nThe Women’s Collective\n", look: look() });
+      expect(short).not.toContain("font-size:34px");
+      const placeholder = emailHtml({ to: "ana@example.test", subject: "Hello", text: "Hi Ana,\n\n[Your message]\n\nThe Women’s Collective\n", look: look() });
+      expect(placeholder).not.toContain("font-size:34px");
+      const long = emailHtml({ to: "ana@example.test", subject: "Hello", text: "Hi Ana,\n\nOne.\n\nTwo.\n\nThis closing sentence is much longer than a closing line may be.\n\nThe Women’s Collective\n", look: look() });
+      expect(long).not.toContain("font-size:34px");
+    });
   });
 });

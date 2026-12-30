@@ -37,12 +37,12 @@ const author = (name: string, slug?: string) => ({ name, line: "Baker, Little Lo
 const POSTS = [
   {
     id: "p1", kind: "offer", body: "Wholesale is open again.", createdAt: new Date().toISOString(), author: author("Yuna Park", "yuna-park-12"),
-    photos: [{ url: "/media/feed/u2/p1-1.jpg", alt: "Loaves on a shelf" }], loves: 23, loved: false, lovedBy: ["Lucía Ferreira", "Aiko Tanaka"],
+    photos: [{ url: "/media/feed/u2/p1-1.jpg", alt: "Loaves on a shelf" }], loves: 23, loved: false, audience: "area", lovedBy: ["Lucía Ferreira", "Aiko Tanaka"],
     replies: [], canDelete: false,
   },
   {
     id: "p2", kind: "ask", body: "Who makes bud vases?", createdAt: new Date().toISOString(), author: author("Rosa"),
-    photos: [], loves: 0, loved: false, lovedBy: [],
+    photos: [], audience: "area", loves: 0, loved: false, lovedBy: [],
     replies: [{ id: "r1", author: author("Claire"), body: "Tagging Rosa", createdAt: new Date().toISOString(), canDelete: false }], canDelete: true, mine: true,
   },
 ];
@@ -75,8 +75,8 @@ describe("/feed", () => {
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed."]);
     expect(headingSkips(container)).toEqual([]);
     expect(container.querySelector(".twc-phd .twc-eyebrow")!.textContent).toBe("Western Queens · Live");
-    // A post stays in its writer's constellation (src/server/reach.ts); the composer names it.
-    expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from your constellation.");
+    // A post goes to its writer's constellation unless she says otherwise (src/server/reach.ts); the composer names it.
+    expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from your constellation, and what others share with all of TWC.");
     expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
     expect(within(container.querySelector<HTMLElement>(".twc-phd")!).getByText("14 new this week")).toBeTruthy();
     const pass = screen.getByRole("region", { name: "Your member pass" });
@@ -96,10 +96,10 @@ describe("/feed", () => {
     renderWithQueries(<Page />, [...rest(), own(null), ...reaching(null, null)]);
     expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
     const link = screen.getByRole("link", { name: "Choose your neighborhood" });
-    expect(link.closest("p")!.textContent).toBe("Posts stay in the writer’s constellation. Choose your neighborhood to read and write yours.");
+    expect(link.closest("p")!.textContent).toBe("Posts go to the writer’s constellation. Choose your neighborhood to read and write yours.");
     cleanup();
     renderWithQueries(<Page />, [...rest(), own("Yonkers"), ...reaching(null, "Yonkers")]); // a neighborhood outside the five
-    expect(screen.getByText("Posts stay in the writer’s constellation, and Yonkers isn’t in one of the five yet.")).toBeTruthy();
+    expect(screen.getByText("Posts go to the writer’s constellation, and Yonkers isn’t in one of the five yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
   });
 
@@ -112,7 +112,7 @@ describe("/feed", () => {
 
   it("offers Delete on her own post's menu and Report on another member's", async () => {
     renderWithQueries(<Page />, seed());
-    expect(await menuOf(/^Ask from Rosa/)).toEqual(["Delete post"]);
+    expect(await menuOf(/^Ask from Rosa/)).toEqual(["Who can see this", "Delete post"]);
     cleanup();
     renderWithQueries(<Page />, seed());
     expect(await menuOf(/^Offer from Yuna Park/)).toEqual(["Report post"]);
@@ -132,6 +132,81 @@ describe("/feed", () => {
       expect(await screen.findByText("Reposted to your constellation")).toBeTruthy();
       expect(fake.calls).toContainEqual(["repostFn", { postId: "p1", on: true }]);
       expect(await within(post(/^Offer from Yuna/)).findByRole("button", { name: "Reposted, 3" })).toBeTruthy();
+    });
+
+    it("says only Reposted of one that is every member's, whose writer may be in another constellation", async () => {
+      renderWithQueries(<Page />, list([{ ...more, audience: "members" }]));
+      expect(post(/^Offer from Yuna/).textContent).toContain("Who can see it: All of TWC");
+      fireEvent.click(within(post(/^Offer from Yuna/)).getByRole("button", { name: "Repost, 2" }));
+      fake.results = [{ reposts: 3, reposted: true }];
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Repost" }));
+      expect(await screen.findByRole("button", { name: "Reposted, 3" })).toBeTruthy();
+      expect(screen.queryByText("Reposted to your constellation")).toBeNull();
+    });
+
+    describe("who can see it (Natasa's request, 2026-12-23)", () => {
+      const who = () => screen.getByRole("button", { name: /^Who can see it: / });
+      const pick = async (name: RegExp) => { fireEvent.click(who()); fireEvent.click(await screen.findByRole("menuitemradio", { name })); };
+      const sent = () => fake.calls.filter(([path]) => path === "/api/feed").map(([, form]) => (form as FormData).get("audience"));
+
+      it("is her constellation in the composer until she picks another, says so when that is anyone, and goes back after the post", async () => {
+        renderWithQueries(<Page />, seed());
+        expect(who().textContent).toBe("Western Queens");
+        fireEvent.click(who());
+        expect((await screen.findAllByRole("menuitemradio")).map((i) => [i.textContent, i.getAttribute("aria-checked")])).toEqual([
+          ["Western QueensMembers of your constellation only.", "true"], ["All of TWCEvery member, in all five constellations.", "false"],
+          ["Anyone with the linkPeople outside the Collective too, without signing in. Made for sharing.", "false"],
+        ]);
+        fireEvent.click(screen.getByRole("menuitemradio", { name: /^Anyone with the link/ }));
+        const field = await screen.findByRole("textbox", { name: "Post to anyone with the link" });
+        expect(screen.getByText(/^Anyone with the link can read this post, with your name and photos/)).toBeTruthy();
+        fireEvent.change(field, { target: { value: "Hello all" } });
+        fake.results = [{ id: "p3" }, page];
+        fireEvent.click(screen.getByRole("button", { name: "Post" }));
+        expect(await screen.findByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
+        expect(sent()).toEqual(["public"]);
+      });
+
+      it("offers an admin with no constellation every member or anyone", async () => {
+        renderWithQueries(<Page />, [...rest({ signedIn: true, member: false, admin: true }), own(null), ...reaching("everyone", null)]);
+        expect(who().textContent).toBe("All of TWC");
+        await pick(/^Anyone/);
+        expect(await screen.findByRole("textbox", { name: "Post to anyone with the link" })).toBeTruthy();
+      });
+
+      it("changes on her own post from its menu, and its Share then leads to the public page", async () => {
+        renderWithQueries(<Page />, list([mineToo]));
+        const mine = () => post(/^Update from Rosa/);
+        fireEvent.click(within(mine()).getByRole("button", { name: "Share" }));
+        expect((await screen.findByRole("dialog", { name: "Share", hidden: true })).textContent).toContain("choose “Who can see this” in its menu");
+        fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+        await menuOf(/^Update from Rosa/);
+        choose("Who can see this");
+        const box = await screen.findByRole("dialog", { name: "Who can see this post" });
+        expect(within(box).getByRole<HTMLInputElement>("radio", { name: /^Western Queens/ }).checked).toBe(true);
+        fireEvent.click(within(box).getByRole("radio", { name: /^Anyone with the link/ }));
+        expect(within(box).getByRole("status").textContent).toMatch(/^Anyone with the link can read this post/);
+        fake.results = [{ ...mineToo, audience: "public" }];
+        fireEvent.click(within(box).getByRole("button", { name: "Save" }));
+        expect(await screen.findByText(/^Saved\. Anyone with the link can read it now/)).toBeTruthy();
+        expect(fake.calls).toContainEqual(["setAudienceFn", { id: "p2", audience: "public" }]);
+        await waitFor(() => expect(mine().textContent).toContain("Who can see it: Public"));
+        fireEvent.click(within(mine()).getByRole("button", { name: "Share" }));
+        const share = await screen.findByRole("dialog", { name: "Share", hidden: true });
+        expect(share.textContent).toContain("Anyone with this link can open it, signed in or not.");
+        expect(decodeURIComponent(within(share).getByRole("link", { name: /^Facebook/, hidden: true }).getAttribute("href")!)).toMatch(/\/posts\/p2$/);
+      });
+
+      it("keeps the dialog open with the server's word when it is refused", async () => {
+        renderWithQueries(<Page />, list([mineToo]));
+        await menuOf(/^Update from Rosa/);
+        choose("Who can see this");
+        const box = await screen.findByRole("dialog", { name: "Who can see this post" });
+        fireEvent.click(within(box).getByRole("radio", { name: /^All of TWC/ }));
+        fake.results = [new Refusal("Posting comes with Member.", 403, "TIER_LOCKED")];
+        fireEvent.click(within(box).getByRole("button", { name: "Save" }));
+        expect((await within(box).findByRole("alert")).textContent).toContain("Posting comes with Member.");
+      });
     });
 
     it("says who passed a post on", () => {
@@ -450,7 +525,7 @@ describe("/feed", () => {
     const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your draft" });
     expect(draft.value).toBe("Hello");
     expect(screen.getByRole("textbox", { name: /Describe photo 1/ })).toBeTruthy();
-    expect(screen.getByText(/^Posts stay in the writer’s constellation/)).toBeTruthy();
+    expect(screen.getByText(/^Posts go to the writer’s constellation/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
     const sent = () => fake.calls.filter(([path]) => path === "/api/feed").length;
     fireEvent.submit(draft.closest("form")!); // Enter in a photo's description

@@ -221,7 +221,8 @@ test("the steps with the keyboard alone: one added with +, written, moved, and t
   await admin.keyboard.type("Hello");
   await admin.getByRole("textbox", { name: "Words" }).focus();
   await admin.keyboard.type("So glad you’re here.");
-  await expect(admin.getByRole("figure", { name: "What she’ll see" })).toContainText("So glad you’re here.");
+  // What she'll see is the mail itself, drawn by the server a moment after she stops typing.
+  await expect(admin.getByRole("figure", { name: "What she’ll see" }).frameLocator("iframe").getByText("So glad you’re here.")).toBeVisible();
   await press("Escape");
   await expect(step(admin, 2)).toBeFocused();
   await admin.getByRole("button", { name: "Add a step after the start" }).focus();
@@ -245,6 +246,29 @@ test("the steps with the keyboard alone: one added with +, written, moved, and t
   await expect.poll(async () => (await stepNames(admin))[1]).toBe("Step 2, Wait: Wait 1 day");
   await admin.getByRole("button", { name: "Save", exact: true }).click();
   await expect(admin.getByText("All changes saved.")).toBeVisible();
+});
+
+test("an email's preview is the mail itself, drawn in the layout it is sent in, in the reader's own area, its pictures loading", async () => {
+  await go(admin, "/admin/automations");
+  await create(admin, /^Welcome new members/);
+  await step(admin, 2).click();
+  const dialog = admin.getByRole("dialog", { name: "Write the email" });
+  const mail = dialog.frameLocator("iframe[title='The email, drawn as it is sent']");
+  // A reader with no single area: the black banner, the headline, the picture the welcome has, no seal.
+  await expect(mail.getByRole("heading", { level: 1 })).toContainText("Welcome, Maya");
+  await expect(mail.locator("img[src^='/email/logo-white.png']")).toHaveCount(1);
+  await expect(mail.locator("img[src*='/email/seal-']")).toHaveCount(0);
+  const loaded = (selector: string) => mail.locator(selector).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0);
+  await expect.poll(() => loaded("img[src^='/email/art-map-three.png']")).toBe(true);
+  // Western Queens: its band, name and seal, and the picture of its seal loads too.
+  await dialog.getByRole("combobox", { name: "Reader lives in" }).click();
+  await admin.getByRole("option", { name: "Western Queens" }).click();
+  await expect(mail.getByText("LYRA")).toBeVisible();
+  await expect.poll(() => loaded("img[src^='/email/seal-western-queens.png']")).toBe(true);
+  // On a computer the frame is as wide as the mail, so the column scrolls across it.
+  await dialog.getByRole("combobox", { name: "Seen on" }).click();
+  await admin.getByRole("option", { name: "A computer" }).click();
+  await expect.poll(() => dialog.locator(".aut-mail-frame iframe").evaluate((f) => f.getBoundingClientRect().width)).toBe(640);
 });
 
 test("an admin draws an automation with the mouse: steps dragged in, a card moved, arrows drawn, one removed and undone", async () => {

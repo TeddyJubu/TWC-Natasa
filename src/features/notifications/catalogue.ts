@@ -49,19 +49,19 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
   security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false, push: null },
   decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
   payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations, refunds and donation thank-yous.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
-  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
-    aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
+  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages from other members.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
+    aboutWithNew: "Coffee requests, introductions, messages from other members and Guestbook notes waiting for you." },
   replies: { label: "Replies", about: "Replies, loves, reposts and mentions on the feed, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
   events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to, and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that answer are always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer, your headshot request and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that Zoom answer are always emailed." },
   community: { label: "Community", about: "This week’s Lexicon question, the Monday email and the club’s welcome and follow-up emails.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
     aboutWithNew: "This week’s Lexicon question, the Monday email, the club’s welcome and follow-up emails, and new members and events in your constellation in one weekly summary." },
   admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers, requests to host a Zoom and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
-    aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, requests to host a Zoom, headshot requests and guests accepting an invitation." },
+    aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, requests to host a Zoom, headshot requests, guests who RSVP to an event and guests accepting an invitation." },
   admin_messages: { label: "Messages", about: "Contact messages, partnership inquiries, event ideas and offers to host.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Contact messages, partnership inquiries, event ideas, offers to host, answers to the club’s forms and posts members report." },
   admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
-    aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, and a payment job that gave up (on the bell)." },
+    aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, an approved member who hasn’t saved a card, and a payment job that gave up (on the bell)." },
   admin_system: { label: "System", about: "Gmail disconnected, or Eve not answering.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
     aboutWithNew: "Gmail disconnected, or Eve not answering. Emails that couldn’t be sent are in the morning summary." },
   admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false, push: null },
@@ -96,6 +96,11 @@ export const KINDS = {
   "message.coffee": { group: "messages", bell: "A member would like to meet you for a coffee. The email has her note.", link: "/account" },
   "message.introduction": { group: "messages", bell: "A member introduced you to someone. The email has the details.", link: "/directory" },
   "message.lead": { group: "messages", bell: "You have a new message through your profile.", link: "/account#leads" },
+  // A private message (/messages; docs/agents/messages.md) still unread two minutes after it came, told once by the site's
+  // worker (src/features/messages/sync.server.ts) with only who wrote and a link to the conversation, never her words. Not
+  // `new`: the owner's setting MESSAGES_URL is its switch, and a member who never opens it is never told. The bell's link is
+  // the conversation's own (`Notice.link`); this one is where it falls back to.
+  "message.received": { group: "messages", bell: "A member sent you a message.", link: "/messages" },
   "community.weekly_question": { group: "community", summary: false, bell: "This week’s Lexicon question is up.", link: "/account#weekly" },
   // An email an admin wrote into one of her automations (/admin/automations): its words and its timing are hers, and her
   // switching the automation on is its approval, so it is not `new`. No bell (its line would be all it could say, and it
@@ -141,6 +146,9 @@ export const KINDS = {
   "community.new_event": { group: "community", new: true, bell: "There’s a new event in your constellation.", link: "/calendar" },
   "admin.headshot": { group: "admin_decisions", new: true, bell: "A headshot request came in.", link: "/admin/bookings" },
   "admin.guest_accepted": { group: "admin_decisions", new: true, bell: "A guest accepted a member’s invitation.", link: "/admin/guests" },
+  // A visitor answered Going or Maybe on an event's page (tellGuestRsvp), and an approved member with no card saved (missing-card.server.ts).
+  "admin.guest_rsvp": { group: "admin_decisions", new: true, bell: "A guest RSVP’d to an event.", link: "/admin/events" },
+  "admin.card_missing": { group: "admin_money", new: true, bell: "An approved member hasn’t saved a card yet.", link: "/admin/members" },
   "admin.form_answer": { group: "admin_messages", new: true, bell: "A form has a new answer.", link: "/admin/forms" },
   "admin.feed_report": { group: "admin_messages", new: true, bell: "A member reported a post on the feed.", link: "/feed" },
   "admin.job_failed": { group: "admin_money", new: true, email: false, bell: "A payment job gave up. Admin activity has it.", link: "/admin/activity" },

@@ -76,11 +76,11 @@ jobs:
           - part: admin
             specs: e2e/admin-flows.spec.ts e2e/admin-home.spec.ts e2e/automations.spec.ts
           - part: members
-            specs: e2e/member-flows.spec.ts
+            specs: e2e/member-flows.spec.ts e2e/messages-nav.spec.ts e2e/messages.spec.ts
           - part: payments
             specs: e2e/payments.spec.ts
           - part: public
-            specs: e2e/browser-pass.spec.ts e2e/feed-photo.spec.ts e2e/forms-pass.spec.ts
+            specs: e2e/browser-pass.spec.ts e2e/account-without-pin.spec.ts e2e/feed-photo.spec.ts e2e/forms-pass.spec.ts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

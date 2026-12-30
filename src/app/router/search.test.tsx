@@ -13,6 +13,7 @@ const SAMPLES: Record<string, unknown[]> = {
   post: ["0b4e5c1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d"],
   by: [12],
   message: ["m1"],
+  c: ["0b4e5c1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d"], to: [12],
 };
 /** No validateSearch accepts an object, so it stands for any bad value. */
 const BAD = { not: "a value" };

@@ -176,19 +176,38 @@ export function canSeePublicPortrait(db: DB, name: string): boolean {
   return !!db.prepare(`select 1 from profiles where avatar_path = ? and status = 'approved' and directory_visible = 1 and directory_public = 1`).get(name);
 }
 
-/**
- * Newsfeed photos: approved members and admins, while the author still is one (the feed hides her posts otherwise).
- * A deleted post's files are deleted with it.
- */
-export const canSeeFeedFolder = (db: DB, actor: Actor, authorId: string): boolean =>
-  (isMember(db, actor?.id) || isAdmin(db, actor)) && (isMember(db, authorId) || isAdmin(db, authorId));
+const insider = (db: DB, actor: Actor) => isMember(db, actor?.id) || isAdmin(db, actor);
 
 /** An article's cover is named `<author>/article-…` (articles.server.ts); one no article names any more is no one's. */
 const isArticleCover = (name: string) => /^[^/]+\/article-/.test(name);
-const canSeeArticleCover = (db: DB, actor: Actor, name: string): boolean => {
-  const row = db.prepare("select author_id, status from articles where cover = ?").get(name) as { author_id: string; status: string } | undefined;
-  return !!row && (row.status === "published" || row.author_id === actor?.id || isAdmin(db, actor));
-};
+
+/** The audience of what a feed file belongs to (migration 0096), or null when nothing shows it to this reader. */
+function feedFileAudience(db: DB, actor: Actor, name: string): "area" | "members" | "public" | null {
+  if (isArticleCover(name)) {
+    const row = db.prepare("select author_id, status, audience from articles where cover = ?").get(name) as { author_id: string; status: string; audience: "area" | "members" | "public" } | undefined;
+    if (!row) return null;
+    // A draft's is its author's and the admins'; "members" here is only ever one of them.
+    if (row.status !== "published") return row.author_id === actor?.id || isAdmin(db, actor) ? "members" : null;
+    return row.audience;
+  }
+  // A post's photo is `<author>/<post id>-<n>.<ext>` (feed.server.ts).
+  const id = /^[^/]+\/(.+)-\d+\.[a-z]+$/.exec(name)?.[1];
+  const row = id === undefined ? undefined : db.prepare("select audience, photos from feed_posts where id = ?").get(id) as { audience: "area" | "members" | "public"; photos: string } | undefined;
+  // A file no post names keeps the narrowest rule.
+  return row && (JSON.parse(row.photos) as { name: string }[]).some((p) => p.name === name) ? row.audience : "area";
+}
+
+/**
+ * Newsfeed photos and articles' covers, while their author is still in (the feed hides her posts otherwise): anyone, for
+ * one its writer made public; else approved members and admins its audience reaches (`reads`, the feed's own rule).
+ * A deleted post's files are deleted with it.
+ */
+function canSeeFeedFile(db: DB, actor: Actor, name: string, reads: (authorId: string, audience: "area" | "members") => boolean): boolean {
+  const author = name.split("/")[0];
+  if (!isMember(db, author) && !isAdmin(db, author)) return false;
+  const audience = feedFileAudience(db, actor, name);
+  return audience !== null && (audience === "public" || (insider(db, actor) && reads(author, audience)));
+}
 
 export const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
 
@@ -197,9 +216,9 @@ export const notFound = () => new Response("Not found", { status: 404, headers: 
  * path, not yet decoded. A visible file carries a weak ETag and Last-Modified, and a matching If-None-Match (or, without
  * one, If-Modified-Since) gets a 304; visibility is checked first, so a hidden file is still a 404. Only files anyone may
  * see are `public`; the rest are `private` (the browser's own cache, never a shared one). `readsPosts` is the feed's
- * constellation rule (`postReach`, reach.ts), handed in by the route because scripts load this file under plain Node.
+ * audience rule (`postReach`, reach.ts), handed in by the route because scripts load this file under plain Node.
  */
-export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeaders?: Headers, readsPosts: (authorId: string) => boolean = () => true): Response {
+export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeaders?: Headers, readsPosts: (authorId: string, audience: "area" | "members") => boolean = () => true): Response {
   let segments: string[];
   try {
     segments = pathname.replace(/^\/media\//, "").split("/").map(decodeURIComponent);
@@ -215,12 +234,11 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
     visitorPortrait = canSeePublicPortrait(db, rest.join("/"));
     if (!visitorPortrait) file = null;
   }
-  if (file && bucket === "feed" && !canSeeFeedFolder(db, actor, rest[0])) file = null;
-  // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
+  // A post's photo and an article's cover (SYE-61) go where the post or the article does.
+  if (file && bucket === "feed" && !canSeeFeedFile(db, actor, rest.join("/"), readsPosts)) file = null;
   const cover = bucket === "feed" && isArticleCover(rest.join("/"));
-  if (file && cover && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
-  // A post's photo goes where the post does; an article is read by its own link, so its cover follows the article.
-  if (file && bucket === "feed" && !cover && !readsPosts(rest[0])) file = null;
+  // A public post's photo, read by someone who is no member.
+  const visitorPhoto = !!file && bucket === "feed" && !insider(db, actor);
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();
@@ -235,8 +253,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   const cache = {
     // A cover goes dark the moment its article is unpublished, and a photo waiting for someone the moment she says it
     // isn't her: no browser keeps one.
-    // A portrait a visitor may see goes dark with her no: the browser asks again each time (the ETag keeps that cheap).
-    "Cache-Control": open ? "public, max-age=60" : cover || waits ? "private, no-store" : visitorPortrait ? "private, no-cache" : "private, max-age=3600",
+    // A portrait or a post's photo a visitor may see goes dark with her no: the browser asks again each time (the ETag keeps that cheap).
+    "Cache-Control": open ? "public, max-age=60" : cover || waits ? "private, no-store" : visitorPortrait || visitorPhoto ? "private, no-cache" : "private, max-age=3600",
     ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
     "Last-Modified": new Date(mtime).toUTCString(),
   };

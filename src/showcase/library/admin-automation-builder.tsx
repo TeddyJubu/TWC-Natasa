@@ -22,7 +22,7 @@ function Settings({ node: first }: { node: GraphNode }) {
   const [node, setNode] = React.useState(first);
   const fields = <StepFields node={node} neighborhoods={[{ value: "astoria", label: "Astoria" }]} onChange={(patch) => setNode((n) => ({ ...n, config: { ...n.config, ...patch } }) as GraphNode)} />;
   return node.kind === "email"
-    ? <div className="aut-write w-full max-w-230"><div className="flex min-w-0 flex-col gap-4">{fields}</div><EmailPreview subject={node.config.subject} body={node.config.body} /></div>
+    ? <div className="aut-write w-full max-w-230"><div className="flex min-w-0 flex-col gap-4">{fields}</div><EmailPreview subject={node.config.subject} body={node.config.body} art={node.config.art} /></div>
     : <div className="flex w-full max-w-130 flex-col gap-4">{fields}</div>;
 }
 

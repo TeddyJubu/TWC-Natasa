@@ -52,6 +52,7 @@ import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
+import { Route as AuthenticatedMessagesRouteImport } from './routes/_authenticated/messages'
 import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
 import { Route as AuthenticatedRoomsRouteImport } from './routes/_authenticated/rooms'
 import { Route as AuthenticatedZoomRouteImport } from './routes/_authenticated/zoom'
@@ -85,6 +86,7 @@ import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
 import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$slug'
+import { Route as PostsIdRouteImport } from './routes/posts_.$id'
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as AuthenticatedAccountBillingRouteImport } from './routes/_authenticated/account_.billing'
@@ -328,6 +330,11 @@ const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
   path: '/feed',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMessagesRoute = AuthenticatedMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
   id: '/my-articles',
   path: '/my-articles',
@@ -491,6 +498,11 @@ const MembersSlugRoute = MembersSlugRouteImport.update({
 const NeighborhoodsSlugRoute = NeighborhoodsSlugRouteImport.update({
   id: '/neighborhoods_/$slug',
   path: '/neighborhoods/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostsIdRoute = PostsIdRouteImport.update({
+  id: '/posts_/$id',
+  path: '/posts/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatusMailRoute = StatusMailRouteImport.update({
@@ -687,6 +699,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
@@ -720,6 +733,7 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/posts/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
@@ -791,6 +805,7 @@ export interface FileRoutesByTo {
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
@@ -824,6 +839,7 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/posts/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
@@ -898,6 +914,7 @@ export interface FileRoutesById {
   '/_authenticated/account': typeof AuthenticatedAccountRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
+  '/_authenticated/messages': typeof AuthenticatedMessagesRoute
   '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
   '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
   '/_authenticated/zoom': typeof AuthenticatedZoomRoute
@@ -931,6 +948,7 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
   '/neighborhoods_/$slug': typeof NeighborhoodsSlugRoute
+  '/posts_/$id': typeof PostsIdRoute
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/_authenticated/account_/billing': typeof AuthenticatedAccountBillingRoute
@@ -1004,6 +1022,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/calendar'
     | '/feed'
+    | '/messages'
     | '/my-articles'
     | '/rooms'
     | '/zoom'
@@ -1037,6 +1056,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/posts/$id'
     | '/status/mail'
     | '/admin'
     | '/account/billing'
@@ -1108,6 +1128,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/calendar'
     | '/feed'
+    | '/messages'
     | '/my-articles'
     | '/rooms'
     | '/zoom'
@@ -1141,6 +1162,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/posts/$id'
     | '/status/mail'
     | '/admin'
     | '/account/billing'
@@ -1214,6 +1236,7 @@ export interface FileRouteTypes {
     | '/_authenticated/account'
     | '/_authenticated/calendar'
     | '/_authenticated/feed'
+    | '/_authenticated/messages'
     | '/_authenticated/my-articles'
     | '/_authenticated/rooms'
     | '/_authenticated/zoom'
@@ -1247,6 +1270,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members_/$slug'
     | '/neighborhoods_/$slug'
+    | '/posts_/$id'
     | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/_authenticated/account_/billing'
@@ -1347,6 +1371,7 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
+  PostsIdRoute: typeof PostsIdRoute
   StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBillingSetupRoute: typeof ApiBillingSetupRoute
@@ -1671,6 +1696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFeedRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/messages': {
+      id: '/_authenticated/messages'
+      path: '/messages'
+      fullPath: '/messages'
+      preLoaderRoute: typeof AuthenticatedMessagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/my-articles': {
       id: '/_authenticated/my-articles'
       path: '/my-articles'
@@ -1900,6 +1932,13 @@ declare module '@tanstack/react-router' {
       path: '/neighborhoods/$slug'
       fullPath: '/neighborhoods/$slug'
       preLoaderRoute: typeof NeighborhoodsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/posts_/$id': {
+      id: '/posts_/$id'
+      path: '/posts/$id'
+      fullPath: '/posts/$id'
+      preLoaderRoute: typeof PostsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/status/mail': {
@@ -2137,6 +2176,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
+  AuthenticatedMessagesRoute: typeof AuthenticatedMessagesRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
   AuthenticatedZoomRoute: typeof AuthenticatedZoomRoute
@@ -2149,6 +2189,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
+  AuthenticatedMessagesRoute: AuthenticatedMessagesRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
   AuthenticatedZoomRoute: AuthenticatedZoomRoute,
@@ -2230,6 +2271,7 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
+  PostsIdRoute: PostsIdRoute,
   StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBillingSetupRoute: ApiBillingSetupRoute,

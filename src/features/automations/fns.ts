@@ -110,3 +110,11 @@ export const sendTestEmailFn = createServerFn({ method: "POST" })
     const [{ serve }, m] = await load();
     return serve((c) => m.sendTestEmail(c, data));
   });
+
+/** One email as drawn (saved or not) in the mail's own designed layout, as a made-up member in the chosen constellation would read it; nothing is sent. */
+export const previewAutomationEmailFn = createServerFn({ method: "POST" })
+  .validator(pass<{ subject: string; body: string; art?: string; hood?: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await load();
+    return serve((c) => m.previewAutomationEmail(c, data));
+  });

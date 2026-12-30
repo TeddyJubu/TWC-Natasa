@@ -5,7 +5,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { newAttempt } from "@/app/api";
 import { AppPage } from "@/app/layout/AppLayout";
-import { Button, Field, FileButton, FormAlert, Img, Input, Loading, LoadError, Textarea, TextButton, TextLink } from "@/ui";
+import { Button, Choices, Field, FileButton, FormAlert, Img, Input, Loading, LoadError, Textarea, TextButton, TextLink } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
@@ -14,6 +14,7 @@ import { Locked } from "@/features/account/shared";
 import { lockedWording } from "@/features/membership/plans";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { FORMAT_HELP } from "@/features/articles/ArticleBody";
+import { audienceChoice, audienceChoices, PUBLIC_ARTICLE, type Audience } from "@/features/feed/audience";
 import { MAX_BODY, MAX_TITLE, type MyArticles } from "@/features/articles/format";
 import { prepareCover, usePublishArticle, useSaveArticle } from "@/features/articles/mutations";
 import { myArticlesQuery } from "@/features/articles/queries";
@@ -78,7 +79,7 @@ function MyArticlesPage() {
               : !member ? <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "articles")} />
               : mine.isError && !mine.data ? <LoadError message="We couldn’t load your articles right now." error={mine.error} onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <TextLink to="/my-articles">Back to my articles</TextLink></p>
-              : edit ? <Editor key={edit} article={editing} gone={!!editing && !found} onDone={() => close(true)} onClose={() => close(false)} />
+              : edit ? <Editor key={edit} to={mine.data!.to} article={editing} gone={!!editing && !found} onDone={() => close(true)} onClose={() => close(false)} />
               : (
                 <>
                   <div><Button id="write-article" onClick={() => open("new")}>Write an article</Button></div>
@@ -88,7 +89,7 @@ function MyArticlesPage() {
                         <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-3 border-t border-sb-ink py-4 max-sm:flex-col max-sm:items-stretch">
                           <div className="min-w-0">
                             <TextLink look="quiet" to="/articles/$slug" params={{ slug: a.slug }} className="twc-hit font-serif text-2xl leading-tight [overflow-wrap:anywhere]">{a.title}</TextLink>
-                            <p className="text-sm">{a.status === "published" ? `Published${a.publishedAt ? ` ${day(a.publishedAt)}` : ""}` : a.publishedAt ? "Taken down" : "Draft"}</p>
+                            <p className="text-sm">{a.status === "published" ? `Published${a.publishedAt ? ` ${day(a.publishedAt)}` : ""}` : a.publishedAt ? "Taken down" : "Draft"} · {audienceChoice(mine.data!.to, a.audience).label}</p>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <Button variant="outline" size="caps" onClick={() => open(a.id)}>Edit</Button>
@@ -119,7 +120,7 @@ function PublishButton({ id, published }: { id: string; published: boolean }) {
   );
 }
 
-function Editor({ article: current, gone, onDone, onClose }: { article?: MyArticles["articles"][number]; /** Removed since she opened it. */ gone: boolean; onDone: (id: string) => void; onClose: () => void }) {
+function Editor({ to, article: current, gone, onDone, onClose }: { to: MyArticles["to"]; article?: MyArticles["articles"][number]; /** Removed since she opened it. */ gone: boolean; onDone: (id: string) => void; onClose: () => void }) {
   const save = useSaveArticle();
   const [attempt] = React.useState(newAttempt);
   // What her changes are made over. A newer save from another tab or device is taken for whatever she hasn't touched;
@@ -129,6 +130,12 @@ function Editor({ article: current, gone, onDone, onClose }: { article?: MyArtic
   const [body, setBody] = React.useState(article?.body ?? "");
   const [cover, setCover] = React.useState<File | null>(null);
   const [removeCover, setRemoveCover] = React.useState(false);
+  // Who can see it: hers once she picks, else as the article stands. An article goes to every member unless she says otherwise.
+  const [picked, setPicked] = React.useState<Audience | null>(null);
+  const stands = audienceChoice(to, article?.audience ?? "members").value;
+  const audience = picked ?? stands;
+  // Without a constellation there is nobody "her constellation" would be.
+  const choices = audienceChoices(to).filter((c) => c.value !== "area" || to !== null || stands === "area");
   // Holds Save back until the photo she picked is in the draft, as Post is on the newsfeed.
   const [preparing, setPreparing] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -149,7 +156,7 @@ function Editor({ article: current, gone, onDone, onClose }: { article?: MyArtic
       if (mine.body === article.body.trim() || current.body.trim() === mine.body) setBody(current.body);
     }
   }
-  const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
+  const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover || audience !== stands;
   // The address opens the editor (`edit`), so the browser's Back closes it with the page kept: that asks too, and so
   // does this page's own way back. A save on its way is waited for, since it can still fail: only then does it ask. Once
   // saved nothing is lost, whether or not this has been drawn again by then. The words hold still meanwhile.
@@ -171,7 +178,7 @@ function Editor({ article: current, gone, onDone, onClose }: { article?: MyArtic
     e.preventDefault();
     if (preparing || gone || save.isPending) return;
     setProblem(null);
-    saving.current = new Promise((settled) => save.mutate({ attempt, was: article?.revision, id: article?.id, title, body, cover, removeCover }, {
+    saving.current = new Promise((settled) => save.mutate({ attempt, was: article?.revision, id: article?.id, title, body, cover, removeCover, ...(audience !== stands ? { audience } : {}) }, {
       onSuccess: (done) => { saved.current = true; onDone(done.id); },
       onSettled: () => { saving.current = undefined; settled(saved.current); },
     }));
@@ -198,6 +205,10 @@ function Editor({ article: current, gone, onDone, onClose }: { article?: MyArtic
               <TextButton look="tool" disabled={save.isPending} onClick={() => { setRemoveCover(true); land(() => coverField.current?.querySelector("input")); }}>Remove the cover</TextButton>
             </span>
           ) : null}
+      </div>
+      <div>
+        <Choices type="radio" look="rows" name="audience" legend="Who can see it" value={[audience]} disabled={save.isPending} options={choices} onValueChange={([v]) => { if (v) setPicked(v as Audience); }} />
+        <p role="status" className="mt-2 text-sm">{audience === "public" && PUBLIC_ARTICLE}</p>
       </div>
       {gone && <FormAlert>This article has been removed, so it can’t be saved. Copy your words to keep them.</FormAlert>}
       {(problem || save.error) && <FormAlert>{problem ?? errorMessage(save.error)}</FormAlert>}

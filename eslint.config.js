@@ -79,11 +79,23 @@ export default tseslint.config(
       "@typescript-eslint/await-thenable": "error",
     },
   },
-  // Scripts and e2e are read through their own project only: listed after the app's, each of their files first paid for
+  // Scripts, e2e and what stands beside src/ are read through their own project only: listed after the app's, each of their files first paid for
   // building the whole app program (about 1.4 GB live), though none of them is in it.
   {
-    files: ["scripts/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"],
+    files: ["scripts/**/*.ts", "e2e/**/*.ts", "test-built/**/*.ts", "cal-contract/**/*.ts", "messages/{src,api,cloudflare,test}/**/*.ts", "*.config.ts"],
     languageOptions: { parserOptions: { project: ["./tsconfig.scripts.json"], tsconfigRootDir: import.meta.dirname } },
+  },
+  // The messages demo is a small Vite app of its own (`messages/demo/tsconfig*.json`, checked with tsc): read without type information, since a
+  // fourth and fifth program would go over this run's memory, so the three promise rules that need types are off here.
+  {
+    files: ["messages/demo/**/*.{ts,tsx}"],
+    languageOptions: { parserOptions: { project: null, projectService: false } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "off",
+      "@typescript-eslint/no-misused-promises": "off",
+      "@typescript-eslint/await-thenable": "off",
+      "react-refresh/only-export-components": "off",
+    },
   },
   // OpenUI's defineComponent takes each React component as a `component` property, which this rule can't recognise.
   {

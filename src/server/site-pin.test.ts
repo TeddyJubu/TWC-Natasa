@@ -1,10 +1,11 @@
 // The private-preview gate (site-pin.ts): off without SITE_PIN; otherwise every path but the icons, /healthz and the forms of pin-open.ts needs
 // the PIN cookie, the PIN page returns her to where she was going, and the cookie never holds the PIN itself.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pinCookie } from "../../scripts/smoke-cutover";
 import { atCeiling, CEILINGS, recordFailure } from "./ceilings";
 import { openDb } from "./db";
-import { publicFnId } from "./pin-open";
+import { ACCOUNT_FNS, isSharedPage, publicFnId } from "./pin-open";
 import { GATE_HEADER, PIN_COOKIE, PIN_PATH, PIN_REQUIRED, gatePath, pinGate } from "./site-pin";
 
 const PIN = "test-pin";
@@ -30,16 +31,16 @@ describe("pinGate", () => {
   });
 
   it("answers every page, API call, upload and asset with the PIN page, but not the icons or the health check", async () => {
-    for (const path of ["/", "/account", "/feed?x=1", "/media/avatars/a/b.png", "/media/roster/a.webp", "/media/covers/evt1?v=abc123", "/robots.txt", "/llms.txt", "/llms-full.txt", "/sitemap.xml",
-      "/about", "/members", "/directory", "/admin", "/admin/forms", "/joinx", "/fx", "/api/feed", "/api/images", "/_serverFn/abc123", "/_serverFn/open-adminCsvFn", "/_serverFn/open-directoryPreviewFn"]) {
+    for (const path of ["/", "/account/notifications", "/feed?x=1", "/media/avatars", "/media/roster/a.webp", "/media/covers/evt1?v=abc123", "/robots.txt", "/llms.txt", "/llms-full.txt", "/sitemap.xml",
+      "/about", "/members", "/directory", "/admin", "/admin/forms", "/joinx", "/fx", "/api/feed", "/_serverFn/abc123", "/_serverFn/open-adminCsvFn", "/_serverFn/open-directoryPreviewFn"]) {
       const res = (await get(path))!;
       expect(res.status).toBe(401);
       expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     }
     const post = await pinGate(new Request("http://club.test/api/feed", { method: "POST", body: "{}" }), PIN);
     expect(post!.status).toBe(401);
-    // An upload lives on pages behind the PIN, so its post stays closed too.
-    expect((await pinGate(new Request("http://club.test/api/images", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
+    // An admin's upload lives on pages behind the PIN, so its post stays closed too.
+    expect((await pinGate(new Request("http://club.test/api/neighborhood-logos", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
     for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz", "/status/mail", "/sw.js", "/manifest.webmanifest"]) expect(await get(path)).toBeNull();
   });
 
@@ -58,9 +59,31 @@ describe("pinGate", () => {
     expect((await get("/f/../admin"))!.status).toBe(401);
   });
 
+  // Natasa's request, 2026-12-23: a post or an article its writer made public opens for anyone. What each answers is its own check.
+  it("leaves a shared post, a shared article and the feed's photos to their own checks, and nothing beside them", async () => {
+    for (const path of ["/posts/p1", "/Posts/p1/", "/articles/on-bread-1234", "/media/feed/u1/p1-1.png", "/_serverFn/open-publicPostFn?payload=x", "/_serverFn/open-articleFn?payload=x"]) expect(await get(path)).toBeNull();
+    for (const path of ["/posts", "/articles", "/my-articles", "/feed?post=p1", "/media/covers/evt1", "/api/articles", "/_serverFn/open-feedFn", "/_serverFn/open-setAudienceFn", "/_serverFn/open-memberArticlesFn"]) expect((await get(path))!.status).toBe(401);
+    expect(["/posts/p1", "/ARTICLES/x", "/posts", "/media/feed/x", "/f/salon", "/"].map(isSharedPage)).toEqual([true, true, false, false, false, false]);
+  });
+
+  // The user's decision, 2026-12-30: approved members save a card on their Billing page, and were never given the PIN.
+  it("leaves a member's own page and her membership open, with what the two call, and the rest of the member site shut", async () => {
+    for (const path of ["/account", "/account/", "/Account?tab=x", "/account/billing", "/account/billing?card=saved", "/media/avatars/u1/a.png", ...ACCOUNT_FNS.map((e) => `/_serverFn/open-${e.split("--")[1]}`)]) expect(await get(path), path).toBeNull();
+    for (const path of ["/api/images", "/api/lexicon/help"]) expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN), path).toBeNull();
+    for (const path of ["/account/notifications", "/account/billing/x", "/accounts", "/admin", "/feed", "/rooms", "/directory", "/calendar", "/messages", "/zoom", "/my-articles", "/membership", "/members/ana-1",
+      "/_serverFn/open-directoryFn", "/_serverFn/open-feedFn", "/_serverFn/open-adminBillingFn"]) expect((await get(path))!.status, path).toBe(401);
+    // A name twice would give two functions one id; an admin's function never belongs here.
+    expect(new Set(ACCOUNT_FNS.map((e) => e.split("--")[1])).size).toBe(ACCOUNT_FNS.length);
+    for (const entry of ACCOUNT_FNS) {
+      const [file, name] = entry.split("--") as [string, string];
+      expect(readFileSync(file, "utf8"), entry).toMatch(new RegExp(`export const ${name}\\b`));
+      expect(entry).not.toMatch(/\/admin\/|--admin/);
+    }
+  });
+
   it("answers a closed function or API call with the fixed code and the gate's header, never the PIN page", async () => {
     for (const [path, method] of [["/_serverFn/abc123", "GET"], ["/_serverFn/abc123", "POST"], ["/_serverFn/open-adminCsvFn?payload=x", "GET"], ["/api/feed", "POST"],
-      ["/api/images", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/avatars/a/b.png", "DELETE"], ["/about", "POST"]] as const) {
+      ["/api/neighborhood-logos", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/roster/a.webp", "DELETE"], ["/about", "POST"]] as const) {
       const res = (await pinGate(new Request(`http://club.test${path}`, { method, body: method === "GET" ? undefined : "{}" }), PIN))!;
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
@@ -69,7 +92,7 @@ describe("pinGate", () => {
       expect(await res.text()).toBe(PIN_REQUIRED);
     }
     // A page being read still gets the PIN page, which a person can fill in.
-    for (const path of ["/", "/about", "/media/avatars/a/b.png", "/apix"]) {
+    for (const path of ["/", "/about", "/media/roster/a.webp", "/apix"]) {
       const res = (await get(path))!;
       expect(res.headers.get("Content-Type"), path).toBe("text/html; charset=utf-8");
       expect(res.headers.get(GATE_HEADER)).toBeNull();
@@ -87,7 +110,7 @@ describe("pinGate", () => {
     }
     // Start finds a function by its exact id, so another case names no function and opens nothing.
     for (const path of ["/_serverFn/OPEN-applicantFn", "/_serverFn/open-applicantfn", "/_serverfn/open-applicantFn"]) expect((await get(path))!.status, path).toBe(401);
-    for (const path of ["/ACCOUNT", "/Admin/", "/API/Feed"]) expect((await get(path))!.status, path).toBe(401);
+    for (const path of ["/ACCOUNT/Notifications", "/Admin/", "/API/Feed"]) expect((await get(path))!.status, path).toBe(401);
   });
 
   it("leaves the share image open, which a link preview fetches after reading an open page, to reads only", async () => {
@@ -98,7 +121,7 @@ describe("pinGate", () => {
 
   it("leaves the members' calendar feed open, since calendar apps send no cookie (its token is checked on every fetch)", async () => {
     for (const path of ["/api/calendar/abc.ics", "/api/calendar/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics"]) expect(await get(path)).toBeNull();
-    for (const path of ["/api/calendar", "/api/calendarx/a.ics", "/calendar", "/_serverFn/open-calendarFeedFn"]) expect((await get(path))!.status).toBe(401);
+    for (const path of ["/api/calendar", "/api/calendarx/a.ics", "/calendar", "/_serverFn/open-calEventsFn"]) expect((await get(path))!.status).toBe(401);
   });
 
   it("gives exactly the public functions a fixed id, and every other one the default", () => {

@@ -5,6 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Avatar, Suggestions } from "@/ui";
 import { MAX_MENTIONS } from "./kinds";
+import type { Audience } from "./audience";
 import { mentionableQuery, type FeedMember } from "./queries";
 import { mentionAt, mentionPattern } from "./text";
 
@@ -19,12 +20,13 @@ const matches = (people: FeedMember[], query: string) => {
 };
 
 type Field = HTMLTextAreaElement;
-export function useMentions({ value, onValue, postId, field }: { value: string; onValue: (value: string) => void; postId?: string; field: React.RefObject<Field | null> }) {
+/** `postId`: the post she replies under or edits; else `audience`, whom a new post of hers is for. */
+export function useMentions({ value, onValue, postId, audience, field }: { value: string; onValue: (value: string) => void; postId?: string; audience?: Audience; field: React.RefObject<Field | null> }) {
   const id = React.useId();
   const [caret, setCaret] = React.useState<number | null>(null);
   const [chosen, setChosen] = React.useState({ query: "", at: 0 });
   const [shut, setShut] = React.useState<number | null>(null); // the @ whose list she closed
-  const people = useQuery({ ...mentionableQuery(postId), ...(value.includes("@") ? {} : { enabled: false }) }).data ?? [];
+  const people = useQuery({ ...mentionableQuery(postId, audience), ...(value.includes("@") ? {} : { enabled: false }) }).data ?? [];
   const picked = React.useRef(new Map<string, number>()); // whom she picked, where two members share a name
   const here = caret === null ? null : mentionAt(value, caret);
   const found = here && here.from !== shut ? matches(people, here.query) : [];

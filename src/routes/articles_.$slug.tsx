@@ -1,10 +1,14 @@
-// One member's article (SYE-61): approved members and admins read it; a visitor reads it only while the Lexicon's
-// "everyone" switch is on, and gets a sign-in note otherwise, never its words. noindex until that switch is on.
+// One member's article (SYE-61), for whom its writer chose (`audience`, migration 0096): her constellation, every member,
+// or anyone with this link. A visitor who may not read it gets a sign-in note, never its words, and a member the note
+// that it is for another constellation. noindex, a public one too, until the Lexicon's "everyone" switch is on. The PIN
+// leaves the address open (pin-open.ts), so a public one opens for anyone; without the PIN its links load from the server.
 import { Link, createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { NotFound } from "@/app/layout/StatusPages";
-import { NOT_FOUND_TITLE } from "@/app/seo";
+import { NOT_FOUND_TITLE, canonicalTags } from "@/app/seo";
+import { pinlessOn } from "@/app/site-preview";
+import { siteUrl } from "@/app/site-url";
 import { ShareMenu } from "@/app/share/ShareMenu";
 import { askConfirm } from "@/app/layout/confirm";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
@@ -24,13 +28,17 @@ export const Route = createFileRoute("/articles_/$slug")({
   },
   // A member's article, or a note that depends on who is signed in: no browser keeps it for Back or a reopened tab.
   headers: () => ({ "Cache-Control": "private, no-store" }),
-  head: ({ loaderData }) => {
+  head: ({ loaderData, params }) => {
     if (!loaderData) return { meta: [{ title: NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
     const a = loaderData && "article" in loaderData ? loaderData.article : null;
     return {
       meta: [
         { title: a ? `${a.title} — ${SITE}` : `Article — ${SITE}` },
         ...(a ? [{ name: "description", content: a.excerpt }] : []),
+        // What a chat app or a social site shows for a link anyone may open, beside the club's logo (the root's picture).
+        ...(a?.audience === "public" ? [
+          { property: "og:type", content: "article" }, { property: "og:title", content: a.title }, { property: "og:description", content: a.excerpt }, ...canonicalTags(siteUrl(), `/articles/${params.slug}`).meta,
+        ] : []),
         ...(a?.indexable ? [] : [{ name: "robots", content: "noindex" }]),
       ],
     };
@@ -51,9 +59,15 @@ function ArticlePage() {
   if (!read) return <NotFound />;
   return (
     <AppPage>
-      <AppNav />
+      <AppNav bare={pinlessOn()} />
       <main id="main" tabIndex={-1} className="outline-none">
-        {"article" in read ? <Article article={read.article} /> : (
+        {"article" in read ? <Article article={read.article} /> : "elsewhere" in read ? (
+          <section className="twc-sec flex flex-col items-start gap-4">
+            <p className="twc-eyebrow">Article</p>
+            <h1 className="twc-display">For another constellation</h1>
+            <p className="twc-measure">Its writer shares this article with the members of her constellation. <Link to="/feed" className="twc-inlink">Back to the newsfeed</Link></p>
+          </section>
+        ) : (
           <section className="twc-sec flex flex-col items-start gap-4">
             <p className="twc-eyebrow">Article</p>
             <h1 className="twc-display">For members, for now</h1>
@@ -61,7 +75,7 @@ function ArticlePage() {
           </section>
         )}
       </main>
-      <AppFooter />
+      <AppFooter bare={pinlessOn()} />
     </AppPage>
   );
 }
@@ -76,7 +90,7 @@ function Article({ article: a }: { article: ArticleView }) {
           By {a.author.slug ? <Link to="/members/$slug" params={{ slug: a.author.slug }} className="twc-link">{a.author.name}</Link> : a.author.name}
           {a.publishedAt && <> · <time dateTime={a.publishedAt}>{day(a.publishedAt)}</time></>}
         </p>
-        {a.status === "published" && <ShareMenu kind="article" path={`/articles/${a.slug}`} look="button" className="self-start" />}
+        {a.status === "published" && <ShareMenu kind="article" audience={a.audience} path={`/articles/${a.slug}`} look="button" className="self-start" hint={a.mine && a.audience !== "public" ? "To share it outside the club, press Edit and choose who can see it." : undefined} />}
       </header>
       <Img src={a.cover} alt="" className="w-full max-w-[880px] border border-sb-ink object-cover" />
       <ArticleBody body={a.body} />

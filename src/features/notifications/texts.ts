@@ -78,6 +78,12 @@ export const newEventMail = (base: string, first: string, e: { title: string; wh
   text: body(hi(first), "", `${e.title} is on the calendar for ${constellation}: ${e.when}.`, "", `The event: ${base}/events/${e.slug}`),
 });
 
+/** message.received: a private message waits unread. Says who wrote, never what; `path` is the conversation (/messages?c=…). */
+export const messageMail = (base: string, first: string, writer: string, path: string): Mail => ({
+  subject: `${writer} sent you a message`,
+  text: body(hi(first), "", `${writer} sent you a private message on The Women's Collective. We don't put what she wrote in an email.`, "", `Read it and reply: ${base}${path}`),
+});
+
 /** Her daily or weekly summary: each notification she chose to get this way, as its own email would have said it. */
 export const summaryMail = (base: string, first: string, mode: "daily" | "weekly", items: { subject: string; text: string }[], footers: string[]): Mail => ({
   subject: mode === "daily" ? "Your day at The Women's Collective" : "Your week at The Women's Collective",
@@ -101,6 +107,26 @@ export const adminHeadshotMail = (base: string, member: string): Mail => ({
 export const adminGuestAcceptedMail = (base: string, member: string, title: string): Mail => ({
   subject: `A guest of ${member} is coming to ${title}`,
   text: body(`A guest invited by ${member} accepted the invitation to ${title} and signed the guest waiver.`, "", `Guests: ${base}/admin/guests`),
+});
+
+/** admin.guest_rsvp: a visitor answered Going or Maybe on an event's page. `guests`: how many she brings. */
+export const adminGuestRsvpMail = (base: string, guest: string, title: string, status: "GOING" | "MAYBE", guests = 0): Mail => ({
+  subject: `Guest RSVP: ${guest}, ${title}`,
+  text: body(
+    `${guest} RSVP’d to ${title} on the event's page, without signing in.`, "",
+    `Answer: ${status === "GOING" ? "Going" : "Maybe"}`, ...(guests ? [`Bringing: ${guests} ${guests === 1 ? "guest" : "guests"}`] : []), "",
+    `See who's coming: ${base}/admin/events`,
+  ),
+});
+
+/** admin.card_missing: an approved member chose a paid plan and has saved no card. */
+export const cardMissingMail = (base: string, member: string, plan: string, approved: string): Mail => ({
+  subject: `No card saved yet: ${member}`,
+  text: body(
+    `${member} was approved on ${approved} for the ${plan} plan and hasn't saved a card yet.`, "",
+    "Until she does, she stays on Guest and nothing is charged. She saves it on her Billing page:", `${base}/account/billing`, "",
+    `Open All members: ${base}/admin/members`,
+  ),
 });
 
 /** admin.form_answer: someone answered one of the club's forms. */

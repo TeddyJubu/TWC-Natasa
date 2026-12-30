@@ -27,7 +27,7 @@ export function StepDialog({ node, neighborhoods, trigger, onChange, onClose }: 
     <Dialog size={node.kind === "email" ? "xl" : "md"} onClose={onClose} title={TITLE[node.kind]} description={ABOUT[node.kind]}
       finalFocus={`[data-step="${node.id}"] .aut-step-open`} footer={<DialogClose variant="primary">Done</DialogClose>}>
       {node.kind === "email"
-        ? <div className="aut-write"><div className="flex min-w-0 flex-col gap-4">{fields}</div><EmailPreview subject={node.config.subject} body={node.config.body} /></div>
+        ? <div className="aut-write"><div className="flex min-w-0 flex-col gap-4">{fields}</div><EmailPreview subject={node.config.subject} body={node.config.body} art={node.config.art} /></div>
         : fields}
     </Dialog>
   );

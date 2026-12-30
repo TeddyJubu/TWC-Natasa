@@ -12,6 +12,7 @@ vi.mock("./email", async (orig) => ({
   sendEmail: async (mail: { to: string; subject: string; text: string }) => (sent.push(mail), { sent: true }),
 }));
 
+import { createDraftAccounts } from "@/features/members/draft-accounts";
 import { createAuth } from "./auth.server";
 import { confirmEmail } from "./confirm-email";
 import { isAdmin, requireAdmin, type Actor } from "./guard";
@@ -99,6 +100,35 @@ describe("what Google may link is pinned, not left to defaults", () => {
     expect(auth.options.account?.accountLinking).toEqual({ enabled: true, requireLocalEmailVerified: true });
     expect(auth.options.account?.accountLinking).not.toHaveProperty("trustedProviders");
     expect(auth.options.socialProviders).toMatchObject({ google: { requireEmailVerification: true } });
+  });
+});
+
+describe("a draft account (0095)", () => {
+  const draft = () => {
+    db.prepare("insert into applications (email, full_name, status) values ('rosa@club.test', 'Rosa', 'approved')").run();
+    createDraftAccounts(db);
+  };
+  const state = () => rows(`select u.emailVerified as v, p.status, p.directory_visible as listed from "user" u join profiles p on p.id = u.id where u.email = 'rosa@club.test'`);
+
+  it("is accepted by Google once Google verified its address, and stays unlisted", async () => {
+    draft();
+    const result = await google({ sub: "g-rosa", email: "Rosa@club.test", verified: true });
+    expect(result.failed).toBeNull();
+    expect((await actorOf(result.cookie))?.email).toBe("rosa@club.test");
+    expect(state()).toEqual([{ v: 1, status: "approved", listed: 0 }]);
+  });
+
+  it("stays a draft when Google has not verified the address", async () => {
+    draft();
+    expect((await google({ sub: "g-rosa", email: "rosa@club.test", verified: false })).cookie).toBe("");
+    expect(state()).toEqual([{ v: 0, status: "pending", listed: 0 }]);
+    expect(googleLinks("rosa@club.test")).toBe(0);
+  });
+
+  it("changes nothing for an unconfirmed account somebody made with a password: still refused", async () => {
+    await local("ana@club.test", false);
+    expect((await google({ sub: "g-ana", email: "ana@club.test", verified: true })).failed).toBe("account_not_linked");
+    expect(googleLinks("ana@club.test")).toBe(0);
   });
 });
 

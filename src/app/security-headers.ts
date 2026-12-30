@@ -1,23 +1,28 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
-import { appUrl, googleSignInOn, pinOpenHome, sitePinOn } from "@/server/config";
-import { PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
+import { appUrl, googleSignInOn, messagesOrigins, pinOpenHome, sitePinOn } from "@/server/config";
+import { ACCOUNT_PAGES, PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
 import { hasPinCookie } from "@/server/pin-token";
 import { isSignedInPage } from "./signed-in-pages";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
  * /media images, except the map's tiles, Luma's RSVP form in a frame and, only in a VITE_DOOP_SYNC=true build, the
- * /f/<slug> design-sync script, which also posts its capture to `https://doop.design`. Inline scripts run only with the page's `nonce`: SSR
+ * /f/<slug> design-sync script, which also posts its capture to `https://doop.design`, and, only while private messages are on,
+ * the messages service's own https and wss origins for `connect-src`. Inline scripts run only with the page's `nonce`: SSR
  * hydration's inline scripts carry it (the router's `ssr.nonce`, src/router.tsx), so an inline script injected into
  * the HTML on the way out doesn't run. Without a nonce (static files, the PIN page, API and server-function
  * responses) no inline script runs at all; `inline` (the dev server only, whose inline preamble has no nonce) allows
  * them. Styles stay 'unsafe-inline': components set inline `style` (e.g. `--hood`). A new external origin goes here,
  * with a test.
  */
-export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = false }: { doop?: boolean; nonce?: string; inline?: boolean } = {}): string {
+export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = false, messages = messagesOrigins() }: { doop?: boolean; nonce?: string; inline?: boolean; messages?: readonly string[] } = {}): string {
   const sync = doop ? ` ${DOOP_ORIGIN}` : "";
+  // Private messages (docs/agents/messages.md): the service's address and its socket, only while MESSAGES_URL and MESSAGES_SECRET
+  // are set. On every page, not only the signed-in ones: a single-page navigation keeps the first page's CSP, and a member
+  // reaches /messages by signing in on /auth and moving on without a reload.
+  const service = messages.map((origin) => ` ${origin}`).join("");
   const scripts = nonce ? ` 'nonce-${nonce}'` : inline ? " 'unsafe-inline'" : "";
   return [
     "default-src 'self'",
@@ -27,7 +32,7 @@ export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = fal
     "img-src 'self' data: blob:",
     // OpenFreeMap: the /account neighborhood map's style, vector tiles, glyphs and sprites (NeighborhoodMap.tsx), and the
     // streets of the directory's map (ConstellationMap.tsx).
-    `connect-src 'self'${sync} https://tiles.openfreemap.org`,
+    `connect-src 'self'${sync}${service} https://tiles.openfreemap.org`,
     "font-src 'self'",
     // Luma's RSVP form on an event page, only after someone taps for it (rsvp.tsx).
     "frame-src https://luma.com",
@@ -78,10 +83,11 @@ export function withSecurityHeaders(response: Response): Response {
 // Case-insensitive like the router, so /Account is noindex too (src/app/signed-in-pages.ts).
 export { isSignedInPage };
 
-// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or
-// Spotlight link's token opens one member's prefilled form: never indexed. The header, not a robots.txt Disallow, which
+// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), a review or
+// Spotlight link's token opens one member's prefilled form, and a post its writer made public is for whoever has its link
+// (/posts/<id>), hers to close again at any time: never indexed. The header, not a robots.txt Disallow, which
 // would keep a crawler from ever reading it (audit A-61).
-const PRIVATE_PAGES = /^\/(booking|members|review|spotlight)(\/|$)/i;
+const PRIVATE_PAGES = /^\/(booking|members|posts|review|spotlight)(\/|$)/i;
 
 /**
  * Never kept by a browser or anything between: every server-function answer (each can carry one person's data and is
@@ -121,9 +127,10 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   const page: PageAnswer = {};
   let result;
   try {
-    // The open home (PIN_COMING_SOON=home): a visitor without the PIN reads `/` and `/constellations` as `pinless`, so
-    // the browser asks nothing behind the PIN and sends every link to such a page through the gate (site-preview.ts).
-    const pinless = handlerType === "router" && sitePinOn() && pinOpenHome() && !(await hasPinCookie(request));
+    // Whoever reads a page the gate leaves open without the PIN's cookie (a form, sign-in, her account, a shared post, the
+    // open home) reads it as `pinless`, so the browser asks nothing behind the PIN and sends every link to a page the PIN
+    // keeps shut through the gate (site-preview.ts), instead of drawing that page with every call refused.
+    const pinless = handlerType === "router" && sitePinOn() && !(await hasPinCookie(request));
     result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn(), google: googleSignInOn(), pinless } : {}) } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
@@ -145,8 +152,9 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   response = withSecurityHeaders(response);
   if (isNoStore(pathname, handlerType)) response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE }, true);
   // The pages the open home lets through while the PIN is on: the same address is a PIN holder's page too, and the site
-  // is not open to search, so no cache keeps it and no crawler indexes it.
-  if (handlerType === "router" && sitePinOn() && pinOpenHome() && PIN_FRONT_PAGES.has(gatePath(pathname))) {
+  // is not open to search, so no cache keeps it and no crawler indexes it. Her account's two pages are the same.
+  const path = gatePath(pathname);
+  if (handlerType === "router" && sitePinOn() && ((pinOpenHome() && PIN_FRONT_PAGES.has(path)) || ACCOUNT_PAGES.has(path))) {
     response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE, "X-Robots-Tag": "noindex, nofollow" }, true);
   }
   return { ...result, response: isSignedInPage(pathname) || PRIVATE_PAGES.test(pathname) ? addHeaders(response, { "X-Robots-Tag": "noindex" }) : response };

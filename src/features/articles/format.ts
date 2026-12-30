@@ -3,23 +3,29 @@
 // **bold** and *italic* mark words, and an https:// address becomes a link. It is parsed into parts the page draws as
 // elements: nothing in it is ever HTML.
 
+import type { ConId } from "@/features/directory/constellations";
+import type { Audience } from "@/features/feed/audience";
+
 export const MAX_TITLE = 160;
 export const MAX_BODY = 20_000;
 
 export type ArticleStatus = "draft" | "published";
 export type ArticleAuthor = { name: string; slug?: string };
 /** One article as a list shows it. */
-export type ArticleSummary = { id: string; slug: string; title: string; excerpt: string; cover?: string; publishedAt: string | null; status: ArticleStatus };
+export type ArticleSummary = { id: string; slug: string; title: string; excerpt: string; cover?: string; publishedAt: string | null; status: ArticleStatus; /** Whom its writer lets read it, once published. */ audience: Audience };
 /** One article's page. `mine` and `admin` say which controls the reader gets; `indexable`: search engines may list it. */
 export type ArticleView = ArticleSummary & {
   body: string; author: ArticleAuthor; mine: boolean; admin: boolean; indexable: boolean; authorId?: string;
 };
-/** What the article's address answers: the article, a sign-in note for a reader who may not read it yet, or nothing (404). */
-export type ArticleRead = { article: ArticleView } | { signIn: true; title?: undefined } | null;
+/**
+ * What the article's address answers: the article, a sign-in note for a reader who may not read it yet, a note to a
+ * member that it is for another constellation, or nothing (404).
+ */
+export type ArticleRead = { article: ArticleView } | { signIn: true; title?: undefined } | { elsewhere: true } | null;
 /** Her allowance this month (New York's calendar month). `limit` null: lifted by an admin. */
 export type Allowance = { month: string; used: number; limit: number | null };
 /** `revision` marks an article's words and cover as they stand: a save says which it was written over. */
-export type MyArticles = { articles: (ArticleSummary & { body: string; revision?: string })[]; allowance: Allowance };
+export type MyArticles = { articles: (ArticleSummary & { body: string; revision?: string })[]; allowance: Allowance; /** Whom "her constellation" is, for the editor's choice (`audienceChoices`). */ to: ConId | "everyone" | null };
 
 export type Inline = { text: string; bold?: true; italic?: true; href?: string };
 export type Block = { kind: "p"; lines: Inline[][] } | { kind: "h"; text: Inline[] } | { kind: "ul"; items: Inline[][] };

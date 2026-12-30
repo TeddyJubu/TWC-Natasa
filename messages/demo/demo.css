@@ -1,0 +1,20 @@
+/* The demo's own few lines; everything else is the site's (src/styles.css). */
+@import "../../src/styles.css";
+@source "../../src";
+@source "./";
+
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px var(--twc-gut, 16px); border-bottom: 1.5px solid var(--bl-air-navy); background: var(--bl-air-paper); }
+.demo-bar > .demo-mark { margin-right: auto; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
+.demo-note { padding: 10px var(--twc-gut, 16px); border-bottom: 1px solid var(--bl-air-line); background: var(--bl-air-tint); font-size: 14px; line-height: 1.45; }
+.demo-note:empty { display: none; }
+.demo-who { display: grid; gap: 10px; padding: 0; margin: 20px 0 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.demo-who a { display: grid; gap: 2px; padding: 14px 16px; border: 1.5px solid var(--bl-air-navy); background: var(--bl-air-paper); min-height: 64px; align-content: center; }
+.demo-who a:hover { background: var(--bl-air-tint); }
+.demo-who a:focus-visible { outline: 2px solid var(--ui-focus, var(--bl-air-navy)); outline-offset: 2px; }
+.demo-who strong { overflow-wrap: anywhere; }
+.demo-who span { font: 500 10px/1.6 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.demo-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px var(--twc-gut, 16px) 40px; }
+.demo-sides iframe { width: 100%; height: min(820px, calc(100dvh - 140px)); min-height: 560px; border: 1.5px solid var(--bl-air-navy); background: var(--bl-air-paper); }
+.demo-sides h2 { margin-bottom: 6px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
+@media (max-width: 1000px) { .demo-sides { grid-template-columns: minmax(0, 1fr); } }
+.demo-frame { padding: 12px 12px 16px; }

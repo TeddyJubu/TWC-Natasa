@@ -11,16 +11,18 @@ import { Refusal } from "@/app/refusal";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { ShareMenu } from "@/app/share/ShareMenu";
 import { cn } from "@/index";
-import { ActButton, ActWords, Avatar, Button, FormAlert, GrowText, Icon, IconButton, Img, Menu, MenuItem, MenuPanel, MenuTrigger, Notice, Spinner, TextButton, actClass, growField } from "@/ui";
+import { ActButton, ActWords, Avatar, Button, FormAlert, GrowText, Icon, IconButton, Menu, MenuItem, MenuPanel, MenuTrigger, Notice, Spinner, TextButton, actClass, growField } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_POST, MAX_REPLY } from "./kinds";
+import { AUDIENCE_MARK } from "./audience";
 import { useDesk } from "./desk-context";
 import { FeedText } from "./FeedText";
 import { lovedLine, postedAgo, postedAt } from "./format";
 import { useDeletePost, useDeleteReply, useEditPost, useLove, useLoveReply, useReply, useRepost, useSave } from "./mutations";
 import { PostMenu } from "./PostMenu";
 import { PollView, QuoteCard } from "./PostParts";
+import { PostPhotos } from "./PostPhotos";
 import type { FeedAuthor, FeedPost as Post, FeedReply } from "./queries";
 import { useMentions } from "./use-mentions";
 
@@ -40,12 +42,21 @@ const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(
 type Gone = (lost: "like" | "comment") => void;
 const removed = (error: Error) => error instanceof Refusal && error.status === 404;
 
+/** Where its Share leads: a post or an article its writer made public has a page anyone can open, any other the newsfeed's own link. */
+const sharedPath = (post: Post) => (post.audience !== "public" ? `/feed?post=${encodeURIComponent(post.id)}`
+  : post.article ? `/articles/${encodeURIComponent(post.article.slug)}` : `/posts/${encodeURIComponent(post.id)}`);
+
+/** On her own, how to let people outside the club open it. */
+const shareHint = (post: Post) => (!post.mine || post.audience === "public" || post.lookingFor ? undefined
+  : post.article ? "To share it outside the club, edit the article and choose who can see it." : "To share it outside the club, choose “Who can see this” in its menu.");
+
 /** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread, likes and saves, but adds nothing.
- *  Every post drawn is a published one, so each has Share: the menu for its own link, `/feed?post=<id>` (`ShareMenu`).
+ *  Every post drawn is a published one, so each has Share: the menu for its own link (`sharedPath`, `ShareMenu`).
  *  `whole`: the one post she opened, with all its words and replies. */
 export function FeedPost({ post, canReply = true, whole, onGone }: { post: Post; canReply?: boolean; whole?: boolean; onGone?: Gone }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
   const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : post.lookingFor ? { ...KINDS[post.kind], label: "Looking for" } : KINDS[post.kind];
+  const desk = useDesk();
   const love = useLove(post.id);
   const save = useSave(post.id);
   const remove = useDeletePost(post.id);
@@ -84,6 +95,7 @@ export function FeedPost({ post, canReply = true, whole, onGone }: { post: Post;
             {/* One line on a wide page; on phones her work takes its own line, and the separator before it goes. */}
             <Link to="/feed" search={{ post: post.id }} className={cn("air-entry-when", ring)}><When iso={post.createdAt} /><span className="sr-only">, open this post</span></Link>
             {post.edited && " · Edited"}{post.author.area && ` · ${post.author.area}`}
+            {AUDIENCE_MARK[post.audience] && <> · <span className="sr-only">Who can see it: </span>{AUDIENCE_MARK[post.audience]}</>}
             {post.author.line && <span className="air-entry-work"><span className="air-sep"> · </span>{post.author.line}</span>}
           </p>
         </div>
@@ -99,7 +111,7 @@ export function FeedPost({ post, canReply = true, whole, onGone }: { post: Post;
         </div>
       ) : post.body && <FeedText body={post.body} mentions={post.mentions} whole={whole} className="air-entry-b" />}
       {post.poll && <PollView postId={post.id} poll={post.poll} />}
-      {post.photos.length > 0 && <Photos post={post} />}
+      {post.photos.length > 0 && <PostPhotos photos={post.photos} from={post.author.name} onLook={desk.look && ((at) => desk.look!(post, at))} />}
       {post.quote !== undefined && <QuoteCard post={post.quote} />}
       <footer className="air-entry-act">
         <ActButton tight icon="heart" pressed={loved} count={loves || undefined} burst busy={love.isPending} aria-label={`Like, ${loves}`} onClick={() => love.mutate(!loved, { onError: (e) => { if (removed(e)) onGone?.("like"); } })}>
@@ -112,7 +124,7 @@ export function FeedPost({ post, canReply = true, whole, onGone }: { post: Post;
         )}
         {canReply && <Repost post={post} />}
         <ActButton tight icon="bookmark" className="air-act-save" pressed={saved} busy={save.isPending} onClick={() => save.mutate(!saved)}>Save</ActButton>
-        <ShareMenu kind="post" path={`/feed?post=${encodeURIComponent(post.id)}`} tight />
+        <ShareMenu kind={post.article && post.audience === "public" ? "article" : "post"} audience={post.audience} path={sharedPath(post)} hint={shareHint(post)} tight />
         {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       </footer>
       {(love.isError || save.isError) && <FormAlert className="air-entry-alert">{errorMessage(love.error ?? save.error)}</FormAlert>}
@@ -128,7 +140,7 @@ function Repost({ post }: { post: Post }) {
   const on = repost.isPending ? repost.variables ?? post.reposted : post.reposted;
   const n = post.reposts + (on === post.reposted ? 0 : on ? 1 : -1);
   const send = (next: boolean) => repost.mutate(next, {
-    onSuccess: () => desk.say(next ? "Reposted to your constellation" : "Repost taken back", true),
+    onSuccess: () => desk.say(next ? (post.audience === "area" ? "Reposted to your constellation" : "Reposted") : "Repost taken back", true),
     onError: (error) => desk.say(errorMessage(error)),
   });
   if (post.mine) return <ActButton tight icon="repeat-2" count={n || undefined} aria-label={n ? `Quote, reposted ${n} ${n === 1 ? "time" : "times"}` : "Quote"} onClick={() => desk.quote?.(post)}>Quote</ActButton>;
@@ -149,7 +161,7 @@ function Repost({ post }: { post: Post }) {
 function EditPost({ post, onDone }: { post: Post; onDone: () => void }) {
   const [body, setBody] = React.useState(post.body);
   const field = React.useRef<HTMLTextAreaElement>(null);
-  const mentions = useMentions({ value: body, onValue: setBody, field });
+  const mentions = useMentions({ value: body, onValue: setBody, audience: post.audience, field });
   const edit = useEditPost(post.id);
   const dirty = body.trim() !== post.body;
   useUnsavedGuard(dirty, "your changes to this post");
@@ -173,24 +185,6 @@ function EditPost({ post, onDone }: { post: Post; onDone: () => void }) {
         <Button variant="outline" size="compact" disabled={edit.isPending} onClick={onDone}>Cancel</Button>
       </div>
     </form>
-  );
-}
-
-/** One photo full width, two side by side, three or four in a grid. Each opens over the page; its link still opens the file itself. */
-function Photos({ post }: { post: Post }) {
-  const n = post.photos.length;
-  const { look } = useDesk();
-  return (
-    <div className={cn("air-entry-media", `is-${n}`)}>
-      {post.photos.map((p, i) => (
-        <a key={p.url} href={p.url} target="_blank" rel="noopener" className={ring} {...(look && { "aria-haspopup": "dialog" as const })}
-          onClick={(e) => { if (look && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); look(post, i); } }}>
-          <Img src={p.url} alt={p.alt || `Photo ${i + 1} of ${n} from ${post.author.name}`} loading="lazy" decoding="async"
-            fallback={<span role="img" aria-label={p.alt || `Photo ${i + 1} of ${n} from ${post.author.name}`} className="air-entry-gone"><Icon name="image" /></span>} />
-          <span className="sr-only"> (opens full size)</span>
-        </a>
-      ))}
-    </div>
   );
 }
 

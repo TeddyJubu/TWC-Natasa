@@ -7,13 +7,16 @@ import { randomUUID } from "node:crypto";
 import { logAudit } from "@/server/audit-log";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
+import { appUrl } from "@/server/config";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { emailHtml } from "@/server/email-layout";
+import { HOODS } from "@/server/email-hoods";
 import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
-import { says } from "./story";
+import { SAMPLE, says } from "./story";
 import { constellationOf } from "@/server/reach";
 import { isArtKey } from "./art";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
@@ -342,6 +345,33 @@ export function enrollMembers({ db, actor }: Ctx, input: unknown): { started: nu
     if (started) wakeAfterCommit(db);
     return { started };
   });
+}
+
+/** The words an empty subject or body shows in the builder's preview, as the design's blank emails do. */
+export const PREVIEW_HEADLINE = "[Your headline]";
+export const PREVIEW_BODY = "Hi {{first_name}},\n\n[Your message]";
+
+/**
+ * The email as drawn (saved or not) in the mail's own designed layout, as one made-up member would read it, for the
+ * builder's preview: the same `emailHtml` a sent one goes through, so what she sees while she writes is what is sent.
+ * The reader's constellation is the one asked for (`hood`: one of the five, none for a reader with no single one).
+ * Empty fields show the design's placeholder lines. Answers the HTML only; nothing is sent or kept.
+ */
+export function previewAutomationEmail({ db, actor }: Ctx, input: unknown): { html: string } {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("email");
+  const subject = str(input.subject, "subject", LIMITS.subject);
+  const body = str(input.body, "words", LIMITS.body);
+  if (unknownTags(subject).length || unknownTags(body).length) throw new AccessError("This email uses a tag that doesn’t exist.", 400, "UNKNOWN_TAG");
+  const hood = typeof input.hood === "string" && Object.hasOwn(HOODS, input.hood) ? (input.hood as keyof typeof HOODS) : undefined;
+  const mail = automationEmail({ subject: subject.trim() ? subject : PREVIEW_HEADLINE, body: body.trim() ? body : PREVIEW_BODY }, tagValues(SAMPLE.name));
+  const base = appUrl();
+  // The two lines every optional mail ends with, as a sample: nothing here is her own token.
+  const footer = `To stop emails like this (Community), turn them off in one click: ${base}/unsubscribe#t=preview\nChoose what we email you: ${base}/account/notifications`;
+  const to = (db.prepare(`select email from "user" where id = ?`).get(me.id) as { email: string } | undefined)?.email ?? "you@example.com";
+  const look = { kind: "automation.email" as const, automation: true as const, ...(hood ? { hood } : {}), ...(isArtKey(input.art) ? { art: input.art } : {}) };
+  // The pictures are asked of the page's own address, whatever name the admin reached the site by: the page's policy lets an image come only from its own origin.
+  return { html: emailHtml({ to, subject: mail.subject, text: `${mail.text}\n${footer}\n`, look }).replaceAll(`${base}/email/`, "/email/") };
 }
 
 /**

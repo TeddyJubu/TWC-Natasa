@@ -1,6 +1,6 @@
 // The rest of what the feed does (migration 0093, social.server.ts): reposts, quotes, saved posts, polls, edits,
 // mentions, likes on replies, mutes, reports, search and "new posts", each inside the feed's own rule: a post is read
-// in its writer's constellation only, and the Guest tier reads but adds nothing.
+// by whoever its writer chose, her constellation unless she says otherwise (audience.test.ts), and the Guest tier reads but adds nothing.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

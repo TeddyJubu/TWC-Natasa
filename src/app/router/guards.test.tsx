@@ -22,7 +22,7 @@ vi.mock("@/features/auth/fns", async () => {
     const fn = createServerFn().handler(createClientRpc(id) as never) as unknown as () => Promise<unknown>;
     return () => context.run({}, fn);
   };
-  return { sessionFn: browserFn("session"), viewerFn: browserFn("viewer") };
+  return { sessionFn: browserFn("open-sessionFn"), viewerFn: browserFn("open-viewerFn") }; // their ids in a build (pin-open.ts)
 });
 // The page behind the guard is a stand-in; the guard, /auth, /verified, the root and the router are the app's own.
 const account = vi.hoisted(() => ({ broken: false }));
@@ -43,8 +43,9 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const PIN = "made-up-for-this-test"; // the gate only needs a PIN to be set
 const USER = { id: "u1", email: "rosa@x.test", name: "Rosa" };
-/** The browser and the server behind the gate. `browserSession` is Better Auth's answer, `serverSession` the app's. */
-const world = { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, calls: [] as string[] };
+/** The browser and the server behind the gate. `browserSession` is Better Auth's answer, `serverSession` the app's;
+ *  `sessionRefused`: the gate answers the session read itself, as it did for every visitor without the PIN until 2026-12-30. */
+const world = { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, sessionRefused: false, calls: [] as string[] };
 const RUNAWAY = 200;
 
 /** fetch as this browser sees it: the gate first, then a server that answers the three calls these pages make. */
@@ -54,14 +55,15 @@ async function gatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
   const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
   if (world.pinCookie) headers.set("cookie", world.pinCookie);
-  const refused = await pinGate(new Request(url, { method: (input instanceof Request ? input.method : init?.method) ?? "GET", headers }), PIN);
+  const asked = world.sessionRefused && url.pathname === "/_serverFn/open-sessionFn" ? new URL("/_serverFn/closed", url) : url;
+  const refused = await pinGate(new Request(asked, { method: (input instanceof Request ? input.method : init?.method) ?? "GET", headers }), PIN);
   world.calls.push(`${refused ? "refused " : ""}${url.pathname}`);
   if (refused) return refused;
   const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   if (url.pathname === "/api/auth/get-session") return json(world.browserSession ? { session: { id: "s1", userId: USER.id }, user: USER } : null);
-  if (url.pathname === "/_serverFn/session") return json({ result: world.serverSession ? USER : null });
-  if (url.pathname === "/_serverFn/viewer" && world.viewerFails) return new Response("Server error", { status: 500, headers: { "content-type": "text/plain" } });
-  if (url.pathname === "/_serverFn/viewer") return json({ result: { signedIn: world.serverSession, member: false, admin: false, declined: false } });
+  if (url.pathname === "/_serverFn/open-sessionFn") return json({ result: world.serverSession ? USER : null });
+  if (url.pathname === "/_serverFn/open-viewerFn" && world.viewerFails) return new Response("Server error", { status: 500, headers: { "content-type": "text/plain" } });
+  if (url.pathname === "/_serverFn/open-viewerFn") return json({ result: { signedIn: world.serverSession, member: false, admin: false, declined: false } });
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
 }
 
@@ -97,7 +99,7 @@ const count = (call: string) => world.calls.filter((c) => c === call).length;
 const signInForm = () => screen.queryByRole("button", { name: "Log in" });
 
 beforeEach(() => {
-  Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, calls: [] });
+  Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, sessionRefused: false, calls: [] });
   account.broken = false;
   vi.stubGlobal("fetch", gatedFetch);
   // Expected noise only: the root route draws a whole document inside the test's <div>, and the refused call (its
@@ -122,8 +124,27 @@ afterEach(async () => {
 });
 
 describe("the sign-in guard, with the preview gate in front", () => {
-  it("a confirmed applicant without the PIN gets one page, not a loop (A-10)", async () => {
+  // The user's decision, 2026-12-30: /account and /account/billing need no PIN (pin-open.ts).
+  it("a confirmed applicant without the PIN opens her account", async () => {
     Object.assign(world, { browserSession: true, serverSession: true }); // signed in by her emailed link; no PIN cookie
+    await open("/verified");
+    fireEvent.click(await screen.findByRole("link", { name: /open my account/i }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
+    await quiet();
+    expect(visits).toEqual(["/verified", "/account"]);
+    expect(world.calls.filter((c) => c.startsWith("refused"))).toEqual([]);
+  });
+
+  it("without the PIN and not signed in, her account leads to the sign-in form", async () => {
+    await open("/account");
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    await quiet();
+    expect(visits).toEqual(["/account", "/auth"]);
+    expect(world.calls.filter((c) => c.startsWith("refused"))).toEqual([]);
+  });
+
+  it("a session read the gate refuses gets one page, not a loop (A-10)", async () => {
+    Object.assign(world, { browserSession: true, serverSession: true, sessionRefused: true });
     await open("/verified");
     fireEvent.click(await screen.findByRole("link", { name: /open my account/i }));
     expect(await errorPage()).toBeTruthy();
@@ -132,7 +153,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(router.state.location.pathname).toBe("/account");
     expect(signInForm()).toBeNull();
     expect(visits).toEqual(["/verified", "/account"]); // no trip to /auth
-    expect(count("refused /_serverFn/session")).toBe(1); // asked once, refused by the gate; 51 before
+    expect(count("refused /_serverFn/open-sessionFn")).toBe(1); // asked once, refused by the gate; 51 before
     expect(count("/api/auth/get-session")).toBe(0); // /auth never opened; 100 before
     expect(world.calls.length).toBeLessThan(RUNAWAY);
     // Without the PIN the page is bare: the site's nav (owner's decision, 2026-12-13), but its links load from the
@@ -144,9 +165,9 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(screen.getByRole("link", { name: "Back to home" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    await waitFor(() => expect(count("refused /_serverFn/session")).toBe(2)); // one more question,
+    await waitFor(() => expect(count("refused /_serverFn/open-sessionFn")).toBe(2)); // one more question,
     await quiet();
-    expect(count("refused /_serverFn/session")).toBe(2);
+    expect(count("refused /_serverFn/open-sessionFn")).toBe(2);
     expect(visits.includes("/auth")).toBe(false);
     expect(await errorPage()).toBeTruthy(); // the same page
     expect(router.state.location.pathname).toBe("/account");
@@ -159,7 +180,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     await quiet();
     expect(router.state.location.pathname).toBe("/auth");
     expect(visits).toEqual(["/account", "/auth"]);
-    expect(count("/_serverFn/session")).toBe(1);
+    expect(count("/_serverFn/open-sessionFn")).toBe(1);
     expect(count("/api/auth/get-session")).toBe(0); // the guard has just said so
   });
 
@@ -172,7 +193,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(visits).toEqual(["/auth", "/account", "/auth"]); // forwarded once, sent back once, and it stops there
     expect(router.state.location.pathname).toBe("/auth");
     expect(signInForm()).toBeTruthy();
-    expect(count("/_serverFn/session")).toBe(1);
+    expect(count("/_serverFn/open-sessionFn")).toBe(1);
     expect(world.calls.length).toBeLessThan(RUNAWAY);
   });
 
@@ -184,7 +205,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     await quiet();
     expect(router.state.location.pathname).toBe("/account");
     expect(visits).toEqual(["/auth", "/account"]);
-    expect(count("/_serverFn/session")).toBe(1);
+    expect(count("/_serverFn/open-sessionFn")).toBe(1);
   });
 
   it("the guard hands /auth the page she was going to, search and all (A-51)", async () => {
@@ -218,7 +239,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(await errorPage()).toBeTruthy();
     await quiet();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
-    expect(count("/_serverFn/session")).toBe(1); // the guard let her in; the page failed after it
+    expect(count("/_serverFn/open-sessionFn")).toBe(1); // the guard let her in; the page failed after it
   });
 
   it.each([
@@ -231,7 +252,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
     await quiet();
     expect(visits).toEqual(["/admin", "/account"]);
-    expect(count("/_serverFn/session")).toBe(1); // the sign-in guard, once: /account had its answer from the cache
+    expect(count("/_serverFn/open-sessionFn")).toBe(1); // the sign-in guard, once: /account had its answer from the cache
   });
 
   it("/admin signed out goes to sign-in, as every page behind the guard does", async () => {
@@ -240,6 +261,6 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
     await quiet();
     expect(visits).toEqual(["/admin", "/auth"]);
-    expect(count("/_serverFn/viewer")).toBe(0); // the admin guard never ran
+    expect(count("/_serverFn/open-viewerFn")).toBe(0); // the admin guard never ran
   });
 });

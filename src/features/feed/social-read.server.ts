@@ -6,6 +6,7 @@ import type { DB } from "@/server/db";
 import { areaNames, postReach, reachOf } from "@/server/reach";
 import { mediaUrl, canSeeAvatarFolder } from "@/server/media";
 import { memberSlug } from "@/features/members/map";
+import type { Audience } from "./audience";
 import type { Mention } from "./text";
 import { REASONS, type ReportReason } from "./kinds";
 
@@ -105,10 +106,10 @@ const asMember = (c: Ctx, r: MemberRow, area: (id: string) => string): FeedMembe
   image: r.avatar_path && canSeeAvatarFolder(c.db, c.actor, r.id) ? mediaUrl("avatars", r.avatar_path) : undefined,
 });
 
-/** The listed members who read what `authorId` posts, herself left out: whom a post or a reply under it may name. */
-export function readersOf(db: DB, authorId: string): MemberRow[] {
+/** The listed members who read what `authorId` posts for this audience, herself left out: whom a post or a reply under it may name. */
+export function readersOf(db: DB, authorId: string, audience: Audience): MemberRow[] {
   const rows = db.prepare(`select ${MEMBER} from profiles a where ${LISTED} and a.id <> ? order by a.full_name`).all(authorId) as MemberRow[];
-  return rows.filter((r) => postReach(db, { id: r.id, email: "" })(authorId));
+  return rows.filter((r) => postReach(db, { id: r.id, email: "" })(authorId, audience));
 }
 export function membersFor(c: Ctx, rows: MemberRow[]): FeedMember[] {
   const area = areaNames(c.db);
