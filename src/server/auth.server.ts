@@ -16,7 +16,7 @@ import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
 import { claimForAccount } from "@/features/members/claim";
-import { guestUntilPaid } from "@/features/billing/guest-until-paid";
+import { guestUntilPaid } from "@/features/billing/guest-until-paid.server";
 import { acceptDraftByGoogle, isDraft } from "@/features/members/draft-accounts";
 import { settleWaitingPhotos } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";

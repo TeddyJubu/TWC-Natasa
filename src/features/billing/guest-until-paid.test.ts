@@ -12,7 +12,7 @@ vi.mock("@/server/email", async (orig) => ({
 import { createAuth } from "@/server/auth.server";
 import { createDraftAccounts } from "@/features/members/draft-accounts";
 import { choosePlan } from "./account.server";
-import { GUESTS_FROM, guestUntilPaid } from "./guest-until-paid";
+import { GUESTS_FROM, guestUntilPaid } from "./guest-until-paid.server";
 
 const APP = "https://club.test";
 const PASSWORD = "correct horse";
@@ -31,6 +31,7 @@ const apply = (email: string, answers: object = {}) =>
 function member(id: string, at: string) {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'M', ?, 1, ?, ?)`, id, `${id}@x.test`, at, at);
   run("update profiles set status = 'approved' where id = ?", id);
+  run("insert into applications (email, full_name, neighborhood, answers, status, user_id) values (?, 'M', '', '{}', 'approved', ?)", `${id}@x.test`, id);
 }
 async function acceptDraft(email: string) {
   createDraftAccounts(db);
@@ -89,6 +90,15 @@ describe("who keeps the tier she has", () => {
     member("after", LATER);
     expect([guestUntilPaid(db, "before"), guestUntilPaid(db, "after")]).toEqual([false, true]);
     expect([tier("before"), tier("after")]).toEqual([MEMBER, GUEST]);
+    // Said once on Activity, however often she signs in.
+    expect(guestUntilPaid(db, "after")).toBe(false);
+    expect(db.prepare("select subject_id from audit_log where kind = 'billing.guest_until_paid'").all().map((r) => r.subject_id)).toEqual(["after"]);
+  });
+
+  it("an imported member with no application: she would have no plan to choose", () => {
+    member("imported", LATER);
+    run("delete from applications where user_id = 'imported'");
+    expect(guestUntilPaid(db, "imported")).toBe(false);
   });
 
   it("an admin, a tier an admin chose, a subscriber, and someone still waiting", () => {
