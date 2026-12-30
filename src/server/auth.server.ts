@@ -16,6 +16,7 @@ import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
 import { claimForAccount } from "@/features/members/claim";
+import { guestUntilPaid } from "@/features/billing/guest-until-paid";
 import { acceptDraftByGoogle, isDraft } from "@/features/members/draft-accounts";
 import { settleWaitingPhotos } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";
@@ -54,6 +55,8 @@ function claimAtSignIn(db: DB, userId: string): void {
     // database's sign-up triggers and the claim approve her without passing reviewApplication. Only from the moment
     // she became one (her status before this claim, or the automations already on at her approval); once only.
     startIfNewlyApproved(db, userId, before);
+    // Approved before she had an account, so by no admin's decision: a Guest until she pays (owner, 2026-12-30).
+    guestUntilPaid(db, userId);
     // A card saved under an application she had before her account (membership payments): her start, when owed.
     void import("@/features/billing/start.server").then(({ startIfOwed }) => startIfOwed(db, userId, "sign-in")).catch((error: unknown) => {
       console.error("[billing] start check failed at sign-in:", error instanceof Error ? error.name : "error");
