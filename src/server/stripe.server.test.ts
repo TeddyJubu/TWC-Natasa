@@ -93,7 +93,7 @@ describe("against the stand-in", () => {
 
   it("puts the first charge at the trial's end", async () => {
     const { customer, paymentMethod } = await saved();
-    const trialEnd = Date.parse("2027-01-01T05:00:00Z");
+    const trialEnd = Date.parse("2099-01-01T05:00:00Z");
     const sub = await createSubscription({ customer, paymentMethod, priceId: "price_member_yearly", trialEnd, metadata: {} }, "start:t", o());
     expect(sub.ok && sub.data.status).toBe("trialing");
     expect(sub.ok && sub.data.trial_end).toBe(trialEnd / 1000);
