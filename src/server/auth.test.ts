@@ -182,7 +182,7 @@ describe("email + password", () => {
       db.prepare("update profiles set member_since = '2020-01-01T00:00:00.000Z' where id = ?").run(lena);
       expect((await signIn("lena@x.test", "correct horse")).status).toBe(200);
       expect(runs()).toEqual([]);
-    });
+    }, 30_000); // two sign-ups and a sign-in, each hashing a password: past 5 s when the gate runs everything at once
   });
 
   it("signing in leaves the photo waiting for her to answer about, and lets it go when she has a portrait of her own (0074, 0080)", async () => {
