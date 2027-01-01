@@ -686,8 +686,8 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     expect(() => resave({ opens_at: "2027-01-02T00:00:00Z", closes_at: "2027-01-01T00:00:00Z" })).toThrow(/after the opening/);
     expect(() => resave({ opens_at: "next tuesday" })).toThrow(/date we can read/);
     for (const max_responses of [0, 1.5, "10", 100_001]) expect(() => resave({ max_responses })).toThrow(/whole number/);
-    resave({ opens_at: "2027-01-01T05:00:00Z", max_responses: 50 });
-    expect(salon()).toMatchObject({ opens_at: "2027-01-01T05:00:00.000Z", max_responses: 50, state: "scheduled" });
+    resave({ opens_at: "2099-01-01T05:00:00Z", max_responses: 50 });
+    expect(salon()).toMatchObject({ opens_at: "2099-01-01T05:00:00.000Z", max_responses: 50, state: "scheduled" });
   });
 
   it("greets her by her own name, never by a business's or a guest's", async () => {
