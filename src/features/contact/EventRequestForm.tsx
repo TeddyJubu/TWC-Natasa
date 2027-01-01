@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/app/layout/twc";
 import { usePrefill } from "@/app/prefill";
 import { Button, Checkbox, Choices, Field, FormSent, Honeypot, Input, Notice, Textarea } from "@/ui";
+import { LegalNote } from "@/features/legal/LegalNote";
 import { applicantQuery } from "@/features/applications/queries";
 import { sendEventRequest } from "./event-mutation";
 import {
@@ -94,7 +95,7 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
         <Textarea name="message" rows={host ? 4 : 6} required={!host} maxLength={L.message} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}
-        label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />
+        label={<>I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list. <LegalNote pages={["/privacy"]} /></>} />
       <Honeypot />
       {failure && <Notice tone="danger" title={words.failed}><p className="text-[15px]">{failure}</p></Notice>}
       <Button type="submit" busy={sending} busyLabel="Sending…" className="self-start">

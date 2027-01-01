@@ -23,6 +23,12 @@ The founder is Nataša Tuohy, a New York–based architectural and interior desi
 - [Join]({{APP_URL}}/join): the membership application
 - [Contact]({{APP_URL}}/contact): membership, event ideas, partnerships or press
 
+## Policies
+
+- [Privacy policy]({{APP_URL}}/privacy): what the site collects, who sees it and how to delete it
+- [Terms of membership]({{APP_URL}}/terms): applying, plans and payments, the directory, posting, events and leaving
+- [Code of conduct]({{APP_URL}}/code-of-conduct): what members expect of each other, and how to report something
+
 ## Optional
 
 - [Questions and answers in full]({{APP_URL}}/llms-full.txt)

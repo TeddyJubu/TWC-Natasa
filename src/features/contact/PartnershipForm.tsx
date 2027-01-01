@@ -2,6 +2,7 @@
 // a confirmation replaces the form. Same shape as ContactForm, in the Claude export's narrow "Talk to us" box.
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Button, Checkbox, Field, FormSent, Honeypot, Input, Notice, Select, Textarea } from "@/ui";
+import { LegalNote } from "@/features/legal/LegalNote";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendPartnership } from "./partnership-mutation";
 import { checkPartnership, INTERESTS, PARTNERSHIP_LIMITS as L, type Interest, type PartnershipErrors, type PartnershipField, type PartnershipInput } from "./partnership";
@@ -83,7 +84,7 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
         <Textarea name="message" rows={3} className="min-h-[90px]" required maxLength={L.message} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}
-        label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />
+        label={<>I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list. <LegalNote pages={["/privacy"]} /></>} />
       {failure && <Notice tone="danger" title="Your inquiry didn’t send."><p className="text-[15px]">{failure}</p></Notice>}
       <Button type="submit" busy={sending} busyLabel="Sending…" className="self-start">
         {t("Send inquiry")}

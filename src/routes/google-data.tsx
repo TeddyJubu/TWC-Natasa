@@ -1,12 +1,13 @@
 import { Fragment } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { TextAnchor } from "@/ui";
 import {
   BACKFILL_DAYS, BACKFILL_MAX, BACKUP_DAYS, CONTACT, GOOGLE_SCOPE, GOOGLE_SCOPE_WORDS, STORED_CONNECTION, STORED_MESSAGE, SYNC_EVERY, USER_DATA_POLICY,
 } from "@/features/google-data/facts";
 
 // The Google consent screen's privacy-policy URL for admin Mail (owner's decision, 2026-12-08). Not the site's privacy
-// policy (docs/LEGAL-PAGES-REQUIRED.md); open without the PIN (pin-open.ts), noindex, linked only from the footer.
+// policy, which is /privacy; open without the PIN (pin-open.ts), noindex, linked only from the footer.
 const TITLE = "Google data in admin Mail — The Women’s Collective";
 const DESCRIPTION = "What The Women’s Collective’s admin Mail accesses, uses, stores and shares from the club’s Gmail account.";
 
@@ -45,7 +46,7 @@ function GoogleDataPage() {
             <h1 className="twc-display">Google data in admin Mail.</h1>
             <p className="twc-lede">
               How the admin panel of The Women’s Collective accesses, uses, stores and shares data from the club’s Gmail
-              account. This page covers only that; it is not the site’s privacy policy, which is still to come.
+              account. This page covers only that; it is not the site’s privacy policy, which is <TextAnchor href="/privacy">a page of its own</TextAnchor>.
             </p>
           </div>
         </section>

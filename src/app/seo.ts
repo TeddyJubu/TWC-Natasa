@@ -47,6 +47,7 @@ export function currentPathname(matches: readonly HeadMatch[]): string | undefin
 // these plus active neighborhoods and public event pages.
 export const INDEXED = new Set([
   "/", "/constellations", "/events", "/events/propose", "/events/host", "/leadership", "/membership", "/partnerships", "/about", "/faq", "/fellowship", "/contact", "/join",
+  "/privacy", "/terms", "/code-of-conduct",
 ]);
 
 const absolute = (site: string, path: string) => site + (path.startsWith("/") ? path : `/${path}`);

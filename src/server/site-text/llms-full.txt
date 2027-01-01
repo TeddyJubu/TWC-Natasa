@@ -76,7 +76,7 @@ We’d love that. Tell us on your application, or [get in touch]({{APP_URL}}/con
 
 ### What do you do with my information?
 
-We use it to review applications, keep in touch, run programs and events, schedule headshots, and — only with your permission — create directory listings and spotlights. Private information is not intentionally published.
+We use it to review applications, keep in touch, run programs and events, schedule headshots, and — only with your permission — create directory listings and spotlights. Private information is not intentionally published. The full story is in our [privacy policy]({{APP_URL}}/privacy).
 
 ## More
 

@@ -72,6 +72,7 @@ describe("/fellowship", () => {
     expect(href("Come to something first")).toBe("/events");
     expect(href("Read the questions")).toBe("/faq");
     expect(href("Write to us")).toBe("/contact");
+    expect(href("Read the code of conduct")).toBe("/code-of-conduct");
     expect(href("See how it works")).toBe("/about");
     expect(href("Who the collective is for")).toBe("/faq#membership");
   });

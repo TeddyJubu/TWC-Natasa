@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { payQuoteFn } from "@/features/billing/fns";
 import { viewerQuery } from "@/features/members/queries";
 import { Notice } from "@/features/applications/twc-fields";
+import { LegalNote } from "@/features/legal/LegalNote";
 import { Button } from "@/ui";
 import { PRICE, isAppliedPlan, planName, usd, type AppliedPlan } from "@/features/membership/plans";
 
@@ -70,6 +71,7 @@ function JoinPay() {
         )}
         <p className="twc-lede">Your price: <b className="font-semibold">{quote?.year ?? LIST[plan]}</b>, paid yearly.</p>
         <p className="twc-fmono">Founding members’ free year is applied for you. You enter your card on Stripe’s secure page, and can change it later.</p>
+        <p className="text-[15px]"><LegalNote pages={["/terms", "/privacy"]} /></p>
         {failure && <Notice titleAs="h3" tone="danger" role="alert" title="We couldn’t open the payment page."><p>{failure}</p></Notice>}
         <Button type="submit" busy={sending} busyLabel="Opening Stripe…" className="self-start">
           Save my card on Stripe <Icon name="arrow" className="twc-arrow" />

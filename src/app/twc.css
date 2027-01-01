@@ -168,10 +168,12 @@ html { scroll-padding-top: var(--twc-header-h); }
 .twc-footer__ig a { display: inline-flex; align-items: center; gap: 10px; }
 .twc-footer__foot { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline; gap: var(--twc-space-40); margin-top: var(--twc-space-60); padding-top: var(--twc-space-18); border-top: 1px solid var(--color-sb-ink); }
 .twc-footer__foot > p:nth-child(2) { max-width: 82ch; color: var(--color-sb-muted); }
+.twc-footer__legal { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 @media (max-width: 1100px) {
   .twc-footer { padding-top: var(--twc-space-60); }
   .twc-footer__cols { grid-template-columns: minmax(0, 1fr) minmax(38ch, 1fr); margin-top: var(--twc-space-60); }
   .twc-footer__foot { grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-10); margin-top: var(--twc-space-40); }
+  .twc-footer__legal { flex-flow: row wrap; gap: 6px var(--twc-space-30); }
 }
 /* Phones: the columns stack, the Collective's pages two to a row; every link is a 44px row, the five names one link. */
 @media (max-width: 640px) {
@@ -184,6 +186,7 @@ html { scroll-padding-top: var(--twc-header-h); }
   .twc-footer__cols a { min-width: 44px; min-height: 44px; }
   .twc-footer__cols nav a, .twc-footer__club a, .twc-footer__foot a { display: flex; align-items: center; min-height: 44px; }
   .twc-footer__cons a { font-size: min(12.5px, 3.8vw); } /* the longest name on one line from 320px */
+  .twc-footer__legal { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--twc-space-16); }
   .twc-footer__foot p { text-wrap: pretty; }
 }
 

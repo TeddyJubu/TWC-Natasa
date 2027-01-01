@@ -29,13 +29,13 @@ const pick = (group: string, option: string) => fireEvent.click(within(screen.ge
 const consent = () => fireEvent.click(screen.getByRole("checkbox", { name: /hold these details/i }));
 
 describe.each([["/events/propose", Propose, "Propose an event", "/events/host"], ["/events/host", Host, "Host an event", "/events/propose"]] as const)("%s", (path, route, title, other) => {
-  it("is indexable, with its own title, one h1 and a link to the other form", () => {
+  it("is indexable, with its own title, one h1 a link to the other form and the consent’s to the privacy policy", () => {
     const { meta } = (route.options.head as unknown as () => { meta: Record<string, string>[] })();
     expect(INDEXED.has(path)).toBe(true);
     expect(meta).toContainEqual({ title: `${title} — The Women’s Collective` });
     show(route);
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([title]);
-    expect(within(main()).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([other]);
+    expect(within(main()).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/privacy", other]);
     expectNoSkippedHeadings();
   });
 

@@ -10,6 +10,7 @@ import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { areaOf } from "@/app/canvas/find-areas";
 import { INSTAGRAM } from "@/app/social";
+import { LEGAL_PAGES, type LegalPath } from "@/features/legal/pages";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
 
@@ -185,14 +186,13 @@ const FOOTER: SiteLink[] = [
 /** Site footer (owner's request, 2026-12-19: a new layout in the canvas's fonts): a giant "find your people." over four
  *  columns (the club with its email, the five constellations by their full names, the Collective's pages, the Instagram
  *  accounts, each with the logo and opening in a new tab), a bold head on a hairline over each list and one item to a
- *  line, then the small print across the foot. No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns stack, the pages two to a row (twc.css).
+ *  line, then the small print across the foot, with the three legal pages beside it. On a phone the columns stack, the pages two to a row (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
 export function AppFooter({ bare = false }: { bare?: boolean }) {
   const plain = bare && previewOn();
-  const link = (to: SiteLink["to"], label: React.ReactNode) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
+  const link = (to: SiteLink["to"] | LegalPath, label: React.ReactNode) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
   return (
     <footer className="twc-footer">
       <p className="twc-footer__big">find your people.</p>
@@ -227,7 +227,10 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         {/* Owner's request, 2026-11-27; only the club's own headshots since a member may use her own photo (owner, 2026-12-24) */}
         <p>Member headshots taken by The Women’s Collective are its property and may not be copied or used on any other platform without our written permission.</p>
         {/* Named for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03); the page keeps its own title. */}
-        <p><a href="/google-data">How we use Google data</a></p>
+        <nav aria-label="Legal" className="twc-footer__legal">
+          {LEGAL_PAGES.map((p) => link(p.to, p.label))}
+          <a href="/google-data">How we use Google data</a>
+        </nav>
       </div>
     </footer>
   );
