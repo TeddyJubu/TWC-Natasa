@@ -102,7 +102,7 @@
       "description": "A single data point in a ScatterChart series."
     },
     "Form": {
-      "signature": "Form(name: string, buttons: Buttons, fields?: FormControl[])",
+      "signature": "Form(name: string, buttons: Buttons, fields?: FormControl[] = [])",
       "description": "Form container with fields and explicit action buttons. fields: FormControl[], buttons: Buttons."
     },
     "FormControl": {
@@ -222,7 +222,7 @@
       "description": "Page navigation. currentPage and totalPages control which pages are shown."
     },
     "DialogBlock": {
-      "signature": "DialogBlock(triggerLabel: string, title: string, description?: string, content?: any[], triggerVariant?: \"default\" | \"destructive\" | \"outline\" | \"secondary\" | \"ghost\" | \"link\")",
+      "signature": "DialogBlock(triggerLabel: string, title: string, description?: string, content?: any[] = [], triggerVariant?: \"default\" | \"destructive\" | \"outline\" | \"secondary\" | \"ghost\" | \"link\")",
       "description": "Modal dialog triggered by a button. triggerLabel: button text, title/description in header, content: children rendered inside."
     },
     "AlertDialogBlock": {
@@ -230,7 +230,7 @@
       "description": "Confirmation dialog with cancel and confirm buttons. Clicking confirm sends the confirmLabel as a message."
     },
     "DrawerBlock": {
-      "signature": "DrawerBlock(triggerLabel: string, title: string, description?: string, content?: any[])",
+      "signature": "DrawerBlock(triggerLabel: string, title: string, description?: string, content?: any[] = [])",
       "description": "Bottom drawer panel triggered by a button. triggerLabel: button text, title/description in header, content: children rendered inside."
     },
     "CalendarBlock": {
